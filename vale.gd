@@ -1242,6 +1242,8 @@ func move_hero(dt):
 	var turn_input = side if not hold_right else 0
 	if forward!=0: auto_run=false
 	if auto_run or (hold_left and hold_right): forward=1
+	if hold_right:
+		face = yaw
 	if not hold_right:
 		face -= side*dt*2.65
 		if not hold_left: yaw -= side*dt*2.65
@@ -1274,6 +1276,8 @@ func move_hero(dt):
 	if hero.uses_custom_art and side != 0 and forward >= 0:
 		body_face = face - atan2(float(side),float(forward))
 	hero.rotation.y = lerp_angle(hero.rotation.y,body_face,1-exp(-dt*14))
+	if hero.uses_custom_art:
+		hero.set_look_twist(wrapf(face-hero.rotation.y,-PI,PI))
 	if action_time<=0:
 		var speed_now = dist_step/maxf(0.0001,dt)
 		if speed_now<0.1:
