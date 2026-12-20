@@ -198,7 +198,7 @@ func land_height(x: float,z: float) -> float:
 		var d = Vector2(x-peak.x,z-peak.z).length()
 		h += peak.y * pow(maxf(0.0,1.0-d/37.0),2.0)
 	var river = absf(x-35.0-7.0*sin(z*0.045))
-	h -= 2.0*(1.0-smoothstep(3.0,8.0,river))
+	h = lerpf(-0.48,h,smoothstep(3.8,9.0,river))
 	return h
 
 func landscape():
@@ -220,7 +220,7 @@ func landscape():
 	add_child(terrain)
 	for z in range(-106,106,2):
 		var x = 35.0+7.0*sin(z*0.045)
-		var water = part(self,Vector3(x,-0.65,z),Vector3(7.5,0.08,2.6),"368eaa")
+		var water = part(self,Vector3(x,-0.38,z),Vector3(7.5,0.04,2.15),"368eaa")
 		water.rotation.y = atan(0.315*cos(z*0.045))
 	for z in [-48,12,68]:
 		var x = 35.0+7.0*sin(z*0.045)
@@ -863,7 +863,7 @@ func _input(e):
 				wet = not wet
 				rain.emitting = wet
 			KEY_SPACE:
-				if hero.position.y <= 0.001 and vy <= 0 and respawn_time <= 0:
+				if vy <= 0 and respawn_time <= 0 and hero.position.y <= maxf(land_height(hero.position.x,hero.position.z),-0.36)+0.28:
 					vy = 7.0
 					animate_action(&"Jump",0.78,1.65)
 			KEY_F:
@@ -1221,6 +1221,7 @@ func move_hero(dt):
 	var p = hero.position+velocity*dt
 	vy -= dt*18
 	var floor_y = land_height(p.x,p.z)
+	if absf(p.x-35.0-7.0*sin(p.z*0.045))<3.8: floor_y = maxf(floor_y,-0.36)
 	if absf(p.x-35.0-7.0*sin(p.z*0.045))<8.5:
 		for bridge_z in [-48,12,68]:
 			if absf(p.z-bridge_z)<2.0: floor_y = 0.24
