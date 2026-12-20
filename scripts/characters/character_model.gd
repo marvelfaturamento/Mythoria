@@ -304,14 +304,14 @@ func _add_relaxed_fingers(clip: Animation, hand_path: NodePath, running: bool) -
 		var across := (skeleton.get_bone_global_rest(index).origin - skeleton.get_bone_global_rest(pinky).origin).normalized()
 		for finger in ["Index", "Middle", "Ring", "Pinky"]:
 			for joint in range(1, 4):
-				var name := side_name + "Hand" + finger + str(joint)
-				var bone := skeleton.find_bone(name)
+				var finger_bone_name: String = str(side_name) + "Hand" + str(finger) + str(joint)
+				var bone := skeleton.find_bone(finger_bone_name)
 				if bone < 0:
 					continue
 				var rest := skeleton.get_bone_rest(bone)
 				var axis := (skeleton.get_bone_global_rest(bone).basis.inverse() * across).normalized()
 				var angle := (35.0 if running else 12.0) * (1.0 if side_name == "Left" else -1.0)
-				var track_path := NodePath(String(hand_path).get_slice(":", 0) + ":" + name)
+				var track_path := NodePath(String(hand_path).get_slice(":", 0) + ":" + finger_bone_name)
 				var track := clip.find_track(track_path, Animation.TYPE_ROTATION_3D)
 				if track < 0:
 					track = clip.add_track(Animation.TYPE_ROTATION_3D)
