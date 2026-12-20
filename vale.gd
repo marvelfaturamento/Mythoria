@@ -44,6 +44,10 @@ var mobs = []
 var blocks = []
 var race = 0
 var dye = 1
+var selected_class = 1
+const CLASSES = ["Guerreiro","Paladino","Mago","Caçador","Ladino","Sacerdote","Necromante","Druida"]
+const CLASS_DESC = ["Combate físico","Juramento da Luz","Magia elemental","Combate à distância","Furtividade e agilidade","Cura e suporte","Magia sombria","Magia da natureza"]
+var class_description: Label
 var menu = true
 var face = 0.0
 var auto_run = false
@@ -506,25 +510,23 @@ func creation():
 		var b = btn(20+154*i,596,148,TYPES[i],change_sex.bind(SEXES[i]))
 		sex_buttons.append(b)
 	centered(0,660,342,"12 linhagens    ·    24 personagens",15,"c2cbdd")
-	centered(938,29,342,"PALADINO",25,"ffda92",true)
-	centered(938,69,342,"Juramento da Luz",16,"efe1c9")
-	if Spells.icons.is_empty():
-		for i in 4: Spells.icons.append(Spells._render_icon(i))
-	for i in 4:
-		var icon = TextureRect.new()
-		icon.texture = Spells.icons[i]
-		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		icon.position = Vector2(974,121+55*i)
-		icon.size = Vector2(43,43)
-		icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-		ui.add_child(icon)
-		txt(1035,121+55*i,str(i+1)+"    "+Spells.NAMES[i],16,"ffda92")
-		txt(1060,145+55*i,["Dano à distância","Paralisa por 3 s","Dano em área","Restaura 60 de vida"][i],13,"c2cbdd")
-	txt(976,361,"COR DA ARMADURA",14,GOLD)
-	for j in CAP.size():
-		var b = btn(975+55*j,389,48,"◆",change_color.bind(j))
-		b.add_theme_color_override("font_color",Color(CAP[j]).lightened(0.25))
-		dye_buttons.append(b)
+	centered(938,29,342,"ESCOLHA A CLASSE",23,"ffda92",true)
+	var class_picker = OptionButton.new()
+	ui.add_child(class_picker)
+	class_picker.position = Vector2(975,78)
+	class_picker.size = Vector2(268,44)
+	for item in CLASSES: class_picker.add_item(item)
+	class_picker.select(selected_class)
+	class_description = centered(950,138,320,CLASS_DESC[selected_class],16,"efe1c9")
+	class_picker.item_selected.connect(func(index):
+		selected_class = index
+		class_description.text = CLASS_DESC[index]
+		entry.disabled = index != 1
+		entry.text = "ENTRAR NO VALE    ›" if index == 1 else "CLASSE EM DESENVOLVIMENTO"
+	)
+	centered(950,205,320,"Equipamento inicial da classe",15,GOLD)
+	centered(950,242,320,"Armaduras conquistadas no jogo",14,"c2cbdd")
+	centered(950,278,320,"Combate disponível: Paladino",14,"c2cbdd")
 	txt(976,457,"NOME",14,GOLD)
 	namebox = LineEdit.new()
 	ui.add_child(namebox)
@@ -541,10 +543,11 @@ func creation():
 	box(341,608,598,122)
 	title = centered(342,622,596,"",23,GOLD,true)
 	stats = centered(342,17,596,"Arraste para girar o personagem",14,"c4d0dc")
-	for j in PREVIEW.size():
-		var b = btn(366+111*j,663,105,["Repouso","Andar","Correr","Ataque","Magia"][j],preview_clip.bind(j))
+	for j in 5:
+		var b = btn(366+111*j,663,105,["Cabelo","Olhos","Rosto","Pele","Marcas"][j],func(): pass)
 		b.add_theme_font_size_override("font_size",14)
-		preview_buttons.append(b)
+		b.disabled = true
+		b.tooltip_text = "Aguardando modelos com componentes personalizáveis"
 	select(race)
 
 func change_sex(value):
@@ -579,7 +582,8 @@ func select(i):
 	hero.position = Vector3(0,STAGE_Y+0.022,0)
 	hero.rotation.y = -0.35
 	hero.clip_finished.connect(finished_preview)
-	entry.disabled = false
+	entry.disabled = selected_class != 1
+	entry.text = "ENTRAR NO VALE    ›" if selected_class == 1 else "CLASSE EM DESENVOLVIMENTO"
 	stats.text = "Arraste para girar o personagem"
 	var index = SEXES.find(sex)
 	title.text = RaceDB.get_race(id).name.to_upper()+"    ·    "+TYPES[index]
@@ -652,7 +656,7 @@ func play():
 	for node in [studio,dais,key_light,edge_light]: node.hide()
 	nick = namebox.text.strip_edges()
 	if nick.is_empty(): nick = "Auren"
-	for pair in [["nome",nick],["race_id",RaceDB.order[race]],["sex",sex],["manto",dye]]:
+	for pair in [["nome",nick],["race_id",RaceDB.order[race]],["sex",sex],["classe",CLASSES[selected_class]]]:
 		file.set_value("heroi",pair[0],pair[1])
 	if OS.get_cmdline_user_args().is_empty(): file.save("user://avatar.cfg")
 	menu = false
@@ -1018,6 +1022,6 @@ func _ready():
 	nick = file.get_value("heroi","nome",nick)
 	race = maxi(0,RaceDB.order.find(file.get_value("heroi","race_id","dragonide")))
 	sex = "F" if file.get_value("heroi","sex","M")=="F" else "M"
-	dye = clampi(file.get_value("heroi","manto",1),0,CAP.size()-1)
+	dye = 1
 	creation()
 
