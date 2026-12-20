@@ -24,10 +24,23 @@ func get_race(id: String) -> Dictionary:
 
 static func model_path(id: String, sex: String) -> String:
 	# Os arquivos exportados pelo Blender têm o mesmo nome no editor e no jogo.
+	var custom := custom_model_path(id, sex)
+	if not custom.is_empty() and (FileAccess.file_exists(custom) or ResourceLoader.exists(custom)):
+		return custom
+	return prototype_model_path(id, sex)
+
+
+static func prototype_model_path(id: String, sex: String) -> String:
 	var path := "res://assets/Mythoria_%s_%s_Rig.glb" % [id, sex]
 	if FileAccess.file_exists(path) or ResourceLoader.exists(path):
 		return path
 	return "res://assets/characters/%s/%s_%s.glb" % [id, id, sex]
+
+
+static func custom_model_path(id: String, sex: String) -> String:
+	if id == "kitsune" and sex == "M":
+		return "res://assets/characters/kitsune/tripo/kitsune_M.gltf"
+	return ""
 
 
 static func model_exists(id: String, sex: String) -> bool:

@@ -21,27 +21,17 @@ var leg_length := 0.9
 var current: StringName = &""
 var _names: Dictionary = {}
 var _scene: Node3D
+var uses_custom_art := false
 
 
 func setup(race_id: String, sex: String) -> bool:
 	var path := DATABASE.model_path(race_id, sex)
-	var instance: Node3D
-	if _import_current(path):
-		var packed := ResourceLoader.load(path, "PackedScene") as PackedScene
-		if packed:
-			instance = packed.instantiate() as Node3D
-			if not _valid(instance):
-				instance.free()
-				instance = null
-	if not instance and FileAccess.file_exists(path):
-		# O atalho do jogo também funciona sem o cache .godot do editor.
-		var document := GLTFDocument.new()
-		var state := GLTFState.new()
-		if document.append_from_file(path, state) == OK:
-			instance = document.generate_scene(state, 30.0, false, false) as Node3D
-	if not _valid(instance):
-		if instance:
-			instance.free()
+	var instance := _load_model(path)
+	if not instance and path == DATABASE.custom_model_path(race_id, sex):
+		push_warning("Modelo personalizado indisponível, usando o protótipo: " + path)
+		path = DATABASE.prototype_model_path(race_id, sex)
+		instance = _load_model(path)
+	if not instance:
 		push_error("Modelo incompleto ou ausente: " + path)
 		return false
 
@@ -49,6 +39,7 @@ func setup(race_id: String, sex: String) -> bool:
 		_scene.free()
 	_scene = instance
 	current = &""
+	uses_custom_art = path == DATABASE.custom_model_path(race_id, sex)
 	skeleton = _scene.find_children("*", "Skeleton3D", true, false)[0]
 	model_mesh = skeleton.find_children("*", "MeshInstance3D", true, false)[0]
 	anim = _scene.find_children("*", "AnimationPlayer", true, false)[0]
@@ -72,6 +63,28 @@ func setup(race_id: String, sex: String) -> bool:
 	play(&"Idle", 0.0)
 	anim.advance(0.0)
 	return true
+
+
+func _load_model(path: String) -> Node3D:
+	var instance: Node3D
+	if _import_current(path):
+		var packed := ResourceLoader.load(path, "PackedScene") as PackedScene
+		if packed:
+			instance = packed.instantiate() as Node3D
+			if not _valid(instance):
+				instance.free()
+				instance = null
+	if not instance and FileAccess.file_exists(path):
+		# O atalho do jogo também funciona sem o cache .godot do editor.
+		var document := GLTFDocument.new()
+		var state := GLTFState.new()
+		if document.append_from_file(path, state) == OK:
+			instance = document.generate_scene(state, 30.0, false, false) as Node3D
+	if not _valid(instance):
+		if instance:
+			instance.free()
+		return null
+	return instance
 
 
 func _import_current(path: String) -> bool:

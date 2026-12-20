@@ -678,8 +678,9 @@ func select(i):
 	preview_clip(preview)
 	portrait_camera()
 	# Atualiza a interface antes dos complementos visuais opcionais.
-	preload("res://scripts/characters/face.gd").fit(model.skeleton,model.model_mesh,id,sex)
-	preload("res://scripts/characters/regalia.gd").fit(model.skeleton,model.model_mesh,id,sex,Color(CAP[dye]))
+	if not model.uses_custom_art:
+		preload("res://scripts/characters/face.gd").fit(model.skeleton,model.model_mesh,id,sex)
+		preload("res://scripts/characters/regalia.gd").fit(model.skeleton,model.model_mesh,id,sex,Color(CAP[dye]))
 
 func preview_clip(index):
 	if not hero or not menu: return
@@ -1326,4 +1327,5 @@ func _ready():
 	sex = "F" if file.get_value("heroi","sex","M")=="F" else "M"
 	dye = 1
 	creation()
+
 
