@@ -65,6 +65,11 @@ func setup(race_id: String, sex: String) -> bool:
 		_build_strafe(&"StrafeRight", 1.0)
 		_build_strafe(&"DiagonalLeft", -1.0, true)
 		_build_strafe(&"DiagonalRight", 1.0, true)
+		_build_reverse_walk()
+		_refine_action(&"Jump", 0.16)
+		_refine_action(&"Attack_Slap", 0.10)
+		_refine_action(&"Attack_Punch", 0.10)
+		_refine_action(&"Attack_Kick", 0.10)
 	anim.animation_finished.connect(_on_finished)
 	add_child(_scene)
 	play(&"Idle", 0.0)
@@ -128,6 +133,8 @@ func has_clip(state: StringName) -> bool:
 
 
 func ref_speed(state: StringName) -> float:
+	if state == &"Backpedal":
+		return ref_speed(&"Walk")
 	if state in [&"DiagonalLeft", &"DiagonalRight"]:
 		return ref_speed(&"Run")
 	if state in [&"StrafeLeft", &"StrafeRight"]:
@@ -147,13 +154,13 @@ func play(state: StringName, blend := 0.15, speed := 1.0, start := 0.0) -> void:
 	anim.speed_scale = speed
 	if current == state and anim.is_playing():
 		return
-	if uses_custom_art and state in [&"Walk", &"Run", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight"]:
-		if current in [&"Walk", &"Run", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight"] and anim.is_playing() and start == 0.0:
+	if uses_custom_art and state in [&"Walk", &"Run", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight", &"Backpedal"]:
+		if current in [&"Walk", &"Run", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight", &"Backpedal"] and anim.is_playing() and start == 0.0:
 			start = anim.current_animation_position / anim.current_animation_length * anim.get_animation(_names[state]).length
 			blend = maxf(blend, 0.20)
 		elif current == &"Idle":
 			blend = maxf(blend, 0.18)
-	elif uses_custom_art and state == &"Idle" and current in [&"Walk", &"Run", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight"]:
+	elif uses_custom_art and state == &"Idle" and current in [&"Walk", &"Run", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight", &"Backpedal"]:
 		blend = maxf(blend, 0.22)
 	current = state
 	anim.play(_names[state], blend)
@@ -438,3 +445,47 @@ func _build_strafe(state: StringName, direction: float, diagonal: bool = false) 
 	library.add_animation(state, clip)
 	anim.add_animation_library(library_name, library)
 	_names[state] = StringName(String(library_name) + "/" + String(state))
+
+
+func _build_reverse_walk() -> void:
+	if not has_clip(&"Walk"):
+		return
+	var clip := anim.get_animation(_names[&"Walk"]).duplicate(true) as Animation
+	clip.loop_mode = Animation.LOOP_LINEAR
+	for track in clip.get_track_count():
+		var part := String(clip.track_get_path(track)).get_slice(":", 1).get_slice(".", 0)
+		if not part in ["UpperLeg", "LowerLeg", "Foot", "Toes", "UpperArm", "LowerArm"]:
+			continue
+		if clip.track_get_type(track) != Animation.TYPE_ROTATION_3D:
+			continue
+		var times: Array[float] = []
+		var values: Array[Quaternion] = []
+		for key in clip.track_get_key_count(track):
+			times.append(clip.length - clip.track_get_key_time(track, key))
+			values.append(clip.track_get_key_value(track, key))
+		for key in range(clip.track_get_key_count(track)-1, -1, -1):
+			clip.track_remove_key(track, key)
+		for key in times.size():
+			clip.rotation_track_insert_key(track, times[key], values[key])
+	var library := AnimationLibrary.new()
+	library.add_animation(&"Backpedal", clip)
+	anim.add_animation_library(&"reverse", library)
+	_names[&"Backpedal"] = &"reverse/Backpedal"
+
+
+func _refine_action(state: StringName, edge: float) -> void:
+	if not has_clip(state):
+		return
+	var clip := anim.get_animation(_names[state])
+	for track in clip.get_track_count():
+		if clip.track_get_type(track) != Animation.TYPE_ROTATION_3D:
+			continue
+		var bone := skeleton.find_bone(String(clip.track_get_path(track)).get_slice(":", 1))
+		if bone < 0:
+			continue
+		var rest := skeleton.get_bone_rest(bone).basis.get_rotation_quaternion()
+		for key in clip.track_get_key_count(track):
+			var phase := clip.track_get_key_time(track, key) / maxf(0.001, clip.length)
+			var weight := smoothstep(0.0, edge, phase) * (1.0 - smoothstep(1.0-edge, 1.0, phase))
+			var q: Quaternion = clip.track_get_key_value(track, key)
+			clip.track_set_key_value(track, key, rest.slerp(q, 0.45 + 0.55 * weight).normalized())
