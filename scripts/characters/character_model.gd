@@ -651,6 +651,19 @@ func _setup_tail() -> void:
 	model_mesh.skeleton = model_mesh.get_path_to(skeleton)
 	model_mesh.skin = skin
 	skeleton.force_update_all_bone_transforms()
+	# Recreate the renderer instance after changing the skeleton bind count.
+	var old_mesh := model_mesh
+	var replacement := MeshInstance3D.new()
+	replacement.name = "TailSkinnedMesh"
+	replacement.mesh = mesh
+	replacement.skin = skin
+	replacement.transform = old_mesh.transform
+	replacement.custom_aabb = old_mesh.custom_aabb
+	replacement.material_override = old_mesh.material_override
+	skeleton.add_child(replacement)
+	replacement.skeleton = NodePath("..")
+	old_mesh.hide()
+	model_mesh = replacement
 
 func _update_tail(dt: float) -> void:
 	if tail_bones.is_empty() or dt <= 0.0: return
@@ -669,7 +682,7 @@ func _update_tail(dt: float) -> void:
 		tail_debug_time = 0.0
 		print("Tail physics: ",tail_angles," skin binds: ",model_mesh.skin.get_bind_count()," skeleton: ",model_mesh.skeleton)
 	for i in tail_bones.size():
-		var target := Vector3(-0.24-clampf(acceleration.z*0.016,-0.55,0.55),clampf(-acceleration.x*0.008,-0.3,0.3),clampf(acceleration.x*0.018,-0.65,0.65))
+		var target := Vector3(-0.24-clampf(acceleration.z*0.035,-0.75,0.75),clampf(-acceleration.x*0.018,-0.5,0.5),clampf(acceleration.x*0.04,-0.85,0.85))
 		target.x += clampf(acceleration.y*0.005,-0.18,0.18)
 		if i>0: target += tail_angles[i-1]*0.35
 		tail_rates[i] += ((target-tail_angles[i])*19.0-tail_rates[i]*4.0)*step
