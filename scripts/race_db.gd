@@ -38,6 +38,10 @@ static func prototype_model_path(id: String, sex: String) -> String:
 
 
 static func custom_model_path(id: String, sex: String) -> String:
+	# New rigged-only imports override prototypes automatically; no individual animation work.
+	var rigged := "res://assets/characters/%s/%s_%s_rigged.glb" % [id,id,sex]
+	if FileAccess.file_exists(rigged) or ResourceLoader.exists(rigged):
+		return rigged
 	if id == "corvo" and sex == "M":
 		return "res://assets/characters/corvo/corvo_M_marrow.glb"
 	if id == "kitsune" and sex == "M":

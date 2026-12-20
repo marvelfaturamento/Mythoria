@@ -53,6 +53,15 @@ static func source_bone(target: String, rig: Skeleton3D) -> String:
 			return ("Left" if side == ".L" else "Right") + target.trim_suffix(side)
 	return target
 
+## Required mapping for the reusable humanoid gameplay rig (fingers/tails optional).
+static func compatible(rig: Skeleton3D) -> bool:
+	var names := {}
+	for bone in rig.get_bone_count():
+		names[source_bone(rig.get_bone_name(bone),rig)] = true
+	for required in ["Hips","Spine","Chest","Neck","Head","LeftUpperArm","LeftLowerArm","LeftHand","RightUpperArm","RightLowerArm","RightHand","LeftUpperLeg","LeftLowerLeg","LeftFoot","RightUpperLeg","RightLowerLeg","RightFoot"]:
+		if not names.has(required): return false
+	return true
+
 ## Transfer rotation deltas between global rest axes, retaining target bone lengths.
 ## The game controls world movement, so only proportional vertical hips motion is copied.
 static func retarget(name: String, target: Skeleton3D, player: AnimationPlayer) -> Animation:

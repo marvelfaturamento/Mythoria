@@ -25,8 +25,9 @@ var _scene: Node3D
 var uses_custom_art := false
 var uses_marrow := false
 var uses_fox := false
+var uses_shared_gait := false
 var uses_reference_gait: bool:
-	get: return uses_fox or uses_marrow
+	get: return uses_fox or uses_shared_gait
 
 
 func setup(race_id: String, sex: String) -> bool:
@@ -45,11 +46,19 @@ func setup(race_id: String, sex: String) -> bool:
 	_scene = instance
 	current = &""
 	uses_custom_art = path == DATABASE.custom_model_path(race_id, sex)
-	uses_marrow = uses_custom_art and race_id == "corvo"
-	uses_fox = uses_custom_art and race_id == "kitsune"
+	uses_marrow = path == SHARED.SOURCE
+	uses_fox = path == "res://assets/characters/kitsune/runtime_model/kitsune_M.gltf"
+	uses_shared_gait = false
 	skeleton = _scene.find_children("*", "Skeleton3D", true, false)[0]
 	model_mesh = skeleton.find_children("*", "MeshInstance3D", true, false)[0]
-	anim = _scene.find_children("*", "AnimationPlayer", true, false)[0]
+	var players := _scene.find_children("*", "AnimationPlayer", true, false)
+	if players.is_empty():
+		anim = AnimationPlayer.new()
+		anim.name = "AnimationPlayer"
+		_scene.add_child(anim)
+		anim.root_node = NodePath("..")
+	else:
+		anim = players[0] as AnimationPlayer
 	# A grade do Blender está na posição do rig. Os inverse binds já
 	# descontam a mesma translação nos vértices. Centralizar só o rig.
 	var rig := skeleton.get_parent() as Node3D
@@ -63,10 +72,15 @@ func setup(race_id: String, sex: String) -> bool:
 	# Inclui o volume da cauda, a corrida e a queda durante a morte.
 	model_mesh.custom_aabb = AABB(Vector3(-1.0, -0.35, -1.15) * model_height,
 		Vector3(2.0, 1.7, 2.3) * model_height)
+	add_child(_scene)
 	_measure_leg()
 	_resolve_names()
 	if uses_marrow:
 		_install_marrow_aliases()
+		uses_shared_gait = true
+	elif not uses_fox and SHARED.compatible(skeleton):
+		uses_shared_gait = _install_retargeted_gameplay()
+	if uses_shared_gait:
 		_build_reverse_walk()
 		_build_strafe(&"TurnLeft", -1.0)
 		_build_strafe(&"TurnRight", 1.0)
@@ -85,8 +99,12 @@ func setup(race_id: String, sex: String) -> bool:
 		_rebuild_strike(&"Attack_Slap", 1.0)
 		_rebuild_strike(&"Attack_Punch", -1.0)
 		_refine_action(&"Attack_Kick", 0.10)
+	if not _names.has(&"Idle"):
+		push_error("Rig sem animação compatível: " + path)
+		_scene.free()
+		_scene = null
+		return false
 	anim.animation_finished.connect(_on_finished)
-	add_child(_scene)
 	play(&"Idle", 0.0)
 	anim.advance(0.0)
 	return true
@@ -132,15 +150,16 @@ func _valid(instance: Node3D) -> bool:
 		return false
 	var rigs := instance.find_children("*", "Skeleton3D", true, false)
 	var players := instance.find_children("*", "AnimationPlayer", true, false)
-	if rigs.is_empty() or players.is_empty():
+	if rigs.is_empty():
 		return false
 	var sk := rigs[0] as Skeleton3D
 	var meshes := sk.find_children("*", "MeshInstance3D", true, false)
 	if meshes.is_empty() or sk.find_bone("Head") < 0 or sk.find_bone("Hips") < 0:
 		return false
 	var mesh := meshes[0] as MeshInstance3D
-	var player := players[0] as AnimationPlayer
-	return mesh.mesh != null and mesh.skin != null and player.has_animation("Idle")
+	if mesh.mesh == null or mesh.skin == null: return false
+	if SHARED.compatible(sk): return true
+	return not players.is_empty() and (players[0] as AnimationPlayer).has_animation("Idle")
 
 
 func has_clip(state: StringName) -> bool:
@@ -223,6 +242,22 @@ func _install_marrow_aliases() -> void:
 		library.add_animation(state,clip)
 		_names[StringName(state)] = StringName("gameplay/"+state)
 
+func _install_retargeted_gameplay() -> bool:
+	var library := AnimationLibrary.new()
+	for state in SHARED.ALIASES:
+		var clip := SHARED.retarget(SHARED.ALIASES[state],skeleton,anim)
+		if not clip:
+			push_warning("Biblioteca Corvino incompatível com " + String(state))
+			return false
+		clip.loop_mode = Animation.LOOP_LINEAR if state in LOOPING else Animation.LOOP_NONE
+		_center_hips(clip,state in ["Jump","Fall","Land"])
+		library.add_animation(state,clip)
+	anim.add_animation_library(&"corvino_gameplay",library)
+	for state in SHARED.ALIASES:
+		_names[StringName(state)] = StringName("corvino_gameplay/"+String(state))
+	return true
+
+
 func _install_extra_gameplay(state: StringName) -> bool:
 	var source: String = SHARED.EXTRA_GAMEPLAY[state]
 	var clip: Animation
@@ -303,7 +338,7 @@ func _jump_in_place(clip: Animation) -> void:
 func _measure_leg() -> void:
 	var hip := skeleton.find_bone("UpperLeg.L")
 	var toes := skeleton.find_bone("Toes.L")
-	if uses_marrow:
+	if hip < 0:
 		hip = skeleton.find_bone("LeftUpperLeg")
 		toes = skeleton.find_bone("LeftToes")
 	if hip >= 0 and toes >= 0:
@@ -316,8 +351,8 @@ func _measure_leg() -> void:
 func _gait_bone(name: String) -> String:
 	if name.begins_with("Left"): return name.trim_prefix("Left")+".L"
 	if name.begins_with("Right"): return name.trim_prefix("Right")+".R"
-	if uses_marrow and name == "UpperChest": return "Chest"
-	if uses_marrow and name == "Chest": return "Spine1"
+	if skeleton.find_bone("UpperChest") >= 0 and name == "UpperChest": return "Chest"
+	if skeleton.find_bone("UpperChest") >= 0 and name == "Chest": return "Spine1"
 	return name
 
 
@@ -499,7 +534,7 @@ func _run_curve(phase: float, times: Array, values: Array) -> float:
 func _build_strafe(state: StringName, direction: float, diagonal: bool = false) -> void:
 	if not has_clip(&"Run"):
 		return
-	var base := &"Walk" if uses_marrow and state in [&"TurnLeft", &"TurnRight"] else &"Run"
+	var base := &"Walk" if uses_shared_gait and state in [&"TurnLeft", &"TurnRight"] else &"Run"
 	# Native running strafe has a fixed +/-59 degree hip yaw; for turning
 	# in place use the fox step pattern over the native straight walk.
 	var clip := anim.get_animation(_names[base]).duplicate(true) as Animation
@@ -553,10 +588,10 @@ func _build_reverse_walk() -> void:
 	clip.loop_mode = Animation.LOOP_LINEAR
 	for track in clip.get_track_count():
 		var part := _gait_bone(String(clip.track_get_path(track)).get_slice(":", 1)).get_slice(".", 0)
-		if not uses_marrow and not part in ["UpperLeg", "LowerLeg", "Foot", "Toes", "UpperArm", "LowerArm"]:
+		if not uses_shared_gait and not part in ["UpperLeg", "LowerLeg", "Foot", "Toes", "UpperArm", "LowerArm"]:
 			continue
 		var kind := clip.track_get_type(track)
-		if kind != Animation.TYPE_ROTATION_3D and not (uses_marrow and kind == Animation.TYPE_POSITION_3D):
+		if kind != Animation.TYPE_ROTATION_3D and not (uses_shared_gait and kind == Animation.TYPE_POSITION_3D):
 			continue
 		var times: Array[float] = []
 		var values: Array = []
@@ -658,14 +693,15 @@ func set_look_twist(angle: float) -> void:
 func _process(dt: float) -> void:
 	if not uses_reference_gait or not is_instance_valid(skeleton): return
 	if uses_fox: _update_tail(dt)
-	for bone_name in (["Spine","Chest","UpperChest"] if uses_marrow else ["Spine","Spine1","Chest"]):
+	var upper_chest := skeleton.find_bone("UpperChest") >= 0
+	for bone_name in (["Spine","Chest","UpperChest"] if upper_chest else ["Spine","Spine1","Chest"]):
 		var bone := skeleton.find_bone(bone_name)
 		if bone < 0: continue
 		if absf(look_twist) < 0.001:
 			skeleton.set_bone_global_pose_override(bone,Transform3D.IDENTITY,0.0,false)
 			continue
 		var pose := skeleton.get_bone_global_pose_no_override(bone)
-		var amount := look_twist * (0.40 if bone_name == "Spine" else (0.72 if bone_name in ["Spine1", "Chest"] and (uses_marrow or bone_name == "Spine1") else 1.0))
+		var amount := look_twist * (0.40 if bone_name == "Spine" else (0.72 if bone_name in ["Spine1", "Chest"] and (upper_chest or bone_name == "Spine1") else 1.0))
 		pose.basis = Basis(Vector3.UP,amount)*pose.basis
 		skeleton.set_bone_global_pose_override(bone,pose,1.0,true)
 

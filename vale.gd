@@ -908,7 +908,7 @@ func _input(e):
 			KEY_SPACE:
 				if vy <= 0 and respawn_time <= 0 and hero.position.y <= maxf(land_height(hero.position.x,hero.position.z),-0.36)+0.28:
 					vy = 7.0
-					animate_action(&"Jump",0.28 if hero.uses_marrow else 0.78,1.25)
+					animate_action(&"Jump",0.28 if hero.uses_shared_gait else 0.78,1.25)
 			KEY_1, KEY_KP_1: cast(0)
 			KEY_2, KEY_KP_2: cast(1)
 			KEY_3, KEY_KP_3: cast(2)
@@ -1313,17 +1313,17 @@ func move_hero(dt):
 	if hero.uses_reference_gait:
 		hero.set_look_twist(wrapf(face-hero.rotation.y,-PI,PI))
 	if action_time<=0:
-		if hero.uses_marrow and vy != 0 and hero.has_clip(&"Fall"):
+		if hero.uses_shared_gait and vy != 0 and hero.has_clip(&"Fall"):
 			hero.play(&"Fall",0.1)
 			return
-		if hero.uses_marrow and hero.current == &"Fall" and vy == 0:
+		if hero.uses_shared_gait and hero.current == &"Fall" and vy == 0:
 			animate_action(&"Land",0.25,1.5)
 			return
 		var speed_now = dist_step/maxf(0.0001,dt)
 		if speed_now<0.1:
 			if hero.uses_reference_gait and turn_input != 0:
 				var turn_clip := turn_in_place_clip(turn_input)
-				hero.play(turn_clip,0.15,1.0 if hero.uses_marrow else 0.65)
+				hero.play(turn_clip,0.15,1.0 if hero.uses_shared_gait else 0.65)
 			else:
 				hero.play(combat_stance() if combat_target != null and combat_time > 0 and vy == 0 else &"Idle",0.17)
 		else:
@@ -1332,7 +1332,7 @@ func move_hero(dt):
 			hero.play(clip,0.18,rate)
 
 func turn_in_place_clip(direction: int) -> StringName:
-	if hero.uses_marrow:
+	if hero.uses_shared_gait:
 		return &"TurnRight" if direction > 0 else &"TurnLeft"
 	return &"StrafeRight" if direction > 0 else &"StrafeLeft"
 
