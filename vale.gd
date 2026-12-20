@@ -866,7 +866,7 @@ func _input(e):
 			KEY_SPACE:
 				if vy <= 0 and respawn_time <= 0 and hero.position.y <= maxf(land_height(hero.position.x,hero.position.z),-0.36)+0.28:
 					vy = 7.0
-					animate_action(&"Jump",0.78,1.65)
+					animate_action(&"Jump",0.78,1.25)
 			KEY_F:
 				if respawn_time<=0 and not blocking:
 					blocking = true
@@ -1083,7 +1083,7 @@ func face_enemy(m):
 func basic_attack():
 	if menu or melee_cd>0 or respawn_time>0: return
 	melee_cd = 0.62
-	animate_action(ATTACKS[combo],0.59,1.35)
+	animate_action(ATTACKS[combo],0.59,1.15)
 	combo = (combo+1) % ATTACKS.size()
 	var victims = enemies_in_range(3.35)
 	if victims.is_empty():
@@ -1248,6 +1248,8 @@ func move_hero(dt):
 				hero.play(&"Idle",0.17)
 		else:
 			var clip = &"Run" if speed_now>3.5 else &"Walk"
+			if hero.uses_custom_art and forward < 0 and side == 0:
+				clip = &"Backpedal"
 			if hero.uses_custom_art and side != 0:
 				if forward > 0:
 					clip = &"DiagonalRight" if side > 0 else &"DiagonalLeft"
