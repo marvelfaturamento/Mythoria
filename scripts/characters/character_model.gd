@@ -238,11 +238,13 @@ func _rebuild_gait(state: StringName, stride: float, arm_swing: float, elbow: fl
 			var swing := sin(p) * side
 			var support := cos(p)
 			var bounce := cos(2.0 * p)
+			# Short compression after each foot strike, followed by a softer recovery.
+			var contact := pow(0.5 + 0.5 * cos(2.0 * p - 0.38), 6.0)
 			if kind == Animation.TYPE_POSITION_3D:
 				var pos := rest.origin
 				if bone_name == "Hips":
 					pos.x += support * (0.014 if running else 0.024)
-					pos.y += (-0.045 + 0.045 * bounce) if running else (-0.018 + 0.015 * bounce)
+					pos.y += (-0.035 + 0.025 * bounce - 0.045 * contact) if running else (-0.018 + 0.015 * bounce)
 				clip.position_track_insert_key(track, t, pos)
 				continue
 			# Flex the knee after toe-off, then extend it for contact.
@@ -256,7 +258,7 @@ func _rebuild_gait(state: StringName, stride: float, arm_swing: float, elbow: fl
 				"Hips":
 					angles = Vector3(0.0, twist, roll)
 				"Spine":
-					angles = Vector3(lean * 0.6 + bounce * 0.8, -twist * 0.8, -roll)
+					angles = Vector3(lean * 0.6 + bounce * 0.8 + contact * 1.8, -twist * 0.8, -roll)
 				"Chest":
 					angles = Vector3(lean * 0.4, -twist * 0.9, -roll * 0.6)
 				"Neck":
@@ -269,18 +271,19 @@ func _rebuild_gait(state: StringName, stride: float, arm_swing: float, elbow: fl
 					angles.x = stride * swing - 8.0 - lift * (14.0 if running else 8.0)
 					angles.z = -side * 5.5 - roll
 				"LowerLeg":
-					angles.x = recovery * (76.0 if running else 42.0) + 4.0 * maxf(0.0, side * support)
+					angles.x = recovery * (76.0 if running else 42.0) + 4.0 * maxf(0.0, side * support) + (9.0 if running else 3.0) * contact * maxf(0.0, side * support)
 				"Foot":
 					angles.x = -swing * (19.0 if running else 13.0) - recovery * 9.0
 				"Toes":
 					angles.x = -(16.0 if running else 8.0) * pow(maxf(0.0, swing), 3.0)
 				"UpperArm":
 					angles.x = 5.0 - lean - arm_swing * side * sin(p - 0.10)
-					angles.z = -side * 21.0
+					angles.z = -side * 12.0
 					angles.y = 0.0
 				"LowerArm":
 					angles.x = -elbow - 12.0 * side * sin(p - 0.48)
 					angles.y = 0.0
+					angles.z = -side * (15.0 if running else 5.0)
 				"Hand":
 					angles.x = 5.0 * side * sin(p - 0.85)
 					angles.y = 0.0
