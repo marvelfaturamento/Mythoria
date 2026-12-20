@@ -1270,7 +1270,10 @@ func move_hero(dt):
 		if diff.length()<1.14: p+=diff.normalized()*(1.14-diff.length())
 	var dist_step=((p-hero.position)*Vector3(1,0,1)).length()
 	hero.position = p
-	hero.rotation.y = lerp_angle(hero.rotation.y,face,1-exp(-dt*19))
+	var body_face: float = face
+	if hero.uses_custom_art and side != 0 and forward >= 0:
+		body_face = face - atan2(float(side),float(forward))
+	hero.rotation.y = lerp_angle(hero.rotation.y,body_face,1-exp(-dt*14))
 	if action_time<=0:
 		var speed_now = dist_step/maxf(0.0001,dt)
 		if speed_now<0.1:
@@ -1283,10 +1286,10 @@ func move_hero(dt):
 			if hero.uses_custom_art and forward < 0 and side == 0:
 				clip = &"Backpedal"
 			if hero.uses_custom_art and side != 0:
-				if forward > 0:
-					clip = &"DiagonalRight" if side > 0 else &"DiagonalLeft"
+				if forward >= 0:
+					clip = &"Run" if forward > 0 else &"Walk"
 				else:
-					clip = &"StrafeRight" if side > 0 else &"StrafeLeft"
+					clip = &"Backpedal"
 			var rate = clampf(speed_now/hero.ref_speed(clip),0.45 if hero.uses_custom_art else 0.65,2.4 if hero.uses_custom_art else 1.65)
 			hero.play(clip,0.18,rate)
 
