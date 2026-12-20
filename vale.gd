@@ -1207,6 +1207,7 @@ func _process(dt):
 func move_hero(dt):
 	var side = int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A))
 	var forward = int(Input.is_key_pressed(KEY_W))-int(Input.is_key_pressed(KEY_S))
+	var turn_input = side if not hold_right else 0
 	if forward!=0: auto_run=false
 	if auto_run or (hold_left and hold_right): forward=1
 	if not hold_right:
@@ -1241,10 +1242,13 @@ func move_hero(dt):
 	if action_time<=0:
 		var speed_now = dist_step/maxf(0.0001,dt)
 		if speed_now<0.1:
-			hero.play(&"Idle",0.17)
+			if hero.uses_custom_art and turn_input != 0:
+				hero.play(&"StrafeRight" if turn_input > 0 else &"StrafeLeft",0.15,0.65)
+			else:
+				hero.play(&"Idle",0.17)
 		else:
 			var clip = &"Run" if speed_now>3.5 else &"Walk"
-			if hero.uses_custom_art and side != 0 and forward == 0:
+			if hero.uses_custom_art and side != 0:
 				clip = &"StrafeRight" if side > 0 else &"StrafeLeft"
 			var rate = clampf(speed_now/hero.ref_speed(clip),0.45 if hero.uses_custom_art else 0.65,2.4 if hero.uses_custom_art else 1.65)
 			hero.play(clip,0.18,rate)
