@@ -45,6 +45,7 @@ var blocks = []
 var race = 0
 var dye = 1
 var selected_class = 1
+const SKILL_NAMES = [["Golpe Brutal","Redemoinho","Investida","Fúria"],["Julgamento","Atordoar","Consagração","Cura"],["Bola de Fogo","Lança de Gelo","Tempestade Arcana","Teletransporte"],["Flecha Perfurante","Chuva de Flechas","Armadilha Congelante","Tiro Explosivo"],["Punhalada","Lâmina Venenosa","Passo Sombrio","Furtividade"],["Luz Divina","Cura Superior","Escudo Sagrado","Nova Celestial"],["Projétil Sombrio","Drenar Vida","Invocar Mortos","Maldição"],["Raízes Ancestrais","Fúria da Natureza","Regeneração","Espírito da Floresta"]]
 const CLASSES = ["Guerreiro","Paladino","Mago","Caçador","Ladino","Sacerdote","Necromante","Druida"]
 const CLASS_DESC = ["Combate físico","Juramento da Luz","Magia elemental","Combate à distância","Furtividade e agilidade","Cura e suporte","Magia sombria","Magia da natureza"]
 var class_description: Label
@@ -596,8 +597,8 @@ func select(i):
 	hero.position = Vector3(0,STAGE_Y+0.022,0)
 	hero.rotation.y = -0.35
 	hero.clip_finished.connect(finished_preview)
-	entry.disabled = selected_class != 1
-	entry.text = "ENTRAR NO VALE    ›" if selected_class == 1 else "CLASSE EM DESENVOLVIMENTO"
+	entry.disabled = false
+	entry.text = "ENTRAR NO VALE    ›"
 	stats.text = "Arraste para girar o personagem"
 	var index = SEXES.find(sex)
 	title.text = RaceDB.get_race(id).name.to_upper()+"    ·    "+TYPES[index]
@@ -717,7 +718,7 @@ func play():
 	quest = txt(967,70,"",16)
 	spell_bar = Spells.new()
 	ui.add_child(spell_bar)
-	spell_bar.setup(cast)
+	spell_bar.setup(cast, SKILL_NAMES[selected_class])
 	notice = centered(240,563,800,"Siga a trilha até o portão.",18,"ffffff")
 	txt(23,613,"Botão direito    Ataque básico",16,"ffdd99")
 	txt(23,645,"W/S   Mover     A/D   Girar     Q/E   Lado\nShift   Andar      R   Correr     Espaço   Pular",14)
@@ -1013,7 +1014,7 @@ func update_hud():
 	life.max_value = maximum
 	life.value = hp
 	mana.value = mp
-	info.text = nick+"   •   Paladino   Nv. "+str(1+xp/100)
+	info.text = nick+"   •   "+CLASSES[selected_class]+"   Nv. "+str(1+xp/100)
 	title.text = "Vida %d/%d    Mana %d    XP %d"%[hp,maximum,mp,xp]
 	quest.text = "Sentinelas     %d / 4\nGuardião das Raízes     %d / 1\nRunas equipadas     %d"%[kills,int(boss),gear]
 	if boss and kills==4: notice.text = "Vitória! O Vale de Âmbar está livre.   •   F4   Novo herói"
