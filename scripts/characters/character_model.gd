@@ -399,15 +399,19 @@ func _build_strafe(state: StringName, direction: float, diagonal: bool = false) 
 			continue
 		var side := 1.0 if bone_name.ends_with(".L") else -1.0
 		if diagonal:
-			# Keep the forward running cycle, adding only a small outward steering angle.
+			# Crossover run: the trailing leg crosses in front during swing,
+			# while the leading leg opens toward the new travel direction.
 			if part == "UpperLeg" or part == "LowerLeg":
 				var basis := skeleton.get_bone_global_rest(bone).basis.get_rotation_quaternion()
 				for key in clip.track_get_key_count(track):
 					var q: Quaternion = clip.track_get_key_value(track, key)
-					var phase := TAU * clip.track_get_key_time(track, key) / clip.length
-					var steer := Quaternion(Vector3.UP, deg_to_rad(-direction * (27.0 if part == "UpperLeg" else 4.0)))
+					var phase := fposmod(clip.track_get_key_time(track, key) / clip.length + (0.5 if side < 0.0 else 0.0), 1.0)
+					var swing := _run_curve(phase, [0.0, 0.35, 0.52, 0.76, 0.90, 1.0], [0.0, 0.0, 0.15, 1.0, 0.65, 0.0])
+					var trailing := side * direction > 0.0
+					var lateral := direction * (24.0 if trailing else 13.0) * swing
+					var steer := Quaternion(Vector3.BACK, deg_to_rad(lateral if part == "UpperLeg" else lateral * 0.12))
 					if part == "UpperLeg":
-						steer = Quaternion(Vector3.BACK, deg_to_rad(direction * 7.0 * cos(phase))) * steer
+						steer = steer * Quaternion(Vector3.RIGHT, deg_to_rad(-10.0 * swing if trailing else 0.0))
 					clip.track_set_key_value(track, key, (q * basis.inverse() * steer * basis).normalized())
 			continue
 		var rest := skeleton.get_bone_rest(bone).basis.get_rotation_quaternion()
