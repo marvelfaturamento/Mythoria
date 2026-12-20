@@ -544,6 +544,7 @@ func load_portraits():
 			atlas_texture = ImageTexture.create_from_image(image)
 
 func creation():
+	close_items()
 	menu = true
 	face_view = false
 	preview = 0
@@ -790,9 +791,18 @@ func play():
 	notice = centered(240,563,800,"Siga a trilha até o portão.",18,"ffffff")
 	txt(23,613,"Botão direito    Ataque básico",16,"ffdd99")
 	txt(23,645,"W/S   Mover     A/D   Girar     Q/E   Lado\nShift   Andar      R   Correr     Espaço   Pular",14)
-	var help = txt(830,619,"F   Bloquear      T   Chuva\nEsc   Parar      F4   Trocar herói\nArraste com o mouse para girar",14)
+	var help = txt(830,535,"F   Bloquear      T   Chuva\nEsc   Parar      F4   Trocar herói\nArraste com o mouse para girar",14)
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	help.size.x = 424
+	bag_items.clear()
+	equipped_items.clear()
+	coins = 0
+	bag_sizes = [16,0,0,0,0]
+	bag_page = 0
+	bag_status = txt(1000,580,"0/16   •   0 gold",14,GOLD)
+	for i in range(5):
+		btn(1000+i*50,605,46,"B"+str(i+1),open_bag_slot.bind(i))
+	btn(1000,650,245,"C  •  Equipamentos",func(): toggle_items("equip"))
 	camera_follow(0.016)
 	update_hud()
 
@@ -814,6 +824,7 @@ func _input(e):
 		if e is InputEventMouseMotion and dragging and hero:
 			hero.rotation.y += e.relative.x * 0.012
 		return
+	if is_instance_valid(item_window) and e is InputEventMouseButton: return
 	if e is InputEventMouseMotion and (hold_left or hold_right):
 		yaw -= e.relative.x*0.004
 		moved += e.relative.length()
@@ -839,7 +850,10 @@ func _input(e):
 			if attack: basic_attack()
 	if e is InputEventKey and e.pressed and not e.echo:
 		match e.keycode:
+			KEY_C: toggle_items("equip")
+			KEY_B: toggle_items("bag")
 			KEY_ESCAPE:
+				close_items()
 				release_mouse()
 				auto_run = false
 			KEY_NUMLOCK, KEY_R: auto_run = not auto_run
@@ -860,6 +874,154 @@ func _input(e):
 			KEY_2, KEY_KP_2: cast(1)
 			KEY_3, KEY_KP_3: cast(2)
 			KEY_4, KEY_KP_4: cast(3)
+
+
+const EQUIP_SLOTS = ["Capacete","Colar","Ombreiras","Capa","Peitoral","Camisa","Munhequeiras","Tabardo","Luvas","Cinto","Calças","Botas","Anel 1","Anel 2","Amuleto 1","Amuleto 2","Arma principal","Arma secundária","Arma à distância"]
+const ARMOR_TYPES = ["Placas","Placas","Tecido","Malha","Couro","Tecido","Tecido","Couro"]
+const RARITY_NAMES = ["Inferior","Comum","Incomum","Raro","Épico","Lendário","Mítico"]
+const RARITY_COLORS = ["999999","ffffff","45db63","459cff","c76bff","ff9b39","ff4545"]
+var bag_items: Array = []
+var equipped_items: Dictionary = {}
+var coins = 0
+var bag_page = 0
+var bag_sizes = [16,0,0,0,0]
+var item_window: Control
+var bag_status: Label
+var item_mode = ""
+var sell_mode = false
+
+func item_power() -> int:
+	var power = 0
+	for item in equipped_items.values():
+		power += int(item.power)
+	return power
+
+func bag_capacity() -> int:
+	var total = 0
+	for count in bag_sizes: total += count
+	return total
+
+func item_loot(big: bool):
+	coins += 35 if big else randi_range(4,12)
+	var rarity = 4 if big else (3 if randf()<0.15 else randi_range(1,2))
+	var slot = EQUIP_SLOTS.pick_random()
+	var cls = selected_class if randf()<0.7 else randi_range(0,7)
+	var item = {"name":slot+" de "+CLASSES[cls],"kind":"equip","slot":slot,"class":cls,"power":(rarity+1)*2,"rarity":rarity,"price":(rarity+1)*5}
+	if bag_items.size()<bag_capacity(): bag_items.append(item)
+	for extra in [{"name":"Poção de vida","kind":"consume","power":45,"rarity":1,"price":4},{"name":"Fragmento rúnico","kind":"material","power":0,"rarity":2,"price":6}]:
+		if bag_items.size()<bag_capacity(): bag_items.append(extra)
+	if is_instance_valid(bag_status): bag_status.text = "%d/%d   •   %d gold"%[bag_items.size(),bag_capacity(),coins]
+	if is_instance_valid(item_window): show_items(item_mode)
+
+func item_button(parent: Control,label: String,p: Vector2,extent: Vector2,action: Callable,color="ffffff"):
+	var b = Button.new()
+	parent.add_child(b)
+	b.position = p
+	b.size = extent
+	b.text = label
+	b.add_theme_color_override("font_color",Color(color))
+	b.pressed.connect(action)
+	b.focus_mode = Control.FOCUS_NONE
+	return b
+
+func close_items():
+	if is_instance_valid(item_window):
+		item_window.hide()
+		item_window.queue_free()
+	item_window = null
+	item_mode = ""
+
+func toggle_items(mode: String):
+	if is_instance_valid(item_window) and item_mode==mode:
+		close_items()
+	else:
+		show_items(mode)
+
+func show_items(mode: String):
+	close_items()
+	release_mouse()
+	auto_run = false
+	item_mode = mode
+	item_window = box(340,85,600,470)
+	var header = Label.new()
+	item_window.add_child(header)
+	header.position = Vector2(15,12)
+	header.text = ("EQUIPAMENTOS • "+CLASSES[selected_class] if mode=="equip" else "INVENTÁRIO • %d gold"%coins)
+	header.add_theme_font_size_override("font_size",20)
+	item_button(item_window,"X",Vector2(550,8),Vector2(38,32),close_items)
+	if mode=="equip":
+		for i in range(EQUIP_SLOTS.size()):
+			var slot = EQUIP_SLOTS[i]
+			var item = equipped_items.get(slot,{})
+			var label = slot if item.is_empty() else item.name
+			var b = item_button(item_window,label,Vector2(12+(i%2)*288,50+(i/2)*36),Vector2(280,33),unequip_item.bind(slot), "aaa9a8" if item.is_empty() else RARITY_COLORS[item.rarity])
+			b.tooltip_text = "Vazio" if item.is_empty() else "+%d poder • clique para remover"%item.power
+		var stats_label = Label.new()
+		item_window.add_child(stats_label)
+		stats_label.position = Vector2(15,421)
+		stats_label.text = "Armadura: "+ARMOR_TYPES[selected_class]+"   |   Poder adicional: "+str(item_power())
+	else:
+		item_button(item_window,"Vender: "+("SIM" if sell_mode else "NÃO"),Vector2(12,46),Vector2(155,32),toggle_sell)
+		item_button(item_window,"Comprar bolsa (30g)",Vector2(175,46),Vector2(200,32),buy_bag)
+		for i in range(5):
+			item_button(item_window,str(i+1)+" ("+str(bag_sizes[i])+")",Vector2(12+i*114,84),Vector2(108,32),select_bag.bind(i))
+		var start = 0
+		for i in range(bag_page): start += bag_sizes[i]
+		for j in range(bag_sizes[bag_page]):
+			var index = start+j
+			var item = bag_items[index] if index<bag_items.size() else {}
+			var label = "Vazio" if item.is_empty() else item.name
+			var b = item_button(item_window,label,Vector2(12+(j%2)*288,122+(j/2)*38),Vector2(280,35),use_item.bind(index),"777777" if item.is_empty() else RARITY_COLORS[item.rarity])
+			if not item.is_empty(): b.tooltip_text = RARITY_NAMES[item.rarity]+" • "+item.kind+" • "+str(item.price)+" gold"
+		var hint = Label.new()
+		item_window.add_child(hint)
+		hint.position = Vector2(15,440)
+		hint.text = "Clique para equipar, consumir ou vender. Materiais ficam guardados."
+
+func open_bag_slot(index: int):
+	bag_page = index
+	show_items("bag")
+
+func select_bag(index: int):
+	bag_page = index
+	show_items("bag")
+
+func toggle_sell():
+	sell_mode = not sell_mode
+	show_items("bag")
+
+func buy_bag():
+	var index = bag_sizes.find(0)
+	if index<0 or coins<30: return
+	coins -= 30
+	bag_sizes[index] = 12
+	bag_page = index
+	show_items("bag")
+
+func unequip_item(slot: String):
+	if not equipped_items.has(slot) or bag_items.size()>=bag_capacity(): return
+	bag_items.append(equipped_items[slot])
+	equipped_items.erase(slot)
+	show_items("equip")
+
+func use_item(index: int):
+	if index>=bag_items.size(): return
+	var item = bag_items[index]
+	if sell_mode:
+		coins += item.price
+		bag_items.remove_at(index)
+	elif item.kind=="consume":
+		hp = minf(120+int(xp/100)*20,hp+item.power)
+		bag_items.remove_at(index)
+	elif item.kind=="equip":
+		if item["class"]!=selected_class:
+			notice.text = "Equipamento incompatível com sua classe"
+			return
+		bag_items.remove_at(index)
+		if equipped_items.has(item.slot): bag_items.append(equipped_items[item.slot])
+		equipped_items[item.slot] = item
+	show_items("bag")
+	if is_instance_valid(bag_status): bag_status.text = "%d/%d   •   %d gold"%[bag_items.size(),bag_capacity(),coins]
 
 func pulse(pos,c,r):
 	var n = MeshInstance3D.new()
@@ -897,7 +1059,7 @@ func enemies_in_range(radius,area=false):
 	return victims
 
 func damage(m,amount):
-	var dmg = amount + gear*3 + int(xp/100)*4
+	var dmg = amount + item_power() + int(xp/100)*4
 	if fury_time>0 or spirit_time>0: dmg = int(dmg*1.35)
 	stealth_time = 0.0
 	m.hp -= dmg
@@ -907,9 +1069,10 @@ func damage(m,amount):
 		m.node.hide()
 		xp += 100 if m.big else 50
 		gear += 1
+		item_loot(m.big)
 		if m.big: boss = true
 		else: kills += 1
-		notice.text = "Runa equipada    ·    +3 de dano na expedição"
+		notice.text = "Itens e ouro recolhidos"
 
 func face_enemy(m):
 	var delta = m.node.position-hero.position
@@ -1004,6 +1167,7 @@ func cast(i):
 func _process(dt):
 	clock += dt
 	if menu or not hero: return
+	if is_instance_valid(item_window): return
 	clouds = move_toward(clouds,1.0 if wet else 0.0,dt*0.5)
 	rain.position = hero.position+Vector3.UP*10
 	sun.light_energy = 0.66-clouds*0.49
