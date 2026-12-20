@@ -38,6 +38,8 @@ static func prototype_model_path(id: String, sex: String) -> String:
 
 
 static func custom_model_path(id: String, sex: String) -> String:
+	if id == "corvo" and sex == "M":
+		return "res://assets/characters/corvo/corvo_M_marrow.glb"
 	if id == "kitsune" and sex == "M":
 		return "res://assets/characters/kitsune/runtime_model/kitsune_M.gltf"
 	return ""

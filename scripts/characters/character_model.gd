@@ -4,6 +4,7 @@ extends Node3D
 
 signal clip_finished(state: StringName)
 
+const SHARED := preload("res://scripts/characters/shared_animations.gd")
 const DATABASE := preload("res://scripts/race_db.gd")
 const LOOPING := ["CombatIdle", "Backpedal", "Idle", "Walk", "Run", "Fall", "StrafeLeft", "StrafeRight", "DiagonalLeft", "DiagonalRight"]
 const WANTED := [
@@ -22,6 +23,8 @@ var current: StringName = &""
 var _names: Dictionary = {}
 var _scene: Node3D
 var uses_custom_art := false
+var uses_marrow := false
+var uses_fox := false
 
 
 func setup(race_id: String, sex: String) -> bool:
@@ -40,6 +43,8 @@ func setup(race_id: String, sex: String) -> bool:
 	_scene = instance
 	current = &""
 	uses_custom_art = path == DATABASE.custom_model_path(race_id, sex)
+	uses_marrow = uses_custom_art and race_id == "corvo"
+	uses_fox = uses_custom_art and race_id == "kitsune"
 	skeleton = _scene.find_children("*", "Skeleton3D", true, false)[0]
 	model_mesh = skeleton.find_children("*", "MeshInstance3D", true, false)[0]
 	anim = _scene.find_children("*", "AnimationPlayer", true, false)[0]
@@ -58,7 +63,9 @@ func setup(race_id: String, sex: String) -> bool:
 		Vector3(2.0, 1.7, 2.3) * model_height)
 	_measure_leg()
 	_resolve_names()
-	if uses_custom_art:
+	if uses_marrow:
+		_install_marrow_aliases()
+	if uses_fox:
 		_rebuild_gait(&"Walk", 22.0, 15.0, 22.0)
 		_rebuild_gait(&"Run", 33.0, 18.0, 36.0)
 		_build_strafe(&"StrafeLeft", -1.0)
@@ -131,7 +138,7 @@ func _valid(instance: Node3D) -> bool:
 
 
 func has_clip(state: StringName) -> bool:
-	return _names.has(state)
+	return _names.has(state) or (String(state).begins_with("shared/") and String(state).trim_prefix("shared/") in SHARED.catalog())
 
 
 func ref_speed(state: StringName) -> float:
@@ -145,7 +152,7 @@ func ref_speed(state: StringName) -> float:
 		return 1.0
 	var seconds := anim.get_animation(_names[state]).length
 	var stride_angle: float = SWING_DEG[state]
-	if uses_custom_art:
+	if uses_fox:
 		stride_angle = 33.0 if state == &"Run" else 22.0
 	return 4.0 * leg_length * sin(deg_to_rad(stride_angle)) / seconds
 
@@ -153,16 +160,18 @@ func ref_speed(state: StringName) -> float:
 func play(state: StringName, blend := 0.15, speed := 1.0, start := 0.0) -> void:
 	if anim == null or not has_clip(state):
 		return
+	if not _names.has(state) and not _install_shared_clip(state):
+		return
 	anim.speed_scale = speed
 	if current == state and anim.is_playing():
 		return
-	if uses_custom_art and state in [&"Walk", &"Run", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight", &"Backpedal"]:
+	if uses_fox and state in [&"Walk", &"Run", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight", &"Backpedal"]:
 		if current in [&"Walk", &"Run", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight", &"Backpedal"] and anim.is_playing() and start == 0.0:
 			start = anim.current_animation_position / anim.current_animation_length * anim.get_animation(_names[state]).length
 			blend = maxf(blend, 0.20)
 		elif current == &"Idle":
 			blend = maxf(blend, 0.18)
-	elif uses_custom_art and state == &"Idle" and current in [&"Walk", &"Run", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight", &"Backpedal"]:
+	elif uses_fox and state == &"Idle" and current in [&"Walk", &"Run", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight", &"Backpedal"]:
 		blend = maxf(blend, 0.22)
 	current = state
 	anim.play(_names[state], blend)
@@ -194,6 +203,46 @@ func _resolve_names() -> void:
 				break
 
 
+func _install_marrow_aliases() -> void:
+	var library := AnimationLibrary.new()
+	anim.add_animation_library(&"gameplay",library)
+	for state in SHARED.ALIASES:
+		var source: String = SHARED.ALIASES[state]
+		if not anim.has_animation(source): continue
+		var clip := anim.get_animation(source).duplicate(true) as Animation
+		clip.loop_mode = Animation.LOOP_LINEAR if state in LOOPING else Animation.LOOP_NONE
+		_center_hips(clip, state in ["Jump","Fall","Land"])
+		library.add_animation(state,clip)
+		_names[StringName(state)] = StringName("gameplay/"+state)
+
+func _center_hips(clip: Animation, keep_grounded := false) -> void:
+	var rest := skeleton.get_bone_rest(skeleton.find_bone("Hips")).origin
+	for track in clip.get_track_count():
+		if clip.track_get_type(track) != Animation.TYPE_POSITION_3D or not String(clip.track_get_path(track)).ends_with(":Hips"): continue
+		for k in clip.track_get_key_count(track):
+			var v: Vector3 = clip.track_get_key_value(track,k)
+			v.x = rest.x
+			v.z = rest.z
+			if keep_grounded: v.y = minf(v.y,rest.y)
+			clip.track_set_key_value(track,k,v)
+
+func _install_shared_clip(state: StringName) -> bool:
+	var source := String(state).trim_prefix("shared/")
+	var clip: Animation
+	if uses_marrow and anim.has_animation(source):
+		clip = anim.get_animation(source).duplicate(true) as Animation
+		clip.loop_mode = Animation.LOOP_LINEAR if source in SHARED.LOOPS else Animation.LOOP_NONE
+	else:
+		clip = SHARED.retarget(source,skeleton,anim)
+	if not clip: return false
+	_center_hips(clip)
+	if not anim.has_animation_library(&"shared"):
+		anim.add_animation_library(&"shared",AnimationLibrary.new())
+	anim.get_animation_library(&"shared").add_animation(source,clip)
+	_names[state] = state
+	return true
+
+
 func _jump_in_place(clip: Animation) -> void:
 	# O controlador já move o herói no ar. Preserva a flexão dos joelhos
 	# e a aterrissagem, evitando somar a altura do salto gravado no GLB.
@@ -213,6 +262,9 @@ func _jump_in_place(clip: Animation) -> void:
 func _measure_leg() -> void:
 	var hip := skeleton.find_bone("UpperLeg.L")
 	var toes := skeleton.find_bone("Toes.L")
+	if uses_marrow:
+		hip = skeleton.find_bone("LeftUpperLeg")
+		toes = skeleton.find_bone("LeftToes")
 	if hip >= 0 and toes >= 0:
 		var a := skeleton.get_bone_global_rest(hip).origin
 		var b := skeleton.get_bone_global_rest(toes).origin
@@ -546,7 +598,7 @@ func set_look_twist(angle: float) -> void:
 	look_twist = angle
 
 func _process(dt: float) -> void:
-	if not uses_custom_art or not is_instance_valid(skeleton): return
+	if not uses_fox or not is_instance_valid(skeleton): return
 	_update_tail(dt)
 	for bone_name in ["Spine","Spine1","Chest"]:
 		var bone := skeleton.find_bone(bone_name)

@@ -1,0 +1,100 @@
+extends RefCounted
+## Fonte única de movimentos do Corvino. Retarget sob demanda; nunca duplica o GLB.
+const SOURCE := "res://assets/characters/corvo/corvo_M_marrow.glb"
+const MANIFEST := "res://assets/characters/corvo/animations.json"
+const ALIASES := {
+	"Idle":"Idle", "Walk":"Walk", "Run":"Jog", "Jump":"Jump takeoff",
+	"Fall":"Jump airborne", "Land":"Ninja jump landing",
+	"Attack_Slap":"Cross punch", "Attack_Punch":"Cross punch", "Attack_Kick":"Unarmed kick",
+	"Shield_Block":"Blocking", "Cast_Spell":"Spell cast", "Hit_React":"Hit", "Death":"Death",
+	"CombatIdle":"Sword ready", "Backpedal":"Walk sideways and backwards",
+	"StrafeLeft":"Running strafe left", "StrafeRight":"Running strafe right"
+}
+const LOOPS := ["Idle","Walk","Jog","Swim forward","Tread water","Crouch walk",
+	"Running strafe left","Running strafe right","Walk sideways and backwards","Sword ready","Fishing idle","Jump airborne"]
+static var _source: Node3D
+static var _player: AnimationPlayer
+static var _rig: Skeleton3D
+static var _catalog: PackedStringArray
+
+static func catalog() -> PackedStringArray:
+	if _catalog.is_empty():
+		var parsed = JSON.parse_string(FileAccess.get_file_as_string(MANIFEST))
+		if parsed is Array:
+			_catalog = PackedStringArray(parsed)
+	return _catalog
+
+static func _load_source() -> bool:
+	if is_instance_valid(_source):
+		return true
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	if FileAccess.file_exists(SOURCE) and doc.append_from_file(SOURCE,state) == OK:
+		_source = doc.generate_scene(state,30.0,false,false)
+	elif ResourceLoader.exists(SOURCE):
+		_source = (load(SOURCE) as PackedScene).instantiate()
+	if not _source: return false
+	_source.hide()
+	_source.process_mode = Node.PROCESS_MODE_DISABLED
+	(Engine.get_main_loop() as SceneTree).root.add_child(_source)
+	_player = _source.find_child("AnimationPlayer",true,false) as AnimationPlayer
+	_rig = _source.find_child("Skeleton3D",true,false) as Skeleton3D
+	return _player != null and _rig != null
+
+static func source_bone(target: String, rig: Skeleton3D) -> String:
+	if target == "Spine1": return "Chest"
+	if target == "Chest" and rig.find_bone("Spine1") >= 0: return "UpperChest"
+	for side in [".L",".R"]:
+		if target.ends_with(side):
+			return ("Left" if side == ".L" else "Right") + target.trim_suffix(side)
+	return target
+
+## Transfer rotation deltas between global rest axes, retaining target bone lengths.
+## The game controls world movement, so only proportional vertical hips motion is copied.
+static func retarget(name: String, target: Skeleton3D, player: AnimationPlayer) -> Animation:
+	if not _load_source() or not _player.has_animation(name): return null
+	var original := _player.get_animation(name)
+	var clip := Animation.new()
+	clip.length = original.length
+	clip.loop_mode = Animation.LOOP_LINEAR if name in LOOPS else Animation.LOOP_NONE
+	var root := player.get_node_or_null(player.root_node)
+	if not root: return null
+	var path := String(root.get_path_to(target))
+	var src_tracks := {}
+	for i in original.get_track_count():
+		if original.track_get_type(i) == Animation.TYPE_ROTATION_3D:
+			src_tracks[String(original.track_get_path(i)).get_slice(":",1)] = i
+	for bone in target.get_bone_count():
+		var target_name := target.get_bone_name(bone)
+		var source_name := source_bone(target_name,target)
+		if not src_tracks.has(source_name): continue
+		var src := _rig.find_bone(source_name)
+		if src < 0: continue
+		var track: int = src_tracks[source_name]
+		var target_rest := target.get_bone_rest(bone).basis.get_rotation_quaternion()
+		var source_rest := _rig.get_bone_rest(src).basis.get_rotation_quaternion()
+		var axes := target.get_bone_global_rest(bone).basis.get_rotation_quaternion().inverse() * _rig.get_bone_global_rest(src).basis.get_rotation_quaternion()
+		var out := clip.add_track(Animation.TYPE_ROTATION_3D)
+		clip.track_set_path(out,NodePath(path+":"+target_name))
+		for k in original.track_get_key_count(track):
+			var time := original.track_get_key_time(track,k)
+			var value: Quaternion = original.track_get_key_value(track,k)
+			var delta := source_rest.inverse()*value
+			# The older prototype rigs have no upper chest bone.
+			if source_name == "Chest" and target.find_bone("UpperChest") < 0 and target.find_bone("Spine1") < 0 and src_tracks.has("UpperChest"):
+				delta *= original.rotation_track_interpolate(src_tracks["UpperChest"],time)
+			clip.rotation_track_insert_key(out,time,(target_rest*axes*delta*axes.inverse()).normalized())
+	var hips := target.find_bone("Hips")
+	var src_hips := _rig.find_bone("Hips")
+	if hips >= 0 and src_hips >= 0:
+		var rest := target.get_bone_rest(hips).origin
+		var src_rest := _rig.get_bone_rest(src_hips).origin
+		var ratio := rest.y/maxf(0.01,src_rest.y)
+		for i in original.get_track_count():
+			if original.track_get_type(i) != Animation.TYPE_POSITION_3D or not String(original.track_get_path(i)).ends_with(":Hips"): continue
+			var out := clip.add_track(Animation.TYPE_POSITION_3D)
+			clip.track_set_path(out,NodePath(path+":Hips"))
+			for k in original.track_get_key_count(i):
+				var v: Vector3 = original.track_get_key_value(i,k)
+				clip.position_track_insert_key(out,original.track_get_key_time(i,k),rest+Vector3.UP*(v.y-src_rest.y)*ratio)
+	return clip if clip.get_track_count() > 0 else null

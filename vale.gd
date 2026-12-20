@@ -16,6 +16,8 @@ var hero: Model
 var sex = "M"
 var preview = 0
 var preview_buttons = []
+var animation_picker: OptionButton
+var shared_preview := false
 var sex_buttons = []
 var thumbnails = []
 var atlas_texture: Texture2D
@@ -563,6 +565,7 @@ func creation():
 	menu = true
 	face_view = false
 	preview = 0
+	shared_preview = false
 	release_mouse()
 	auto_run = false
 	velocity = Vector3.ZERO
@@ -634,6 +637,18 @@ func creation():
 	entry = btn(975,626,268,"ENTRAR NO VALE    ›",play)
 	entry.size.y = 60
 	frame(entry,true)
+	animation_picker = OptionButton.new()
+	ui.add_child(animation_picker)
+	animation_picker.position = Vector2(365,562)
+	animation_picker.size = Vector2(550,36)
+	animation_picker.add_item("Testar animações (biblioteca compartilhada)")
+	for clip in Model.SHARED.catalog():
+		animation_picker.add_item(clip)
+	animation_picker.item_selected.connect(func(index):
+		if not hero: return
+		shared_preview = index > 0
+		hero.play(StringName("shared/"+animation_picker.get_item_text(index)) if index > 0 else &"Idle",0.15)
+	)
 	box(350,608,580,104)
 	title = centered(342,622,596,"",23,GOLD,true)
 	stats = centered(342,17,596,"Arraste para girar o personagem",14,"c4d0dc")
@@ -690,6 +705,8 @@ func select(i):
 			thumbnails[j].texture = atlas
 	for j in sex_buttons.size(): frame(sex_buttons[j],index==j)
 	for j in dye_buttons.size(): frame(dye_buttons[j],j==dye)
+	if is_instance_valid(animation_picker): animation_picker.select(0)
+	shared_preview = false
 	preview_clip(preview)
 	portrait_camera()
 	# Atualiza a interface antes dos complementos visuais opcionais.
@@ -705,6 +722,9 @@ func preview_clip(index):
 
 func finished_preview(_state):
 	if menu:
+		if shared_preview and is_instance_valid(animation_picker):
+			animation_picker.select(0)
+			shared_preview = false
 		preview_clip(0)
 
 func toggle_detail():
@@ -890,7 +910,7 @@ func _input(e):
 			KEY_SPACE:
 				if vy <= 0 and respawn_time <= 0 and hero.position.y <= maxf(land_height(hero.position.x,hero.position.z),-0.36)+0.28:
 					vy = 7.0
-					animate_action(&"Jump",0.78,1.25)
+					animate_action(&"Jump",0.28 if hero.uses_marrow else 0.78,1.25)
 			KEY_F:
 				if respawn_time<=0 and not blocking:
 					blocking = true
@@ -1252,8 +1272,8 @@ func move_hero(dt):
 	if not hold_left and not hold_right and forward: yaw=lerp_angle(yaw,face,1-exp(-dt*5))
 	var v=Vector3(side,0,-forward).normalized().rotated(Vector3.UP,face)
 	var speed = 2.55 if Input.is_key_pressed(KEY_SHIFT) else (3.32 if forward<0 else 5.7)
-	if hero.uses_custom_art and speed > 3.5: speed = 3.8
-	if hero.uses_custom_art and side != 0 and forward == 0: speed = minf(speed, 2.8)
+	if hero.uses_fox and speed > 3.5: speed = 3.8
+	if hero.uses_fox and side != 0 and forward == 0: speed = minf(speed, 2.8)
 	velocity=velocity.lerp(v*speed,1.0-exp(-dt*(17.0 if hero.position.y>0.0 else 25.0)))
 	if velocity.length()<0.022: velocity=Vector3.ZERO
 	var p = hero.position+velocity*dt
@@ -1273,28 +1293,38 @@ func move_hero(dt):
 	var dist_step=((p-hero.position)*Vector3(1,0,1)).length()
 	hero.position = p
 	var body_face: float = face
-	if hero.uses_custom_art and side != 0 and forward >= 0:
+	if hero.uses_fox and side != 0 and forward >= 0:
 		body_face = face - atan2(float(side),float(forward))
 	hero.rotation.y = lerp_angle(hero.rotation.y,body_face,1-exp(-dt*14))
-	if hero.uses_custom_art:
+	if hero.uses_fox:
 		hero.set_look_twist(wrapf(face-hero.rotation.y,-PI,PI))
 	if action_time<=0:
+		if hero.uses_marrow and vy != 0 and hero.has_clip(&"Fall"):
+			hero.play(&"Fall",0.1)
+			return
+		if hero.uses_marrow and hero.current == &"Fall" and vy == 0:
+			animate_action(&"Land",0.25,1.5)
+			return
 		var speed_now = dist_step/maxf(0.0001,dt)
 		if speed_now<0.1:
-			if hero.uses_custom_art and turn_input != 0:
+			if hero.uses_fox and turn_input != 0:
 				hero.play(&"StrafeRight" if turn_input > 0 else &"StrafeLeft",0.15,0.65)
 			else:
 				hero.play(&"CombatIdle" if combat_target != null and hero.has_clip(&"CombatIdle") and hero.position.distance_to(combat_target.node.position) <= 3.35 and vy == 0 else &"Idle",0.17)
 		else:
 			var clip = &"Run" if speed_now>3.5 else &"Walk"
-			if hero.uses_custom_art and forward < 0 and side == 0:
+			if hero.uses_marrow and side != 0 and forward == 0:
+				clip = &"StrafeRight" if side > 0 else &"StrafeLeft"
+			elif hero.uses_marrow and forward < 0:
 				clip = &"Backpedal"
-			if hero.uses_custom_art and side != 0:
+			if hero.uses_fox and forward < 0 and side == 0:
+				clip = &"Backpedal"
+			if hero.uses_fox and side != 0:
 				if forward >= 0:
 					clip = &"Run" if forward > 0 else &"Walk"
 				else:
 					clip = &"Backpedal"
-			var rate = clampf(speed_now/hero.ref_speed(clip),0.45 if hero.uses_custom_art else 0.65,2.4 if hero.uses_custom_art else 1.65)
+			var rate = clampf(speed_now/hero.ref_speed(clip),0.45 if hero.uses_fox else 0.65,2.4 if hero.uses_fox else 1.65)
 			hero.play(clip,0.18,rate)
 
 func camera_follow(dt):
