@@ -5,7 +5,7 @@ extends Node3D
 signal clip_finished(state: StringName)
 
 const DATABASE := preload("res://scripts/race_db.gd")
-const LOOPING := ["Idle", "Walk", "Run", "Fall", "StrafeLeft", "StrafeRight"]
+const LOOPING := ["Idle", "Walk", "Run", "Fall", "StrafeLeft", "StrafeRight", "DiagonalLeft", "DiagonalRight"]
 const WANTED := [
 	"Idle", "Walk", "Run", "Jump", "Fall", "Land", "Attack_Slap", "Attack_Punch",
 	"Attack_Kick", "Shield_Block", "Cast_Spell", "Hit_React", "Death",
@@ -63,6 +63,8 @@ func setup(race_id: String, sex: String) -> bool:
 		_rebuild_gait(&"Run", 33.0, 18.0, 36.0)
 		_build_strafe(&"StrafeLeft", -1.0)
 		_build_strafe(&"StrafeRight", 1.0)
+		_build_strafe(&"DiagonalLeft", -1.0, true)
+		_build_strafe(&"DiagonalRight", 1.0, true)
 	anim.animation_finished.connect(_on_finished)
 	add_child(_scene)
 	play(&"Idle", 0.0)
@@ -126,6 +128,8 @@ func has_clip(state: StringName) -> bool:
 
 
 func ref_speed(state: StringName) -> float:
+	if state in [&"DiagonalLeft", &"DiagonalRight"]:
+		return ref_speed(&"Run")
 	if state in [&"StrafeLeft", &"StrafeRight"]:
 		return 2.5
 	if not SWING_DEG.has(state) or not has_clip(state):
@@ -143,13 +147,13 @@ func play(state: StringName, blend := 0.15, speed := 1.0, start := 0.0) -> void:
 	anim.speed_scale = speed
 	if current == state and anim.is_playing():
 		return
-	if uses_custom_art and state in [&"Walk", &"Run", &"StrafeLeft", &"StrafeRight"]:
-		if current in [&"Walk", &"Run", &"StrafeLeft", &"StrafeRight"] and anim.is_playing() and start == 0.0:
+	if uses_custom_art and state in [&"Walk", &"Run", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight"]:
+		if current in [&"Walk", &"Run", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight"] and anim.is_playing() and start == 0.0:
 			start = anim.current_animation_position / anim.current_animation_length * anim.get_animation(_names[state]).length
 			blend = maxf(blend, 0.20)
 		elif current == &"Idle":
 			blend = maxf(blend, 0.18)
-	elif uses_custom_art and state == &"Idle" and current in [&"Walk", &"Run", &"StrafeLeft", &"StrafeRight"]:
+	elif uses_custom_art and state == &"Idle" and current in [&"Walk", &"Run", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight"]:
 		blend = maxf(blend, 0.22)
 	current = state
 	anim.play(_names[state], blend)
@@ -380,7 +384,7 @@ func _run_curve(phase: float, times: Array, values: Array) -> float:
 	return float(values.back())
 
 
-func _build_strafe(state: StringName, direction: float) -> void:
+func _build_strafe(state: StringName, direction: float, diagonal: bool = false) -> void:
 	if not has_clip(&"Run"):
 		return
 	var clip := anim.get_animation(_names[&"Run"]).duplicate(true) as Animation
@@ -394,6 +398,15 @@ func _build_strafe(state: StringName, direction: float) -> void:
 		if not part in ["UpperLeg", "LowerLeg", "Foot", "Toes"]:
 			continue
 		var side := 1.0 if bone_name.ends_with(".L") else -1.0
+		if diagonal:
+			# Keep the forward running cycle, adding only a small outward steering angle.
+			if part == "UpperLeg":
+				var basis := skeleton.get_bone_global_rest(bone).basis.get_rotation_quaternion()
+				for key in clip.track_get_key_count(track):
+					var q: Quaternion = clip.track_get_key_value(track, key)
+					var steer := Quaternion(Vector3.UP, deg_to_rad(-direction * 12.0))
+					clip.track_set_key_value(track, key, (q * basis.inverse() * steer * basis).normalized())
+			continue
 		var rest := skeleton.get_bone_rest(bone).basis.get_rotation_quaternion()
 		var frame := skeleton.get_bone_global_rest(bone).basis.get_rotation_quaternion()
 		for key in range(clip.track_get_key_count(track)-1, -1, -1):
@@ -404,7 +417,7 @@ func _build_strafe(state: StringName, direction: float) -> void:
 			var angles := Vector3.ZERO
 			match part:
 				"UpperLeg":
-					angles = Vector3(-8.0 - 12.0 * lift, 0.0, -side * 7.0 + direction * 19.0 * cos(phase) * side)
+					angles = Vector3(-8.0 - 12.0 * lift, 0.0, -side * (2.0 - 12.0 * (0.5 + 0.5 * direction * side * cos(phase))))
 				"LowerLeg":
 					angles.x = 8.0 + 43.0 * lift
 				"Foot":
