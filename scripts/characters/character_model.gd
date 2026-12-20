@@ -592,7 +592,9 @@ func _setup_tail() -> void:
 	var tail_indices := PackedInt32Array()
 	for i in range(0,indices.size(),3):
 		var center := (vertices[indices[i]]+vertices[indices[i+1]]+vertices[indices[i+2]])/3.0
-		var is_tail := center.y > 0.18 and center.y < 0.98 and center.x > -0.025 and center.z < -0.15
+		var is_tail := center.y > 0.18 and center.y < 0.99 and center.x > -0.035 and center.z < -0.105
+		if center.y < 0.75 and center.y > 0.17 and center.x > 0.25 and center.z < -0.045:
+			is_tail = true
 		for j in 3:
 			if is_tail: tail_indices.append(indices[i+j])
 			else: body_indices.append(indices[i+j])
@@ -663,11 +665,13 @@ func _refresh_tail_mesh() -> void:
 		var u := axis.cross(Vector3.FORWARD).normalized()
 		if u.length()<0.1: u=Vector3.RIGHT
 		var v := axis.cross(u).normalized()
-		var radius := 0.035+0.12*sin(PI*float(i)/6.0)
+		var radius := 0.045+0.105*sin(PI*float(i)/6.0)
 		if i==6: radius=0.008
 		for j in 12:
 			var angle := TAU*j/12.0
-			st.set_color(Color("c1b4ad").lerp(Color("eee0d6"),float(i)/6.0))
+			var fur := Color("ad592c").lerp(Color("e9cbb0"),smoothstep(0.60,0.95,float(i)/6.0))
+			fur = fur.darkened(0.12+0.10*sin(float(j)*2.4+float(i)*3.1))
+			st.set_color(fur)
 			st.add_vertex(p+radius*(u*cos(angle)+v*sin(angle)))
 			if i>0:
 				var aa := (i-1)*12+j
@@ -677,6 +681,7 @@ func _refresh_tail_mesh() -> void:
 	var mesh := st.commit()
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.roughness = 1.0
 	mesh.surface_set_material(0,mat)
@@ -686,12 +691,12 @@ func _update_tail(dt: float) -> void:
 	if not is_instance_valid(tail_mesh) or dt<=0.0: return
 	var hips := skeleton.find_bone("Hips")
 	tail_mesh.transform = skeleton.get_bone_global_pose(hips)*tail_anchor
-	var root := tail_mesh.to_global(tail_root)
+	var root := tail_mesh.to_global(tail_root+Vector3(0,0,-0.045))
 	if not tail_ready:
 		tail_points.clear()
 		tail_old_points.clear()
 		for i in 7:
-			var p := root+Vector3.DOWN*tail_segment_length*i
+			var p := root+Vector3.DOWN*tail_segment_length*i+tail_mesh.global_basis*Vector3(0,0,-0.035*i)
 			tail_points.append(p)
 			tail_old_points.append(p)
 		tail_ready = true
