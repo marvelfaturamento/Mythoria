@@ -609,7 +609,7 @@ func _setup_tail() -> void:
 	for i in vertices.size():
 		var v := vertices[i]
 		if v.y < 0.36 or v.y > 0.99 or absf(v.x)>0.24 or v.z > -0.15: continue
-		var amount := smoothstep(0.15,0.23,-v.z)*smoothstep(0.99,0.84,v.y)
+		var amount := smoothstep(0.15,0.23,-v.z)*(1.0-smoothstep(0.84,0.99,v.y))
 		if amount < 0.01: continue
 		var segment := clampf((0.90-v.y)/0.19,0.0,2.0)
 		var lo := int(floor(segment))
@@ -625,7 +625,10 @@ func _setup_tail() -> void:
 		weights[offset+2] = amount*blend
 		weights[offset+3] = 0.0
 		changed += 1
-	if changed == 0: return
+	if changed == 0:
+		push_warning("Dynamic tail: no vertices selected")
+		return
+	print("Dynamic tail vertices: ",changed)
 	arrays[Mesh.ARRAY_BONES] = joints
 	arrays[Mesh.ARRAY_WEIGHTS] = weights
 	var mesh := ArrayMesh.new()
@@ -647,10 +650,24 @@ func _update_tail(dt: float) -> void:
 	tail_previous_velocity = velocity
 	var step := minf(dt,0.033)
 	for i in tail_bones.size():
-		var target := Vector3(-0.12-clampf(acceleration.z*0.008,-0.3,0.3),clampf(-acceleration.x*0.012,-0.45,0.45),0.0)
+		var target := Vector3(-0.24-clampf(acceleration.z*0.016,-0.55,0.55),clampf(-acceleration.x*0.008,-0.3,0.3),clampf(acceleration.x*0.018,-0.65,0.65))
 		target.x += clampf(acceleration.y*0.005,-0.18,0.18)
 		if i>0: target += tail_angles[i-1]*0.35
-		tail_rates[i] += ((target-tail_angles[i])*32.0-tail_rates[i]*7.0)*step
+		tail_rates[i] += ((target-tail_angles[i])*19.0-tail_rates[i]*4.0)*step
 		tail_angles[i] += tail_rates[i]*step
-		var rest := skeleton.get_bone_rest(tail_bones[i]).basis.get_rotation_quaternion()
-		skeleton.set_bone_pose_rotation(tail_bones[i],rest*Quaternion.from_euler(tail_angles[i]))
+		var bone := tail_bones[i]
+		var parent := skeleton.get_bone_parent(bone)
+		var pose := skeleton.get_bone_global_pose(parent)*skeleton.get_bone_rest(bone)
+		var tip := pose.origin + pose.basis * Vector3(0,-0.17,-0.03)
+		for foot_name in ["Foot.L","Foot.R"]:
+			var foot := skeleton.find_bone(foot_name)
+			if foot < 0: continue
+			var delta := tip-skeleton.get_bone_global_pose(foot).origin
+			if delta.length() < 0.24:
+				var push := (0.24-delta.length())/0.24
+				var direction := signf(delta.x)
+				if direction == 0.0: direction = 1.0 if foot_name == "Foot.R" else -1.0
+				tail_rates[i].z += direction*push*18.0*step
+		tail_angles[i] = tail_angles[i].clamp(Vector3(-0.8,-0.8,-0.8),Vector3(0.8,0.8,0.8))
+		pose.basis = pose.basis * Basis.from_euler(tail_angles[i])
+		skeleton.set_bone_global_pose_override(bone,pose,1.0,true)
