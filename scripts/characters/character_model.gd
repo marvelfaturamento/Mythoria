@@ -6,7 +6,7 @@ signal clip_finished(state: StringName)
 
 const SHARED := preload("res://scripts/characters/shared_animations.gd")
 const DATABASE := preload("res://scripts/race_db.gd")
-const LOOPING := ["CombatIdle", "RangedIdle", "MagicIdle", "Backpedal", "Idle", "Walk", "Run", "Fall", "StrafeLeft", "StrafeRight", "DiagonalLeft", "DiagonalRight"]
+const LOOPING := ["CombatIdle", "RangedIdle", "MagicIdle", "Backpedal", "Idle", "Walk", "Run", "Fall", "TurnLeft", "TurnRight", "StrafeLeft", "StrafeRight", "DiagonalLeft", "DiagonalRight"]
 const WANTED := [
 	"Idle", "Walk", "Run", "Jump", "Fall", "Land", "Attack_Slap", "Attack_Punch",
 	"Attack_Kick", "Shield_Block", "Cast_Spell", "Hit_React", "Death",
@@ -68,6 +68,8 @@ func setup(race_id: String, sex: String) -> bool:
 	if uses_marrow:
 		_install_marrow_aliases()
 		_build_reverse_walk()
+		_build_strafe(&"TurnLeft", -1.0)
+		_build_strafe(&"TurnRight", 1.0)
 	if uses_fox:
 		_rebuild_gait(&"Walk", 22.0, 15.0, 22.0)
 		_rebuild_gait(&"Run", 33.0, 18.0, 36.0)
@@ -171,13 +173,13 @@ func play(state: StringName, blend := 0.15, speed := 1.0, start := 0.0) -> void:
 	anim.speed_scale = speed
 	if current == state and anim.is_playing():
 		return
-	if uses_reference_gait and state in [&"Walk", &"Run", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight", &"Backpedal"]:
-		if current in [&"Walk", &"Run", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight", &"Backpedal"] and anim.is_playing() and start == 0.0:
+	if uses_reference_gait and state in [&"Walk", &"Run", &"TurnLeft", &"TurnRight", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight", &"Backpedal"]:
+		if current in [&"Walk", &"Run", &"TurnLeft", &"TurnRight", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight", &"Backpedal"] and anim.is_playing() and start == 0.0:
 			start = anim.current_animation_position / anim.current_animation_length * anim.get_animation(_names[state]).length
 			blend = maxf(blend, 0.20)
 		elif current == &"Idle":
 			blend = maxf(blend, 0.18)
-	elif uses_reference_gait and state == &"Idle" and current in [&"Walk", &"Run", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight", &"Backpedal"]:
+	elif uses_reference_gait and state == &"Idle" and current in [&"Walk", &"Run", &"TurnLeft", &"TurnRight", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight", &"Backpedal"]:
 		blend = maxf(blend, 0.22)
 	current = state
 	anim.play(_names[state], blend)
@@ -497,7 +499,10 @@ func _run_curve(phase: float, times: Array, values: Array) -> float:
 func _build_strafe(state: StringName, direction: float, diagonal: bool = false) -> void:
 	if not has_clip(&"Run"):
 		return
-	var clip := anim.get_animation(_names[&"Run"]).duplicate(true) as Animation
+	var base := &"Walk" if uses_marrow and state in [&"TurnLeft", &"TurnRight"] else &"Run"
+	# Native running strafe has a fixed +/-59 degree hip yaw; for turning
+	# in place use the fox step pattern over the native straight walk.
+	var clip := anim.get_animation(_names[base]).duplicate(true) as Animation
 	clip.loop_mode = Animation.LOOP_LINEAR
 	for track in clip.get_track_count():
 		var bone_name := String(clip.track_get_path(track)).get_slice(":", 1)

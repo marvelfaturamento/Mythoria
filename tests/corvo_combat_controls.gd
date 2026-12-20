@@ -11,7 +11,7 @@ func run():
 	game.play()
 	await process_frame
 	assert(game.hero.uses_reference_gait)
-	for clip in ["Walk","Run","StrafeLeft","StrafeRight","Backpedal","CombatIdle","RangedIdle","MagicIdle","Parry","Block","RangedAttack","MagicAttack"]:
+	for clip in ["Walk","Run","StrafeLeft","StrafeRight","TurnLeft","TurnRight","Backpedal","CombatIdle","RangedIdle","MagicIdle","Parry","Block","RangedAttack","MagicAttack"]:
 		game.hero.play(StringName(clip),0.0)
 		assert(game.hero.current == StringName(clip), "clip: "+clip)
 		game.hero.anim.advance(0.1)
@@ -39,6 +39,15 @@ func run():
 		for k in walk.track_get_key_count(t):
 			var reverse_key := walk.track_get_key_count(t)-1-k
 			assert(back.track_get_key_value(t,reverse_key).is_equal_approx(walk.track_get_key_value(t,k)))
+	assert(game.turn_in_place_clip(-1) == &"TurnLeft" and game.turn_in_place_clip(1) == &"TurnRight")
+	for turn in [&"TurnLeft",&"TurnRight"]:
+		var turning: Animation = game.hero.anim.get_animation(game.hero._names[turn])
+		assert(turning.length == walk.length and turning.loop_mode == Animation.LOOP_LINEAR)
+		for t in walk.get_track_count():
+			if not String(walk.track_get_path(t)).ends_with(":Hips") or walk.track_get_type(t) != Animation.TYPE_ROTATION_3D: continue
+			assert(walk.track_get_key_count(t) == turning.track_get_key_count(t))
+			for k in walk.track_get_key_count(t):
+				assert(turning.track_get_key_value(t,k).is_equal_approx(walk.track_get_key_value(t,k)))
 	game.selected_class = 0
 	game.hp = 100
 	game.action_time = 0

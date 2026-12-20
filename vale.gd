@@ -1322,13 +1322,19 @@ func move_hero(dt):
 		var speed_now = dist_step/maxf(0.0001,dt)
 		if speed_now<0.1:
 			if hero.uses_reference_gait and turn_input != 0:
-				hero.play(&"StrafeRight" if turn_input > 0 else &"StrafeLeft",0.15,0.65)
+				var turn_clip := turn_in_place_clip(turn_input)
+				hero.play(turn_clip,0.15,1.0 if hero.uses_marrow else 0.65)
 			else:
 				hero.play(combat_stance() if combat_target != null and combat_time > 0 and vy == 0 else &"Idle",0.17)
 		else:
 			var clip := locomotion_clip(speed_now,side,forward)
 			var rate = clampf(speed_now/hero.ref_speed(clip),0.45 if hero.uses_fox else 0.65,2.4 if hero.uses_fox else 1.65)
 			hero.play(clip,0.18,rate)
+
+func turn_in_place_clip(direction: int) -> StringName:
+	if hero.uses_marrow:
+		return &"TurnRight" if direction > 0 else &"TurnLeft"
+	return &"StrafeRight" if direction > 0 else &"StrafeLeft"
 
 # The Corvino always plays its own forward gait, even when body yaw follows a
 # lateral/diagonal direction. The Kitsune retains its existing locomotion.
