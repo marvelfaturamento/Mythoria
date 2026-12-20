@@ -537,3 +537,22 @@ func _rebuild_strike(state: StringName, hand: float) -> void:
 				"UpperLeg": angles.x = -8.0+side*hand*9.0*strike
 				"LowerLeg": angles.x = 20.0
 			clip.rotation_track_insert_key(track,p*clip.length,(rest*frame.inverse()*Quaternion.from_euler(angles*PI/180.0)*frame).normalized())
+
+
+var look_twist := 0.0
+
+func set_look_twist(angle: float) -> void:
+	look_twist = angle
+
+func _process(dt: float) -> void:
+	if not uses_custom_art or not is_instance_valid(skeleton): return
+	for bone_name in ["Spine","Spine1","Chest"]:
+		var bone := skeleton.find_bone(bone_name)
+		if bone < 0: continue
+		if absf(look_twist) < 0.001:
+			skeleton.set_bone_global_pose_override(bone,Transform3D.IDENTITY,0.0,false)
+			continue
+		var pose := skeleton.get_bone_global_pose_no_override(bone)
+		var amount := look_twist * (0.40 if bone_name == "Spine" else (0.72 if bone_name == "Spine1" else 1.0))
+		pose.basis = Basis(Vector3.UP,amount)*pose.basis
+		skeleton.set_bone_global_pose_override(bone,pose,1.0,true)
