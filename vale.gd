@@ -1218,6 +1218,7 @@ func move_hero(dt):
 	var v=Vector3(side,0,-forward).normalized().rotated(Vector3.UP,face)
 	var speed = 2.55 if Input.is_key_pressed(KEY_SHIFT) else (3.32 if forward<0 else 5.7)
 	if hero.uses_custom_art and speed > 3.5: speed = 3.8
+	if hero.uses_custom_art and side != 0 and forward == 0: speed = minf(speed, 2.8)
 	velocity=velocity.lerp(v*speed,1.0-exp(-dt*(17.0 if hero.position.y>0.0 else 25.0)))
 	if velocity.length()<0.022: velocity=Vector3.ZERO
 	var p = hero.position+velocity*dt
@@ -1243,6 +1244,8 @@ func move_hero(dt):
 			hero.play(&"Idle",0.17)
 		else:
 			var clip = &"Run" if speed_now>3.5 else &"Walk"
+			if hero.uses_custom_art and side != 0 and forward == 0:
+				clip = &"StrafeRight" if side > 0 else &"StrafeLeft"
 			var rate = clampf(speed_now/hero.ref_speed(clip),0.45 if hero.uses_custom_art else 0.65,2.4 if hero.uses_custom_art else 1.65)
 			hero.play(clip,0.18,rate)
 
