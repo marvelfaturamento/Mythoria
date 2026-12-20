@@ -452,13 +452,13 @@ func centered(x,y,width,label,size=16,color="ffdfa1",classic=false):
 
 func load_portraits():
 	if atlas_texture: return
-	if FileAccess.file_exists(PORTRAITS):
+	if ResourceLoader.exists(PORTRAITS):
+		atlas_texture = load(PORTRAITS)
+	if not atlas_texture and FileAccess.file_exists(PORTRAITS):
 		var image = Image.new()
 		if image.load_png_from_buffer(FileAccess.get_file_as_bytes(PORTRAITS)) == OK:
 			image.generate_mipmaps()
 			atlas_texture = ImageTexture.create_from_image(image)
-	elif ResourceLoader.exists(PORTRAITS):
-		atlas_texture = load(PORTRAITS)
 
 func creation():
 	menu = true
@@ -570,8 +570,6 @@ func select(i):
 		stats.text = "Não foi possível carregar %s (%s)" % [id,sex]
 		if hero: hero.hide()
 		return
-	preload("res://scripts/characters/face.gd").fit(model.skeleton,model.model_mesh,id,sex)
-	preload("res://scripts/characters/regalia.gd").fit(model.skeleton,model.model_mesh,id,sex,Color(CAP[dye]))
 	if hero: hero.free()
 	hero = model
 	race = i
@@ -596,6 +594,9 @@ func select(i):
 	for j in dye_buttons.size(): frame(dye_buttons[j],j==dye)
 	preview_clip(preview)
 	portrait_camera()
+	# Atualiza a interface antes dos complementos visuais opcionais.
+	preload("res://scripts/characters/face.gd").fit(model.skeleton,model.model_mesh,id,sex)
+	preload("res://scripts/characters/regalia.gd").fit(model.skeleton,model.model_mesh,id,sex,Color(CAP[dye]))
 
 func preview_clip(index):
 	if not hero or not menu: return
@@ -628,6 +629,11 @@ func portrait_camera():
 	cam.position = center + Vector3(0,h*(0.027 if face_view else 0.195),-distance)
 	cam.fov = rad_to_deg(2*atan(height_in_view/(2*distance)))
 	cam.look_at(center)
+	# O fundo precisa cobrir todo o campo de visão, inclusive em telas largas.
+	var backdrop_height = 2.0 * absf(studio.position.z) * tan(deg_to_rad(cam.fov) * 0.5)
+	var viewport_size = get_viewport().get_visible_rect().size
+	var aspect = viewport_size.x / maxf(viewport_size.y, 1.0)
+	studio.mesh.size = Vector2(backdrop_height * maxf(aspect, 1.0), backdrop_height) * 1.15
 
 func bar(y,c):
 	var n = ProgressBar.new()
