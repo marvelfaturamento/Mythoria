@@ -11,10 +11,21 @@ func run():
 	game.play()
 	await process_frame
 	assert(game.hero.uses_reference_gait)
-	for clip in ["Walk","Run","StrafeLeft","StrafeRight","DiagonalLeft","DiagonalRight","Backpedal","CombatIdle","RangedIdle","MagicIdle","Parry","Block","RangedAttack","MagicAttack"]:
+	for clip in ["Walk","Run","LateralWalk","LateralRun","StrafeLeft","StrafeRight","DiagonalLeft","DiagonalRight","Backpedal","CombatIdle","RangedIdle","MagicIdle","Parry","Block","RangedAttack","MagicAttack"]:
 		game.hero.play(StringName(clip),0.0)
 		assert(game.hero.current == StringName(clip), "clip: "+clip)
 		game.hero.anim.advance(0.1)
+	# All original native rotation keys remain unchanged in the gameplay clips.
+	for pair in [["Idle","Idle"],["Walk","Walk"],["Run","Jog"]]:
+		var actual: Animation = game.hero.anim.get_animation(game.hero._names[StringName(pair[0])])
+		var source: Animation = game.hero.anim.get_animation(pair[1])
+		assert(actual.length == source.length)
+		for t in source.get_track_count():
+			if source.track_get_type(t) != Animation.TYPE_ROTATION_3D: continue
+			assert(actual.track_get_key_count(t) == source.track_get_key_count(t))
+			for k in source.track_get_key_count(t):
+				assert(actual.track_get_key_value(t,k).is_equal_approx(source.track_get_key_value(t,k)))
+	assert(game.hero._names[&"LateralRun"] != game.hero._names[&"Run"])
 	game.selected_class = 0
 	game.hp = 100
 	game.action_time = 0

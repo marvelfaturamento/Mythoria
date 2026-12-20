@@ -1284,7 +1284,7 @@ func move_hero(dt):
 	if not hold_left and not hold_right and forward: yaw=lerp_angle(yaw,face,1-exp(-dt*5))
 	var v=Vector3(side,0,-forward).normalized().rotated(Vector3.UP,face)
 	var speed = 2.55 if Input.is_key_pressed(KEY_SHIFT) else (3.32 if forward<0 else 5.7)
-	if hero.uses_reference_gait and speed > 3.5: speed = 3.8
+	if (hero.uses_fox or (hero.uses_marrow and side != 0)) and speed > 3.5: speed = 3.8
 	if hero.uses_reference_gait and side != 0 and forward == 0: speed = minf(speed, 2.8)
 	velocity=velocity.lerp(v*speed,1.0-exp(-dt*(17.0 if hero.position.y>0.0 else 25.0)))
 	if velocity.length()<0.022: velocity=Vector3.ZERO
@@ -1331,10 +1331,11 @@ func move_hero(dt):
 				clip = &"Backpedal"
 			if hero.uses_reference_gait and side != 0:
 				if forward >= 0:
-					clip = &"Run" if forward > 0 else &"Walk"
+					clip = (&"LateralRun" if forward > 0 else &"LateralWalk") if hero.uses_marrow else (&"Run" if forward > 0 else &"Walk")
 				else:
 					clip = &"Backpedal"
-			var rate = clampf(speed_now/hero.ref_speed(clip),0.45 if hero.uses_reference_gait else 0.65,2.4 if hero.uses_reference_gait else 1.65)
+			var lateral_reference: bool = hero.uses_fox or (hero.uses_marrow and side != 0)
+			var rate = clampf(speed_now/hero.ref_speed(clip),0.45 if lateral_reference else 0.65,2.4 if lateral_reference else 1.65)
 			hero.play(clip,0.18,rate)
 
 func camera_follow(dt):
