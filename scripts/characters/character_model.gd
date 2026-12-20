@@ -304,6 +304,8 @@ func _rebuild_gait(state: StringName, stride: float, arm_swing: float, elbow: fl
 						angles.x = _run_curve(leg_phase, phases, [-34.0, -23.0, 5.0, 26.0, 18.0, -9.0, -43.0, -45.0, -34.0])
 					"LowerLeg":
 						angles.x = _run_curve(leg_phase, phases, [12.0, 36.0, 20.0, 12.0, 62.0, 94.0, 67.0, 24.0, 12.0])
+						# Bring the recovering shin toward the midline without changing the thigh.
+						angles.z = -side * _run_curve(leg_phase, phases, [2.0, 2.0, 3.0, 4.0, 9.0, 14.0, 11.0, 4.0, 2.0])
 					"Foot":
 						angles.x = _run_curve(leg_phase, phases, [-8.0, -16.0, -9.0, 24.0, 30.0, 12.0, -10.0, -12.0, -8.0])
 					"Toes":
