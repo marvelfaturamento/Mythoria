@@ -15,6 +15,7 @@ func run() -> void:
 		quit(1)
 		return
 	assert(m.uses_fox and m.uses_shared_gait)
+	assert(absf(sole_height(m)) < 0.02, "Pés fora do piso na pose Idle")
 	for state in [&"Idle", &"Walk", &"Run", &"Jump", &"Attack_Punch"]:
 		assert(String(m._names[state]).begins_with("corvino_gameplay/"),state)
 	for clip in ["Idle","Walk","Run","Jump","Attack_Slap","Attack_Punch","Attack_Kick","Shield_Block","Cast_Spell","Hit_React","Death"]:
@@ -32,3 +33,31 @@ func run() -> void:
 	m.queue_free()
 	print("Kitsune masculino com biblioteca Corvino; feminino preservado.")
 	quit()
+
+# Measure actually skinned vertices, not the unanimated mesh AABB.
+func sole_height(m: Node3D) -> float:
+	var mesh: MeshInstance3D = m.model_mesh
+	var sk: Skeleton3D = m.skeleton
+	var skin: Skin = mesh.skin
+	sk.force_update_all_bone_transforms()
+	var transforms: Array[Transform3D] = []
+	for i in skin.get_bind_count():
+		var bone := sk.find_bone(skin.get_bind_name(i))
+		if bone < 0: bone = skin.get_bind_bone(i)
+		transforms.append(sk.get_bone_global_pose(bone)*skin.get_bind_pose(i))
+	var low := INF
+	for si in mesh.mesh.get_surface_count():
+		var a := mesh.mesh.surface_get_arrays(si)
+		var vertices: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var weights: PackedFloat32Array = a[Mesh.ARRAY_WEIGHTS]
+		var joints: PackedInt32Array = a[Mesh.ARRAY_BONES]
+		if joints.is_empty(): continue
+		var stride := joints.size()/vertices.size()
+		for i in range(0,vertices.size(),2):
+			var v := Vector3.ZERO
+			for j in stride:
+				var n := i*stride+j
+				if weights[n]>0.0001:
+					v += (transforms[joints[n]]*vertices[i])*weights[n]
+			low = minf(low,m.to_local(sk.to_global(v)).y)
+	return low

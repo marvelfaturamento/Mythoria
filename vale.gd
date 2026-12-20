@@ -66,6 +66,8 @@ var yaw = 0.0
 var pitch = 0.3
 var zoom = 6.0
 var vy = 0.0
+var grounded := true
+const GROUND_SNAP := 0.40
 var clock = 0.0
 var hp = 120.0
 var mp = 100.0
@@ -819,6 +821,7 @@ func play():
 	spirit_time = 0.0
 	mp = 100
 	vy = 0
+	grounded = true
 	xp = 0
 	gear = 0
 	kills = 0
@@ -924,7 +927,8 @@ func _input(e):
 				wet = not wet
 				rain.emitting = wet
 			KEY_SPACE:
-				if vy <= 0 and respawn_time <= 0 and hero.position.y <= (forest.floor_at(hero.position,hero.position.y,get_world_3d().direct_space_state) if forest else maxf(land_height(hero.position.x,hero.position.z),-0.36))+0.28:
+				if grounded and respawn_time <= 0:
+					grounded = false
 					vy = 7.0
 					animate_action(&"Jump",0.28 if hero.uses_shared_gait else 0.78,1.25)
 			KEY_1, KEY_KP_1: cast(0)
@@ -1216,6 +1220,8 @@ func cast(i):
 			dest.z = clampf(dest.z,-90,90)
 		dest.y = land_height(dest.x,dest.z)
 		hero.position = dest
+		vy = 0.0
+		grounded = true
 	elif mode==7:
 		stealth_time = 6.0
 	elif mode==8:
@@ -1269,6 +1275,7 @@ func _process(dt):
 		if respawn_time<=0:
 			hero.position = spawn_point
 			vy = 0
+			grounded = true
 			velocity = Vector3.ZERO
 			hp = 120 + int(xp/100)*20
 			notice.text = "Você retornou ao santuário"
@@ -1306,25 +1313,12 @@ func move_hero(dt):
 	var speed = 2.55 if Input.is_key_pressed(KEY_SHIFT) else (3.32 if forward<0 else 5.7)
 	if hero.uses_fox and not hero.uses_shared_gait and speed > 3.5: speed = 3.8
 	if hero.uses_fox and not hero.uses_shared_gait and side != 0 and forward == 0: speed = minf(speed, 2.8)
-	velocity=velocity.lerp(v*speed,1.0-exp(-dt*(17.0 if hero.position.y>land_height(hero.position.x,hero.position.z)+0.10 else 25.0)))
+	velocity=velocity.lerp(v*speed,1.0-exp(-dt*(25.0 if grounded else 17.0)))
 	if velocity.length()<0.022: velocity=Vector3.ZERO
 	var p = hero.position+velocity*dt
-	vy -= dt*18
-	var floor_y = land_height(p.x,p.z)
 	if forest:
 		p = forest.clamp_position(p)
-		floor_y = forest.floor_at(p,hero.position.y,get_world_3d().direct_space_state)
-		if not is_finite(floor_y):
-			p = hero.position
-			floor_y = land_height(p.x,p.z)
 	else:
-		if absf(p.x-35.0-7.0*sin(p.z*0.045))<3.8: floor_y = maxf(floor_y,-0.36)
-		if absf(p.x-35.0-7.0*sin(p.z*0.045))<8.5:
-			for bridge_z in [-48,12,68]:
-				if absf(p.z-bridge_z)<2.0: floor_y = 0.24
-	p.y = maxf(floor_y,p.y+vy*dt)
-	if p.y<=floor_y: vy=0
-	if not forest:
 		p.x = clampf(p.x,-90,90)
 		p.z = clampf(p.z,-90,90)
 	for b in blocks:
@@ -1338,7 +1332,29 @@ func move_hero(dt):
 			if not hit.is_empty() and absf(hit.normal.y)<0.6:
 				p.x = hero.position.x
 				p.z = hero.position.z
-				p.y = maxf(land_height(p.x,p.z),minf(p.y,hero.position.y))
+	# Resolve the support surface only after horizontal collisions. Small
+	# changes in height are ordinary walking, not separate falling events.
+	var floor_y := support_height(p,hero.position.y)
+	if not is_finite(floor_y):
+		p = hero.position
+		floor_y = support_height(p,p.y)
+		if not is_finite(floor_y): floor_y = p.y
+	var was_grounded := grounded
+	var horizontal_step := Vector2(p.x-hero.position.x,p.z-hero.position.z).length()
+	var snap_distance := maxf(GROUND_SNAP,horizontal_step*1.4)
+	if grounded and vy <= 0.0 and hero.position.y-floor_y <= snap_distance:
+		p.y = floor_y
+		vy = 0.0
+	else:
+		vy -= dt*18.0
+		p.y = hero.position.y+vy*dt
+		if p.y <= floor_y and vy <= 0.0:
+			p.y = floor_y
+			vy = 0.0
+			grounded = true
+		else:
+			grounded = false
+	var landed := grounded and not was_grounded
 	var dist_step=((p-hero.position)*Vector3(1,0,1)).length()
 	hero.position = p
 	if combat_target != null and velocity.length() < 0.1 and turn_input == 0 and not hold_right:
@@ -1350,10 +1366,10 @@ func move_hero(dt):
 	if hero.uses_reference_gait:
 		hero.set_look_twist(wrapf(face-hero.rotation.y,-PI,PI))
 	if action_time<=0:
-		if hero.uses_shared_gait and vy != 0 and hero.has_clip(&"Fall"):
+		if hero.uses_shared_gait and not grounded and hero.has_clip(&"Fall"):
 			hero.play(&"Fall",0.1)
 			return
-		if hero.uses_shared_gait and hero.current == &"Fall" and vy == 0:
+		if hero.uses_shared_gait and landed:
 			animate_action(&"Land",0.25,1.5)
 			return
 		var speed_now = dist_step/maxf(0.0001,dt)
@@ -1362,11 +1378,21 @@ func move_hero(dt):
 				var turn_clip := turn_in_place_clip(turn_input)
 				hero.play(turn_clip,0.15,1.0 if hero.uses_shared_gait else 0.65)
 			else:
-				hero.play(combat_stance() if combat_target != null and combat_time > 0 and vy == 0 else &"Idle",0.17)
+				hero.play(combat_stance() if combat_target != null and combat_time > 0 and grounded else &"Idle",0.17)
 		else:
 			var clip := locomotion_clip(speed_now,side,forward)
 			var rate = clampf(speed_now/hero.ref_speed(clip),0.45 if hero.uses_fox and not hero.uses_shared_gait else 0.65,2.4 if hero.uses_fox and not hero.uses_shared_gait else 1.65)
 			hero.play(clip,0.18,rate)
+
+func support_height(p: Vector3, reference_y: float) -> float:
+	if forest: return forest.floor_at(p,reference_y,get_world_3d().direct_space_state)
+	var floor_y := land_height(p.x,p.z)
+	var river := absf(p.x-35.0-7.0*sin(p.z*0.045))
+	if river<3.8: floor_y = maxf(floor_y,-0.36)
+	if river<8.5:
+		for bridge_z in [-48,12,68]:
+			if absf(p.z-bridge_z)<2.0: floor_y = 0.24
+	return floor_y
 
 func turn_in_place_clip(direction: int) -> StringName:
 	if hero.uses_shared_gait:

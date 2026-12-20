@@ -12,6 +12,8 @@ const WANTED := [
 	"Attack_Kick", "Shield_Block", "Cast_Spell", "Hit_React", "Death",
 ]
 const SWING_DEG := {"Walk": 26.0, "Run": 48.0}
+# Sole heights measured on the retargeted Kitsune skin, in meters.
+const FOX_CONTACT_OFFSETS := {"Idle": 0.062, "Walk": 0.058, "Run": 0.026, "Backpedal": 0.058, "CombatIdle": 0.078}
 
 var anim: AnimationPlayer
 var skeleton: Skeleton3D
@@ -100,6 +102,7 @@ func setup(race_id: String, sex: String) -> bool:
 		_refine_action(&"Attack_Kick", 0.10)
 	if uses_fox:
 		_setup_tail()
+		if uses_shared_gait: _align_fox_contact()
 	if not _names.has(&"Idle"):
 		push_error("Rig sem animação compatível: " + path)
 		_scene.free()
@@ -302,6 +305,19 @@ func _center_hips(clip: Animation, keep_grounded := false) -> void:
 			v.z = rest.z
 			if keep_grounded: v.y = minf(v.y,rest.y)
 			clip.track_set_key_value(track,k,v)
+
+# Retain rotations, duration and flight phase of the Corvino animation.
+# Only the local pelvis height is calibrated to the fox's different feet.
+func _align_fox_contact() -> void:
+	for state in FOX_CONTACT_OFFSETS:
+		if not _names.has(StringName(state)): continue
+		var clip := anim.get_animation(_names[StringName(state)])
+		for track in clip.get_track_count():
+			if clip.track_get_type(track) != Animation.TYPE_POSITION_3D or not String(clip.track_get_path(track)).ends_with(":Hips"): continue
+			for k in clip.track_get_key_count(track):
+				var value: Vector3 = clip.track_get_key_value(track,k)
+				value.y -= FOX_CONTACT_OFFSETS[state]
+				clip.track_set_key_value(track,k,value)
 
 func _install_shared_clip(state: StringName) -> bool:
 	var source := String(state).trim_prefix("shared/")
