@@ -232,21 +232,21 @@ func _rebuild_gait(state: StringName, stride: float, arm_swing: float, elbow: fl
 		var running := state == &"Run"
 		for k in range(clip.track_get_key_count(track)-1, -1, -1):
 			clip.track_remove_key(track, k)
-		for k in range(49):
-			var t := duration * k / 48.0
-			var p := TAU * k / 48.0
+		for k in range(97):
+			var t := duration * k / 96.0
+			var p := TAU * k / 96.0
 			var swing := sin(p) * side
 			var support := cos(p)
 			var bounce := cos(2.0 * p)
-			var leg_phase := fposmod(float(k) / 48.0 + (0.5 if side < 0.0 else 0.0), 1.0)
-			var step_phase := fposmod(float(k) / 24.0, 1.0)
+			var leg_phase := fposmod(float(k) / 96.0 + (0.5 if side < 0.0 else 0.0), 1.0)
+			var step_phase := fposmod(float(k) / 48.0, 1.0)
 			# Short compression after each foot strike, followed by a softer recovery.
 			var contact := pow(0.5 + 0.5 * side * cos(p - 0.38), 4.0)
 			if kind == Animation.TYPE_POSITION_3D:
 				var pos := rest.origin
 				if bone_name == "Hips":
 					pos.x += support * (0.014 if running else 0.024)
-					pos.y += _run_curve(step_phase, [0.0, 0.24, 0.55, 0.80, 1.0], [0.0, -0.065, 0.015, 0.085, 0.0]) if running else (-0.018 + 0.015 * bounce)
+					pos.y += _run_curve(step_phase, [0.0, 0.22, 0.48, 0.72, 1.0], [0.005, -0.045, -0.005, 0.055, 0.005]) if running else (-0.018 + 0.015 * bounce)
 				clip.position_track_insert_key(track, t, pos)
 				continue
 			# Flex the knee after toe-off, then extend it for contact.
@@ -290,16 +290,28 @@ func _rebuild_gait(state: StringName, stride: float, arm_swing: float, elbow: fl
 					angles.x = 5.0 * side * sin(p - 0.85)
 					angles.y = 0.0
 			if running:
-				var phases: Array = [0.0, 0.13, 0.30, 0.40, 0.57, 0.73, 0.88, 1.0]
+				# Reference-inspired poses, with overlapping upper-body follow-through.
+				var phases: Array = [0.0, 0.10, 0.24, 0.36, 0.49, 0.62, 0.76, 0.90, 1.0]
+				var arm_phase := fposmod(leg_phase - 0.045, 1.0)
 				match bone_name.get_slice(".", 0):
+					"Hips":
+						angles = Vector3(3.0, 7.0 * cos(p - 0.3), 2.8 * sin(p - 0.4))
+					"Spine":
+						angles = Vector3(10.0 + 1.8 * sin(2.0 * p - 0.6), -4.0 * cos(p - 0.55), -1.6 * sin(p - 0.4))
+					"Chest":
+						angles = Vector3(6.0, -6.0 * cos(p - 0.7), -1.2 * sin(p - 0.6))
 					"UpperLeg":
-						angles.x = _run_curve(leg_phase, phases, [-29.0, -13.0, 15.0, 24.0, 3.0, -40.0, -43.0, -29.0])
+						angles.x = _run_curve(leg_phase, phases, [-34.0, -23.0, 5.0, 26.0, 18.0, -9.0, -43.0, -45.0, -34.0])
 					"LowerLeg":
-						angles.x = _run_curve(leg_phase, phases, [9.0, 33.0, 13.0, 24.0, 88.0, 65.0, 23.0, 9.0])
+						angles.x = _run_curve(leg_phase, phases, [12.0, 36.0, 20.0, 12.0, 62.0, 94.0, 67.0, 24.0, 12.0])
 					"Foot":
-						angles.x = _run_curve(leg_phase, phases, [-5.0, -14.0, -7.0, 28.0, 12.0, -12.0, -8.0, -5.0])
+						angles.x = _run_curve(leg_phase, phases, [-8.0, -16.0, -9.0, 24.0, 30.0, 12.0, -10.0, -12.0, -8.0])
 					"Toes":
-						angles.x = _run_curve(leg_phase, phases, [0.0, 0.0, -12.0, -26.0, 0.0, 0.0, 0.0, 0.0])
+						angles.x = _run_curve(leg_phase, phases, [0.0, 0.0, -7.0, -24.0, -12.0, 0.0, 0.0, 0.0, 0.0])
+					"UpperArm":
+						angles.x = _run_curve(arm_phase, phases, [16.0, 12.0, -5.0, -23.0, -30.0, -23.0, -4.0, 13.0, 16.0])
+					"LowerArm":
+						angles.x = _run_curve(arm_phase, phases, [-40.0, -43.0, -52.0, -63.0, -66.0, -58.0, -47.0, -40.0, -40.0])
 			var delta := Quaternion.from_euler(angles * (PI / 180.0))
 			var rotation := rest.basis.get_rotation_quaternion() * frame.inverse() * delta * frame
 			if bone_name.begins_with("Hand."):
@@ -343,9 +355,20 @@ func _add_relaxed_fingers(clip: Animation, hand_path: NodePath, running: bool) -
 
 
 func _run_curve(phase: float, times: Array, values: Array) -> float:
-	for i in range(times.size() - 1):
+	var n := times.size() - 1
+	for i in range(n):
 		if phase <= float(times[i + 1]):
-			var u := inverse_lerp(float(times[i]), float(times[i + 1]), phase)
-			u = u * u * (3.0 - 2.0 * u)
-			return lerpf(float(values[i]), float(values[i + 1]), u)
+			var span := float(times[i + 1]) - float(times[i])
+			var u := clampf((phase - float(times[i])) / span, 0.0, 1.0)
+			var prev := (i - 1 + n) % n
+			var next := (i + 2) % n
+			var t_prev := float(times[prev]) - (1.0 if i == 0 else 0.0)
+			var t_next := float(times[next]) + (1.0 if i + 2 >= n else 0.0)
+			var a := float(values[i])
+			var b := float(values[i + 1])
+			var m0 := (b - float(values[prev])) / (float(times[i + 1]) - t_prev) * span
+			var m1 := (float(values[next]) - a) / (t_next - float(times[i])) * span
+			var u2 := u * u
+			var u3 := u2 * u
+			return (2.0*u3-3.0*u2+1.0)*a + (u3-2.0*u2+u)*m0 + (-2.0*u3+3.0*u2)*b + (u3-u2)*m1
 	return float(values.back())
