@@ -59,8 +59,8 @@ func setup(race_id: String, sex: String) -> bool:
 	_measure_leg()
 	_resolve_names()
 	if uses_custom_art:
-		_rebuild_gait(&"Walk", 25.0, 19.0, 28.0)
-		_rebuild_gait(&"Run", 43.0, 34.0, 65.0)
+		_rebuild_gait(&"Walk", 19.0, 12.0, 15.0)
+		_rebuild_gait(&"Run", 29.0, 21.0, 32.0)
 	anim.animation_finished.connect(_on_finished)
 	add_child(_scene)
 	play(&"Idle", 0.0)
@@ -133,7 +133,7 @@ func ref_speed(state: StringName) -> float:
 func play(state: StringName, blend := 0.15, speed := 1.0, start := 0.0) -> void:
 	if anim == null or not has_clip(state):
 		return
-	anim.speed_scale = speed
+	anim.speed_scale = speed * (0.78 if uses_custom_art and state == &"Run" else 1.0)
 	if current == state and anim.is_playing():
 		return
 	current = state
@@ -228,12 +228,16 @@ func _rebuild_gait(state: StringName, stride: float, arm_swing: float, elbow: fl
 			if bone_name.begins_with("UpperLeg"):
 				angle = stride * swing
 			elif bone_name.begins_with("LowerLeg"):
-				angle = -maxf(0.0, -swing) * (42.0 if state == &"Walk" else 75.0)
+				angle = maxf(0.0, -swing) * (22.0 if state == &"Walk" else 40.0)
 			elif bone_name.begins_with("UpperArm"):
 				angle = -arm_swing * swing
 			elif bone_name.begins_with("LowerArm"):
-				angle = elbow + 9.0 * swing
+				angle = -elbow - 5.0 * swing
 			elif bone_name.begins_with("Foot"):
 				angle = -10.0 * swing
 			var rotation := rest.basis.get_rotation_quaternion() * Quaternion(axis, deg_to_rad(angle))
+			if bone_name.begins_with("UpperArm") or bone_name.begins_with("UpperLeg"):
+				var inward_axis := (global_rest.basis.inverse() * Vector3.BACK).normalized()
+				var inward := -side * (13.0 if bone_name.begins_with("UpperArm") else 4.0)
+				rotation = rest.basis.get_rotation_quaternion() * Quaternion(inward_axis, deg_to_rad(inward)) * Quaternion(axis, deg_to_rad(angle))
 			clip.rotation_track_insert_key(track, duration*float(k)/32.0, rotation.normalized())
