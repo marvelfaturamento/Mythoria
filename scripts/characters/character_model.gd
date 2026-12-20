@@ -418,9 +418,9 @@ func _build_strafe(state: StringName, direction: float, diagonal: bool = false) 
 			match part:
 				"UpperLeg":
 					if diagonal:
-						angles = Vector3(30.0*sweep-14.0*swing,0.0,-side*5.0+direction*(18.0 if side*direction>0 else 30.0)*swing)
+						angles = Vector3(-30.0*sweep-14.0*swing,0.0,-side*5.0-direction*(18.0 if side*direction<0 else 30.0)*swing)
 					else:
-						angles = Vector3(-5.0-13.0*swing,0.0,-side*4.0+direction*9.0*sweep)
+						angles = Vector3(-5.0-13.0*swing,0.0,-side*4.0-direction*9.0*sweep)
 				"LowerLeg":
 					angles.x = 12.0+ (65.0 if diagonal else 38.0)*swing
 				"Foot":
