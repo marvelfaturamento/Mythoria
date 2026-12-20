@@ -191,8 +191,69 @@ func guardian(a):
 		part(a,Vector3(0.052*x,1.79,0.493),Vector3(0.022,0.148,0.025),ICE).rotation.z=x*0.78
 		part(a,Vector3(0.052*x,1.69,0.493),Vector3(0.022,0.148,0.025),ICE).rotation.z=-x*0.78
 
+
+func land_height(x: float,z: float) -> float:
+	var h = 0.0
+	for peak in [Vector3(-65,17,-75),Vector3(72,26,-73),Vector3(-78,13,56),Vector3(75,9,62)]:
+		var d = Vector2(x-peak.x,z-peak.z).length()
+		h += peak.y * pow(maxf(0.0,1.0-d/37.0),2.0)
+	var river = absf(x-35.0-7.0*sin(z*0.045))
+	h -= 2.0*(1.0-smoothstep(3.0,8.0,river))
+	return h
+
+func landscape():
+	var st = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for x in range(-110,110,2):
+		for z in range(-110,110,2):
+			for q in [Vector2(x,z),Vector2(x+2,z),Vector2(x,z+2),Vector2(x+2,z),Vector2(x+2,z+2),Vector2(x,z+2)]:
+				var h = land_height(q.x,q.y)
+				st.set_color(Color("718d4d").lerp(Color("9da6b1"),clampf(h/18.0,0,1)))
+				st.add_vertex(Vector3(q.x,h-0.025,q.y))
+	st.generate_normals()
+	var terrain = MeshInstance3D.new()
+	terrain.mesh = st.commit()
+	var material = StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	terrain.material_override = material
+	add_child(terrain)
+	for z in range(-106,106,2):
+		var x = 35.0+7.0*sin(z*0.045)
+		var water = part(self,Vector3(x,-0.65,z),Vector3(7.5,0.08,2.6),"368eaa")
+		water.rotation.y = atan(0.315*cos(z*0.045))
+	for z in [-48,12,68]:
+		var x = 35.0+7.0*sin(z*0.045)
+		part(self,Vector3(x,0.12,z),Vector3(17,0.24,4),"896b49")
+		for side in [-1,1]:
+			part(self,Vector3(x,0.7,z+side*1.9),Vector3(17,0.35,0.22),"5a4638")
+	for center in [Vector3(-47,0,-49),Vector3(65,0,34)]:
+		var castle = pivot(self,center)
+		for x in [-10,10]:
+			for z in [-10,10]:
+				part(castle,Vector3(x,5,z),Vector3(5,10,5),"777985",2)
+				part(castle,Vector3(x,11,z),Vector3(6,4,6),"344968",1)
+		for x in [-10,10]:
+			part(castle,Vector3(x,2.5,0),Vector3(1.3,5,20),"93949a")
+		part(castle,Vector3(0,2.5,-10),Vector3(20,5,1.3),"93949a")
+		for x in [-6,6]:
+			part(castle,Vector3(x,2.5,10),Vector3(8,5,1.3),"93949a")
+		for i in range(-9,10,2):
+			part(castle,Vector3(i,5.5,-10),Vector3(1,1,1.5),"777985")
+		part(castle,Vector3(0,6,-3),Vector3(8,12,8),"a1a0a1")
+		part(castle,Vector3(0,14,-3),Vector3(10,5,10),"344968",1)
+		for x in [-2,2]:
+			part(castle,Vector3(x,8,1.05),Vector3(1,3,0.12),"24334d")
+		var sign = Label3D.new()
+		castle.add_child(sign)
+		sign.position = Vector3(0,7,11)
+		sign.text = "Fortaleza do Norte" if center.x<0 else "Castelo Real"
+		sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		sign.font_size = 64
+
 func grove():
-	var soil = part(self,Vector3.DOWN*0.11,Vector3(220,0.2,220),"719156")
+	landscape()
+	var soil = part(self,Vector3(0,-3.2,0),Vector3(220,0.2,220),"719156")
 	var shader = Shader.new()
 	shader.code = """shader_type spatial;
 	varying vec3 wp;
@@ -274,7 +335,9 @@ func world():
 		part(self,p,Vector3(39,randf_range(19,54),43),"495370",3)
 	for i in range(900):
 		var p = Vector3(randf_range(-94,94),0,randf_range(-94,94))
-		if abs(p.x)<4 or p.length()<7: continue
+		if abs(p.x)<4 or p.length()<7 or absf(p.x-35.0-7.0*sin(p.z*0.045))<10: continue
+		if p.distance_to(Vector3(-47,0,-49))<17 or p.distance_to(Vector3(65,0,34))<17: continue
+		p.y = land_height(p.x,p.z)
 		var h = randf_range(3,8)
 		if i<300:
 			blocks.append(p)
@@ -534,8 +597,8 @@ func creation():
 			selected_class = i
 			for j in class_buttons.size(): frame(class_buttons[j],j==i)
 			class_description.text = CLASS_DESC[i]
-			entry.disabled = i != 1
-			entry.text = "ENTRAR NO VALE    ›" if i == 1 else "CLASSE EM DESENVOLVIMENTO"
+			entry.disabled = false
+			entry.text = "ENTRAR NO VALE    ›"
 		)
 		class_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		class_button.add_theme_font_size_override("font_size",17)
@@ -933,8 +996,12 @@ func move_hero(dt):
 	if velocity.length()<0.022: velocity=Vector3.ZERO
 	var p = hero.position+velocity*dt
 	vy -= dt*18
-	p.y = maxf(0,p.y+vy*dt)
-	if p.y==0: vy=0
+	var floor_y = land_height(p.x,p.z)
+	if absf(p.x-35.0-7.0*sin(p.z*0.045))<8.5:
+		for bridge_z in [-48,12,68]:
+			if absf(p.z-bridge_z)<2.0: floor_y = 0.24
+	p.y = maxf(floor_y,p.y+vy*dt)
+	if p.y<=floor_y: vy=0
 	p.x = clampf(p.x,-90,90)
 	p.z = clampf(p.z,-90,90)
 	for b in blocks:
