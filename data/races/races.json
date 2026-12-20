@@ -1,0 +1,17 @@
+{
+  "order": ["dragonide", "anao", "orc", "lupareo", "kitsune", "minotauro", "driade", "golem", "vampiro", "corvo", "felino", "atlante"],
+  "races": {
+    "dragonide": {"name": "Dragonídeo", "summary": "Humanoide dracônico com chifres, escamas e cauda.", "height": 1.90, "digitigrade": true, "tail": true},
+    "anao": {"name": "Anão", "summary": "Baixo, resistente e musculoso.", "height": 1.40, "digitigrade": false, "tail": false},
+    "orc": {"name": "Orc", "summary": "Forte, robusto e guerreiro.", "height": 2.10, "digitigrade": false, "tail": false},
+    "lupareo": {"name": "Lupáreo", "summary": "Humanoide com características de lobo.", "height": 1.95, "digitigrade": true, "tail": true},
+    "kitsune": {"name": "Kitsune", "summary": "Humanoide com características de raposa.", "height": 1.75, "digitigrade": true, "tail": true},
+    "minotauro": {"name": "Minotauro", "summary": "Grande, forte e resistente.", "height": 2.20, "digitigrade": true, "tail": true},
+    "driade": {"name": "Dríade", "summary": "Humanoide conectado às árvores e à natureza.", "height": 1.90, "digitigrade": false, "tail": false},
+    "golem": {"name": "Golem", "summary": "Gigante humanoide de pedra.", "height": 2.35, "digitigrade": false, "tail": false},
+    "vampiro": {"name": "Vampiro", "summary": "Elegante, sombrio e sobrenatural.", "height": 1.88, "digitigrade": false, "tail": false},
+    "corvo": {"name": "Corvino", "summary": "Humanoide com características de corvo.", "height": 1.90, "digitigrade": true, "tail": false},
+    "felino": {"name": "Felino", "summary": "Ágil, com características de grandes felinos.", "height": 1.85, "digitigrade": true, "tail": true},
+    "atlante": {"name": "Atlante", "summary": "Raça aquática com nadadeiras.", "height": 1.88, "digitigrade": false, "tail": false}
+  }
+}

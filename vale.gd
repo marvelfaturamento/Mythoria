@@ -1,0 +1,1017 @@
+extends Node3D
+
+const Model = preload("res://scripts/characters/character_model.gd")
+const Spells = preload("res://scripts/spell_bar.gd")
+const STAGE_Y = 70.0
+const SEXES = ["M","F"]
+const TYPES = ["Masculino", "Feminino"]
+const PREVIEW = [&"Idle", &"Walk", &"Run", &"Attack_Punch", &"Cast_Spell"]
+const ATTACKS = [&"Attack_Punch", &"Attack_Slap", &"Attack_Kick"]
+const PORTRAITS = "res://retratos.png"
+const CAP = ["a52c41","175790","297560","643593","272539"]
+const GOLD = "eab464"
+const DARK = "202538"
+const ICE = "75ffff"
+var hero: Model
+var sex = "M"
+var preview = 0
+var preview_buttons = []
+var sex_buttons = []
+var thumbnails = []
+var atlas_texture: Texture2D
+var entry: Button
+var spell_bar: Spells
+var velocity = Vector3.ZERO
+var action_time = 0.0
+var melee_cd = 0.0
+var combo = 0
+var blocking = false
+var respawn_time = 0.0
+var camera_arm = 6.0
+var face_view = false
+var detail_button
+var dais
+var studio
+var key_light
+var edge_light
+var pointer_origin = Vector2.ZERO
+var dragging = false
+var cam = Camera3D.new()
+var sun = DirectionalLight3D.new()
+var ui = CanvasLayer.new()
+var mats = {}
+var mobs = []
+var blocks = []
+var race = 0
+var dye = 1
+var menu = true
+var face = 0.0
+var auto_run = false
+var hold_left = false
+var hold_right = false
+var moved = 0.0
+var yaw = 0.0
+var pitch = 0.3
+var zoom = 6.0
+var vy = 0.0
+var clock = 0.0
+var hp = 120.0
+var mp = 100.0
+var cd = [0.0,0.0,0.0,0.0]
+var xp = 0
+var kills = 0
+var boss = false
+var gear = 0
+var info
+var quest
+var notice
+var namebox
+var title
+var life
+var mana
+var file = ConfigFile.new()
+var rain = CPUParticles3D.new()
+var wet = false
+var clouds = 0.0
+var nick = "Auren"
+
+func pivot(parent,p):
+	var n = Node3D.new()
+	parent.add_child(n)
+	n.position = p
+	return n
+
+func part(parent,p,s,c,shape=0):
+	var n = MeshInstance3D.new()
+	var m
+	if shape == 0:
+		m = BoxMesh.new()
+	elif shape == 3:
+		m = SphereMesh.new()
+		m.radial_segments = 16
+		m.rings = 10
+	else:
+		m = CylinderMesh.new()
+		m.radial_segments = 8
+		m.top_radius = 0 if shape == 1 else 0.5
+		m.height = 1
+	n.mesh = m
+	if not mats.has(c):
+		var mat = StandardMaterial3D.new()
+		mat.albedo_color = Color(c)
+		if c in [ICE,"ff743e",GOLD]:
+			mat.emission_enabled = true
+			mat.emission = Color(c)
+			mat.emission_energy_multiplier = 0.25 if c == GOLD else 1.0
+		mats[c] = mat
+	n.material_override = mats[c]
+	parent.add_child(n)
+	n.position = p
+	n.scale = s
+	return n
+
+
+func strand(parent,c,points,r):
+	var curve = Curve3D.new()
+	for i in range(points.size()):
+		var tangent = (points[min(i+1,points.size()-1)]-points[max(0,i-1)])*0.18
+		curve.add_point(points[i],-tangent,tangent)
+	var st = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var axis = Vector3.FORWARD
+	for i in range(33):
+		var t = i/32.0
+		var f = t*(points.size()-1)
+		var dir = (curve.samplef(minf(f+0.01,points.size()-1))-curve.samplef(maxf(0,f-0.01))).normalized()
+		axis = (axis-dir*axis.dot(dir)).normalized()
+		for j in range(12):
+			var angle = TAU*j/12
+			st.add_vertex(curve.samplef(f)+axis.rotated(dir,-angle)*r*pow(1.005-t,0.74))
+			if i:
+				var a = (i-1)*12+j
+				var b = (i-1)*12+(j+1)%12
+				for k in [a,b,a+12,b,b+12,a+12]: st.add_index(k)
+	st.generate_normals()
+	var n = MeshInstance3D.new()
+	n.mesh = st.commit()
+	parent.add_child(n)
+	n.material_override = mats[c]
+	return n
+
+func oval(parent,x,y,z,w,h,d,c):
+	return part(parent,Vector3(x,y,z),Vector3(w,h,d),c,3)
+
+func metal(c,metallic,roughness):
+	var mat = StandardMaterial3D.new()
+	mat.albedo_color = Color(c)
+	mat.metallic = metallic
+	mat.roughness = roughness
+	mat.rim_enabled = true
+	mat.rim = 0.38
+	mats[c] = mat
+
+func glove():
+	var img=Image.create(30,34,false,Image.FORMAT_RGBA8)
+	var outline=PackedVector2Array([Vector2(3,2),Vector2(7,2),Vector2(12,13),Vector2(16,11),Vector2(23,13),Vector2(26,17),Vector2(23,26),Vector2(24,30),Vector2(12,32),Vector2(10,27),Vector2(2,20),Vector2(2,16),Vector2(8,18)])
+	for x in range(30):
+		for y in range(34):
+			if Geometry2D.is_point_in_polygon(Vector2(x,y),outline):
+				var edge = false
+				for off in [Vector2.LEFT,Vector2.RIGHT,Vector2.UP,Vector2.DOWN]:
+					if not Geometry2D.is_point_in_polygon(Vector2(x,y)+off*1.6,outline): edge=true
+				var color=Color("281828") if edge else Color("ffe7ad")
+				if not edge and (y>=26 or (x%5==0 and y>12 and y<20)): color=Color("a4692b")
+				img.set_pixel(x,y,color)
+	var image = ImageTexture.create_from_image(img)
+	for shape in [Input.CURSOR_ARROW,Input.CURSOR_POINTING_HAND]:
+		Input.set_custom_mouse_cursor(image,shape,Vector2(3,2))
+
+func guardian(a):
+	for child in a.get_children(): child.queue_free()
+	for c in ["483026","68513c","627045","385038","9a9278","b577bc"]:
+		metal(c,0.0,0.95)
+	oval(a,0,1.1,0,1.1,1.2,0.76,"483026")
+	oval(a,0,1.56,0.28,0.62,0.77,0.48,"9a9278")
+	for x in [-1,1]:
+		oval(a,x*0.116,1.61,0.496,0.173,0.045,0.045,ICE).rotation.z=x*0.39
+		for j in range(5):
+			var z = j*0.092-0.16
+			strand(a,"68513c" if j%2 else "483026",[Vector3(x*0.14,1.45,z),Vector3(x*0.33,0.86,z),Vector3(x*0.45,0.21,z),Vector3(x*(0.61+j*0.08),0.04,z+0.39)],0.163)
+			strand(a,"483026",[Vector3(x*0.25,1.41,z),Vector3(x*0.88,1.36,z),Vector3(x*1.1,0.7,z+0.183),Vector3(x*1.19,0.24,z+0.4)],0.188)
+			strand(a,"68513c",[Vector3(x*0.3,1.52,z),Vector3(x*(0.69+j*0.09),1.93,z),Vector3(x*(0.56+j*0.18),2.28-j*0.06,z+0.12)],0.062)
+		for j in range(20):
+			oval(a,x*randf_range(0.26,0.95),randf_range(1.4,1.69),randf_range(-0.24,0.28),0.44,0.3,0.41,["385038","627045"].pick_random())
+		for j in range(7):
+			oval(a,x*randf_range(0.32,0.94),randf_range(1.5,1.75),0.37,0.086,0.082,0.08,"b577bc")
+		part(a,Vector3(0.052*x,1.79,0.493),Vector3(0.022,0.148,0.025),ICE).rotation.z=x*0.78
+		part(a,Vector3(0.052*x,1.69,0.493),Vector3(0.022,0.148,0.025),ICE).rotation.z=-x*0.78
+
+func grove():
+	var soil = part(self,Vector3.DOWN*0.11,Vector3(145,0.2,145),"719156")
+	var shader = Shader.new()
+	shader.code = """shader_type spatial;
+	varying vec3 wp;
+	void vertex(){wp=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;}
+	float hash(vec2 p){return fract(sin(dot(p,vec2(41.73,289.1)))*43758.54);}
+	float noise(vec2 p){vec2 i=floor(p),u=fract(p);u=u*u*(3.-2.*u);
+	return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1)),u.x),u.y);}
+	void fragment(){
+	vec2 p=wp.xz;
+	float n=noise(p*1.4)*.36+noise(p*5.)*.24+noise(p*31.)*.24+noise(p*107.)*.16;
+	float road=smoothstep(1.35,2.83,abs(p.x+.52*sin(p.y*.48))+n*1.8-.7);
+	ALBEDO=mix(vec3(.36,.226,.136),vec3(.101,.156,.045),road)*(.12+n*n*3.1);
+	ROUGHNESS=.96;
+	}"""
+	var sm = ShaderMaterial.new()
+	sm.shader=shader
+	soil.material_override=sm
+	for i in range(220):
+		var p = Vector3(randf_range(-3,3),0,randf_range(-39,7))
+		part(self,p,Vector3(randf_range(0.08,0.48),randf_range(0.025,0.103),0.22),["746659","948376","534b45"].pick_random(),3)
+	for i in range(42):
+		var p = Vector3([-1,1].pick_random()*randf_range(2.9,6.4),0,randf_range(-36,6))
+		for j in range(5):
+			var base = p+Vector3(randf_range(-0.45,0.45),0,randf_range(-0.45,0.45))
+			var h = randf_range(0.28,0.83)
+			part(self,base+Vector3.UP*h*0.44,Vector3(0.027,h,0.027),"546337",2)
+			part(self,base+Vector3.UP*h,Vector3(0.119,h*0.5,0.132),["9456a5","c087cb","d7a6e5"].pick_random(),3)
+
+func arch(z):
+	for j in range(19):
+		var ang = (j+0.5)*PI/19
+		var s = 1.18 if j==9 else 0.83
+		part(self,Vector3(3.8*cos(ang),4.38+3.8*sin(ang),z),Vector3(0.65,s,1.28),["77726a","69635f","88847b"][j%3]).rotation.z=ang-PI/2
+		if j%3:
+			oval(self,3.8*cos(ang),4.88+3.8*sin(ang),z,0.96,0.58,1.42,"445535")
+
+func world():
+	add_child(rain)
+	rain.amount = 1900
+	rain.lifetime = 1.15
+	rain.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	rain.emission_box_extents = Vector3(10,0.25,10)
+	rain.direction = Vector3(0.12,-1,0.04)
+	rain.spread = 3
+	rain.initial_velocity_min = 13
+	rain.initial_velocity_max = 17
+	rain.local_coords = false
+	var drop = BoxMesh.new()
+	drop.size = Vector3(0.009,0.21,0.009)
+	var water = StandardMaterial3D.new()
+	water.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	water.albedo_color = Color("c2e9ff9c")
+	drop.material = water
+	rain.mesh = drop
+	rain.emitting = false
+	var env = Environment.new()
+	env.background_mode = Environment.BG_SKY
+	env.sky = Sky.new()
+	var sky = ProceduralSkyMaterial.new()
+	sky.sky_top_color = Color("397aca")
+	sky.sky_horizon_color = Color("ffdfbb")
+	env.sky.sky_material = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color("a5bbd6")
+	env.ambient_light_energy = 0.68
+	env.fog_enabled = true
+	env.fog_density = 0.012
+	env.fog_light_color = Color("adceda")
+	get_viewport().world_3d.environment = env
+	add_child(sun)
+	sun.rotation_degrees = Vector3(-44,-36,0)
+	sun.light_color = Color("ffe4b4")
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 45
+	grove()
+	seed(142)
+	for i in range(48):
+		var p = Vector3(sin(i),0,cos(i))*randf_range(53,71)
+		part(self,p,Vector3(39,randf_range(19,54),43),"495370",3)
+	for i in range(480):
+		var p = Vector3(randf_range(-43,43),0,randf_range(-43,43))
+		if abs(p.x)<4 or p.length()<7: continue
+		var h = randf_range(3,8)
+		if i<158:
+			blocks.append(p)
+			part(self,p+Vector3.UP*h*0.22,Vector3(0.55,h*0.5,0.55),"664834",2)
+			for j in range(5):
+				var offset = Vector3(cos(j*2.4)*h*0.22,h*(0.46+j*0.072),sin(j*2.4)*h*0.22)
+				part(self,p+offset,Vector3(0.76,0.497,0.68)*h,["264335","385438","536536","6b703b","81743a"][j],3)
+			for x in [-1,1]:
+				part(self,p+Vector3(0.48*x,h*0.35,0),Vector3(0.28,h*0.41,0.28),"57412d",2).rotation.z=-x*0.62
+		else:
+			part(self,p,Vector3(1.3,0.64,1.2),"869181" if i%4==0 else "527c44",3)
+	for i in range(210):
+		var p = Vector3([-1,1].pick_random()*randf_range(2.6,9),0,randf_range(-37,7))
+		part(self,p,Vector3(0.32,randf_range(0.35,0.94),0.3),"5c8539",1)
+		if i%2: part(self,p+Vector3.UP*0.24,Vector3.ONE*0.17,["faad42","f4dbcb","b687ea"].pick_random(),3)
+	for z in [4,-9,-21,-33]:
+		for x in [-1,1]:
+			var p = Vector3(x*3.8,0,z)
+			blocks.append(p)
+			for j in range(5):
+				part(self,p+Vector3.UP*(0.59+1.2*j),Vector3(1.28,1.17,1.3),"767782" if j%2 else "939196")
+			for y in [0.4,5.9]:
+				part(self,p+Vector3.UP*y,Vector3(1.77,0.48,1.77),"585c6a")
+			part(self,p+Vector3(0,4,0.69),Vector3(0.93,2.95,0.08),"8a253c")
+			part(self,p+Vector3(0,4,0.75),Vector3(0.58,0.58,0.08),GOLD).rotation.z = PI/4
+			part(self,p+Vector3.UP*6.68,Vector3(0.9,1.5,0.9),ICE,1)
+		if z!=-21: arch(z)
+	for p in [Vector3(0,0,-7),Vector3(2,0,-15),Vector3(-2,0,-18),Vector3(1,0,-26),Vector3(0,0,-30)]:
+		var a = pivot(self,p)
+		var big = p.z==-30
+		if big: a.scale = Vector3.ONE*1.75
+		for x in [-1,1]:
+			part(a,Vector3(0.24*x,0.38,0),Vector3(0.37,0.76,0.47),DARK)
+			part(a,Vector3(0.58*x,0.94,0),Vector3(0.5,0.91,0.51),"533e61",3)
+			part(a,Vector3(0.28*x,1.75,0),Vector3(0.26,0.76,0.24),"ff743e",1).rotation.z = -x*0.48
+		part(a,Vector3.UP,Vector3(1.25,1.14,0.84),"54314e" if big else "413b59",3)
+		part(a,Vector3.UP*1.52,Vector3(0.77,0.71,0.74),DARK,3)
+		part(a,Vector3(0,1.55,0.34),Vector3(0.44,0.1,0.08),"ff743e")
+		if big:
+			guardian(a)
+			a.scale = Vector3.ONE*2.27
+		var label = Label3D.new()
+		a.add_child(label)
+		label.position.y = 2.42
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.font_size = 40
+		label.modulate = Color("ffd8b1")
+		mobs.append({"node":a,"hp":240 if big else 60,"big":big,"wait":0.5,"label":label,"home":p,"stun":0.0})
+
+func box(x,y,w,h):
+	var n = Panel.new()
+	ui.add_child(n)
+	n.position = Vector2(x,y)
+	n.size = Vector2(w,h)
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color("101929eb")
+	style.set_border_width_all(1)
+	style.border_color = Color("bd9956")
+	style.set_corner_radius_all(8)
+	n.add_theme_stylebox_override("panel",style)
+	return n
+
+func txt(x,y,s,size=18,c="ffffff"):
+	var n = Label.new()
+	ui.add_child(n)
+	n.position = Vector2(x,y)
+	n.text = s
+	n.add_theme_font_size_override("font_size",size)
+	n.add_theme_color_override("font_color",Color(c))
+	n.add_theme_constant_override("outline_size",4)
+	return n
+
+func btn(x,y,w,s,f):
+	var n = Button.new()
+	ui.add_child(n)
+	n.position = Vector2(x,y)
+	n.size = Vector2(w,39)
+	n.text = s
+	n.pressed.connect(f)
+	n.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	n.focus_mode = Control.FOCUS_NONE
+	n.add_theme_color_override("font_color",Color("ffdc96"))
+	return n
+
+func clear():
+	for n in ui.get_children():
+		ui.remove_child(n)
+		n.queue_free()
+
+var art
+
+var choices = []
+var dye_buttons = []
+
+
+var stats
+var serif = SystemFont.new()
+
+func portrait(parent,region,extent):
+	var atlas = AtlasTexture.new()
+	atlas.atlas = art
+	atlas.region = region
+	var pic = TextureRect.new()
+	parent.add_child(pic)
+	pic.texture = atlas
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pic.size = extent
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return pic
+
+func frame(n,active):
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color("392b20" if active else "11172a")
+	style.border_color = Color("ffcd67" if active else "75654c")
+	style.set_border_width_all(3 if active else 1)
+	style.set_corner_radius_all(6)
+	style.shadow_color = Color("dca64788" if active else "00000055")
+	style.shadow_size = 7 if active else 2
+	n.add_theme_stylebox_override("normal",style)
+	var hover = style.duplicate()
+	hover.border_color = Color("ffe6a6")
+	hover.bg_color = style.bg_color.lightened(0.12)
+	n.add_theme_stylebox_override("hover",hover)
+	n.add_theme_stylebox_override("pressed",hover)
+
+
+func studio_setup():
+	dais=pivot(self,Vector3.ZERO)
+	for j in range(5):
+		var mat=["202534","bd9454","2a3041","bb8a46","1e2736"][j]
+		var r=[4.8,2.76,2.716,2.42,2.4][j]
+		var disk=part(dais,Vector3(0,-.029+j*.002,0),Vector3(r,.084,r),mat,2)
+		disk.mesh.radial_segments=96
+	for j in range(24):
+		var t=TAU*j/24
+		part(dais,Vector3(1.29*cos(t),.022,1.29*sin(t)),Vector3(.059,.004,.059),"c09c62").rotation.y=.785-t
+	studio=MeshInstance3D.new()
+	cam.add_child(studio)
+	var quad=QuadMesh.new()
+	quad.size=Vector2(8.0,5.6)
+	studio.mesh=quad
+	studio.position.z=-6.32
+	studio.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var shader=Shader.new()
+	shader.code="""shader_type spatial;
+	render_mode unshaded,fog_disabled;
+	void fragment(){
+		vec2 p=(UV-.5)*vec2(1.64,1.);
+		float glow=exp(-dot(p,p)*8.);
+		float dust=fract(sin(dot(floor(UV*1600.),vec2(13.144,85.19)))*43758.545);
+		ALBEDO=mix(vec3(.018,.031,.066),vec3(.112,.205,.254),glow)*(.94+.1*dust);
+	}"""
+	var mat=ShaderMaterial.new()
+	mat.shader=shader
+	studio.material_override=mat
+	key_light=OmniLight3D.new()
+	edge_light=OmniLight3D.new()
+	add_child(key_light)
+	add_child(edge_light)
+	key_light.position=Vector3(1.8,3.2,-1.48)
+	key_light.light_color=Color("ffe3c5")
+	key_light.light_energy=3.6
+	key_light.omni_range=5
+	edge_light.position=Vector3(-1.54,2.71,.91)
+	edge_light.omni_range=4
+	edge_light.light_color=Color("90cbff")
+	edge_light.light_energy=3.6
+
+
+	for node in [dais, key_light, edge_light]:
+		node.position.y += STAGE_Y
+
+func centered(x,y,width,label,size=16,color="ffdfa1",classic=false):
+	var n = txt(x,y,label,size,color)
+	n.size.x = width
+	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	n.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if classic: n.add_theme_font_override("font",serif)
+	return n
+
+func load_portraits():
+	if atlas_texture: return
+	if FileAccess.file_exists(PORTRAITS):
+		var image = Image.new()
+		if image.load_png_from_buffer(FileAccess.get_file_as_bytes(PORTRAITS)) == OK:
+			image.generate_mipmaps()
+			atlas_texture = ImageTexture.create_from_image(image)
+	elif ResourceLoader.exists(PORTRAITS):
+		atlas_texture = load(PORTRAITS)
+
+func creation():
+	menu = true
+	face_view = false
+	preview = 0
+	release_mouse()
+	auto_run = false
+	velocity = Vector3.ZERO
+	rain.emitting = false
+	rain.hide()
+	sun.light_energy = 0.32
+	get_viewport().world_3d.environment.fog_enabled = false
+	get_viewport().world_3d.environment.ambient_light_energy = 0.68
+	for node in [studio,dais,key_light,edge_light]: node.show()
+	clear()
+	choices.clear()
+	sex_buttons.clear()
+	dye_buttons.clear()
+	preview_buttons.clear()
+	thumbnails.clear()
+	load_portraits()
+	serif.font_names = PackedStringArray(["Georgia","Times New Roman"])
+	box(-8,-8,350,736)
+	box(938,-8,350,736)
+	centered(0,24,342,"M Y T H O R I A",28,"ffda92",true)
+	centered(0,77,342,"ESCOLHA A LINHAGEM",15,"d7c2a0")
+	for i in RaceDB.order.size():
+		var id = RaceDB.order[i]
+		var x = 17+104*(i%3)
+		var y = 117+116*(i/3)
+		var b = btn(x,y,99,"",select.bind(i))
+		b.size.y = 108
+		b.tooltip_text = RaceDB.get_race(id).summary
+		var pic = TextureRect.new()
+		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pic.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		pic.position = Vector2(5,5)
+		pic.size = Vector2(89,74)
+		b.add_child(pic)
+		thumbnails.append(pic)
+		centered(x,y+81,99,RaceDB.get_race(id).name,13,"ffe4ba")
+		choices.append(b)
+	for i in 2:
+		var b = btn(20+154*i,596,148,TYPES[i],change_sex.bind(SEXES[i]))
+		sex_buttons.append(b)
+	centered(0,660,342,"12 linhagens    ·    24 personagens",15,"c2cbdd")
+	centered(938,29,342,"PALADINO",25,"ffda92",true)
+	centered(938,69,342,"Juramento da Luz",16,"efe1c9")
+	if Spells.icons.is_empty():
+		for i in 4: Spells.icons.append(Spells._render_icon(i))
+	for i in 4:
+		var icon = TextureRect.new()
+		icon.texture = Spells.icons[i]
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.position = Vector2(974,121+55*i)
+		icon.size = Vector2(43,43)
+		icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		ui.add_child(icon)
+		txt(1035,121+55*i,str(i+1)+"    "+Spells.NAMES[i],16,"ffda92")
+		txt(1060,145+55*i,["Dano à distância","Paralisa por 3 s","Dano em área","Restaura 60 de vida"][i],13,"c2cbdd")
+	txt(976,361,"COR DA ARMADURA",14,GOLD)
+	for j in CAP.size():
+		var b = btn(975+55*j,389,48,"◆",change_color.bind(j))
+		b.add_theme_color_override("font_color",Color(CAP[j]).lightened(0.25))
+		dye_buttons.append(b)
+	txt(976,457,"NOME",14,GOLD)
+	namebox = LineEdit.new()
+	ui.add_child(namebox)
+	namebox.position = Vector2(975,485)
+	namebox.size = Vector2(268,45)
+	namebox.max_length = 16
+	namebox.text = nick
+	namebox.text_submitted.connect(func(_s): play())
+	detail_button = btn(975,560,268,"Ver rosto em 3D",toggle_detail)
+	frame(detail_button,false)
+	entry = btn(975,626,268,"ENTRAR NO VALE    ›",play)
+	entry.size.y = 60
+	frame(entry,true)
+	box(341,608,598,122)
+	title = centered(342,622,596,"",23,GOLD,true)
+	stats = centered(342,17,596,"Arraste para girar o personagem",14,"c4d0dc")
+	for j in PREVIEW.size():
+		var b = btn(366+111*j,663,105,["Repouso","Andar","Correr","Ataque","Magia"][j],preview_clip.bind(j))
+		b.add_theme_font_size_override("font_size",14)
+		preview_buttons.append(b)
+	select(race)
+
+func change_sex(value):
+	if sex == value: return
+	sex = value
+	select(race)
+
+func change_color(value):
+	if dye == value: return
+	dye = value
+	var angle = hero.rotation.y if hero else -0.35
+	select(race)
+	if hero: hero.rotation.y = angle
+
+func select(i):
+	if not menu: return
+	var id = RaceDB.order[i]
+	var model = Model.new()
+	add_child(model)
+	if not model.setup(id,sex):
+		model.free()
+		entry.disabled = true
+		stats.text = "Não foi possível carregar %s (%s)" % [id,sex]
+		if hero: hero.hide()
+		return
+	preload("res://scripts/characters/face.gd").fit(model.skeleton,model.model_mesh,id,sex)
+	preload("res://scripts/characters/regalia.gd").fit(model.skeleton,model.model_mesh,id,sex,Color(CAP[dye]))
+	if hero: hero.free()
+	hero = model
+	race = i
+	GameState.selected_race = id
+	GameState.selected_sex = sex
+	hero.name = "Heroi"
+	hero.position = Vector3(0,STAGE_Y+0.022,0)
+	hero.rotation.y = -0.35
+	hero.clip_finished.connect(finished_preview)
+	entry.disabled = false
+	stats.text = "Arraste para girar o personagem"
+	var index = SEXES.find(sex)
+	title.text = RaceDB.get_race(id).name.to_upper()+"    ·    "+TYPES[index]
+	for j in choices.size():
+		frame(choices[j],j==i)
+		if atlas_texture:
+			var atlas = AtlasTexture.new()
+			atlas.atlas = atlas_texture
+			atlas.region = Rect2((j%3)*180,(j/3+index*4)*150,180,150)
+			thumbnails[j].texture = atlas
+	for j in sex_buttons.size(): frame(sex_buttons[j],index==j)
+	for j in dye_buttons.size(): frame(dye_buttons[j],j==dye)
+	preview_clip(preview)
+	portrait_camera()
+
+func preview_clip(index):
+	if not hero or not menu: return
+	preview = index
+	for j in preview_buttons.size(): frame(preview_buttons[j],index==j)
+	hero.play(PREVIEW[index],0.15)
+
+func finished_preview(_state):
+	if menu:
+		preview_clip(0)
+
+func toggle_detail():
+	face_view = not face_view
+	portrait_camera()
+
+func portrait_camera():
+	if not hero: return
+	var h = maxf(hero.model_height,hero.head_height * 1.10)
+	var focus = h * 0.425
+	var height_in_view = h * 1.435
+	var distance = 4.40
+	if face_view:
+		focus = hero.head_height - h * 0.042
+		height_in_view = h * 0.42
+		distance = 1.86
+		detail_button.text = "Ver corpo inteiro"
+	else:
+		detail_button.text = "Ver rosto em 3D"
+	var center = hero.position + Vector3.UP * focus
+	cam.position = center + Vector3(0,h*(0.027 if face_view else 0.195),-distance)
+	cam.fov = rad_to_deg(2*atan(height_in_view/(2*distance)))
+	cam.look_at(center)
+
+func bar(y,c):
+	var n = ProgressBar.new()
+	n.add_theme_font_size_override("font_size",9)
+	ui.add_child(n)
+	n.position = Vector2(38,y)
+	n.size = Vector2(261,16)
+	n.show_percentage = false
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(c)
+	n.add_theme_stylebox_override("fill",style)
+	return n
+
+func play():
+	if not menu or not hero or entry.disabled: return
+	for node in [studio,dais,key_light,edge_light]: node.hide()
+	nick = namebox.text.strip_edges()
+	if nick.is_empty(): nick = "Auren"
+	for pair in [["nome",nick],["race_id",RaceDB.order[race]],["sex",sex],["manto",dye]]:
+		file.set_value("heroi",pair[0],pair[1])
+	if OS.get_cmdline_user_args().is_empty(): file.save("user://avatar.cfg")
+	menu = false
+	clear()
+	release_mouse()
+	# Transfer the same instance from the studio to the valley.
+	hero.position = Vector3.ZERO
+	hero.rotation = Vector3.ZERO
+	hero.play(&"Idle",0.0)
+	hero.anim.advance(0)
+	velocity = Vector3.ZERO
+	cam.fov = 60
+	zoom = 5.25
+	camera_arm = zoom
+	yaw = 0
+	pitch = 0.25
+	face = 0
+	auto_run = false
+	action_time = 0
+	respawn_time = 0
+	melee_cd = 0
+	blocking = false
+	combo = 0
+	get_viewport().world_3d.environment.fog_enabled = true
+	rain.show()
+	rain.emitting = wet
+	hp = 120
+	mp = 100
+	vy = 0
+	xp = 0
+	gear = 0
+	kills = 0
+	boss = false
+	cd = [0.0,0.0,0.0,0.0]
+	for m in mobs:
+		m.node.position = m.home
+		m.node.show()
+		m.wait = 0.65
+		m.stun = 0
+		m.label.hide()
+		m.hp = 240 if m.big else 60
+	box(18,18,306,133)
+	info = txt(37,30,"",17,GOLD)
+	life = bar(58,"42ba83")
+	mana = bar(84,"428ee2")
+	title = txt(38,111,"",15)
+	box(946,18,315,145)
+	txt(967,33,"O PORTÃO DE CINZAS",19,GOLD)
+	quest = txt(967,70,"",16)
+	spell_bar = Spells.new()
+	ui.add_child(spell_bar)
+	spell_bar.setup(cast)
+	notice = centered(240,563,800,"Siga a trilha até o portão.",18,"ffffff")
+	txt(23,613,"Botão direito    Ataque básico",16,"ffdd99")
+	txt(23,645,"W/S   Mover     A/D   Girar     Q/E   Lado\nShift   Andar      R   Correr     Espaço   Pular",14)
+	var help = txt(830,619,"F   Bloquear      T   Chuva\nEsc   Parar      F4   Trocar herói\nArraste com o mouse para girar",14)
+	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	help.size.x = 424
+	camera_follow(0.016)
+	update_hud()
+
+func release_mouse():
+	hold_left = false
+	hold_right = false
+	dragging = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func _notification(what):
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		release_mouse()
+		auto_run = false
+
+func _input(e):
+	if menu:
+		if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+			dragging = e.pressed and Rect2(342,0,596,606).has_point(e.position)
+		if e is InputEventMouseMotion and dragging and hero:
+			hero.rotation.y += e.relative.x * 0.012
+		return
+	if e is InputEventMouseMotion and (hold_left or hold_right):
+		yaw -= e.relative.x*0.004
+		moved += e.relative.length()
+		if hold_right: face = yaw
+		pitch = clampf(pitch+e.relative.y*0.004,-0.08,1.14)
+	if e is InputEventMouseButton:
+		if e.pressed and get_viewport().gui_get_hovered_control() is Button: return
+		if e.pressed and e.button_index == MOUSE_BUTTON_WHEEL_UP: zoom = maxf(2.4,zoom-0.55)
+		if e.pressed and e.button_index == MOUSE_BUTTON_WHEEL_DOWN: zoom = minf(13,zoom+0.55)
+		if e.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]:
+			var right = e.button_index == MOUSE_BUTTON_RIGHT
+			if e.pressed and not (hold_left or hold_right):
+				moved = 0
+				pointer_origin = e.position
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			elif e.pressed: moved = 10
+			var attack = not e.pressed and right and hold_right and not hold_left and moved<6
+			if right: hold_right = e.pressed
+			else: hold_left = e.pressed
+			if not hold_left and not hold_right and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+				get_viewport().warp_mouse(pointer_origin)
+			if attack: basic_attack()
+	if e is InputEventKey and e.pressed and not e.echo:
+		match e.keycode:
+			KEY_ESCAPE:
+				release_mouse()
+				auto_run = false
+			KEY_NUMLOCK, KEY_R: auto_run = not auto_run
+			KEY_F4:
+				if not e.alt_pressed: creation()
+			KEY_T:
+				wet = not wet
+				rain.emitting = wet
+			KEY_SPACE:
+				if hero.position.y <= 0.001 and vy <= 0 and respawn_time <= 0:
+					vy = 7.0
+					animate_action(&"Jump",0.78,1.65)
+			KEY_F:
+				if respawn_time<=0 and not blocking:
+					blocking = true
+					animate_action(&"Shield_Block",1.24)
+			KEY_1, KEY_KP_1: cast(0)
+			KEY_2, KEY_KP_2: cast(1)
+			KEY_3, KEY_KP_3: cast(2)
+			KEY_4, KEY_KP_4: cast(3)
+
+func pulse(pos,c,r):
+	var n = MeshInstance3D.new()
+	var t = TorusMesh.new()
+	t.inner_radius = 0.88
+	t.outer_radius = 1
+	n.mesh = t
+	n.material_override = mats[c]
+	add_child(n)
+	n.position = pos+Vector3.UP*0.24
+	n.scale = Vector3.ONE*0.1
+	var tween = create_tween()
+	tween.tween_property(n,"scale",Vector3(r,1,r),0.32)
+	tween.tween_callback(n.queue_free)
+
+
+func animate_action(clip: StringName,duration: float,speed=1.0):
+	action_time = duration
+	if clip != &"Shield_Block": blocking = false
+	if hero.current == clip: hero.anim.seek(0.0)
+	hero.play(clip,0.09,speed)
+
+func enemies_in_range(radius,area=false):
+	var victims = []
+	var closest = INF
+	for m in mobs:
+		if m.hp<=0: continue
+		var d = hero.position.distance_to(m.node.position)
+		if d>radius: continue
+		if area:
+			victims.append(m)
+		elif d<closest:
+			victims = [m]
+			closest = d
+	return victims
+
+func damage(m,amount):
+	var dmg = amount + gear*3 + int(xp/100)*4
+	m.hp -= dmg
+	pulse(m.node.position,ICE,1.1)
+	notice.text = "Impacto    ·    %d de dano"%dmg
+	if m.hp<=0:
+		m.node.hide()
+		xp += 100 if m.big else 50
+		gear += 1
+		if m.big: boss = true
+		else: kills += 1
+		notice.text = "Runa equipada    ·    +3 de dano na expedição"
+
+func face_enemy(m):
+	var delta = m.node.position-hero.position
+	if delta.length_squared() > 0.01:
+		face = atan2(-delta.x,-delta.z)
+
+func basic_attack():
+	if menu or melee_cd>0 or respawn_time>0: return
+	melee_cd = 0.62
+	animate_action(ATTACKS[combo],0.59,1.35)
+	combo = (combo+1) % ATTACKS.size()
+	var victims = enemies_in_range(3.35)
+	if victims.is_empty():
+		notice.text = "Aproxime-se para atacar."
+		return
+	face_enemy(victims[0])
+	damage(victims[0],19)
+
+func cast(i):
+	if menu or cd[i]>0 or respawn_time>0: return
+	var cost = Spells.COSTS[i]
+	if mp<cost:
+		notice.text = "Mana insuficiente"
+		return
+	var victims = enemies_in_range([14,12,5,0][i],i==2) if i!=3 else []
+	if i!=3 and victims.is_empty():
+		notice.text = "Nenhum inimigo ao alcance"
+		return
+	cd[i] = [3.0,7.0,5.0,8.0][i]
+	mp -= cost
+	animate_action(&"Cast_Spell",0.95,1.52)
+	if i<2: face_enemy(victims[0])
+	if i==3:
+		hp = minf(120+int(xp/100)*20,hp+60)
+		notice.text = "Luz restauradora"
+	pulse(hero.position,ICE if i in [1,3] else GOLD,[1.7,1,5,2][i])
+	for m in victims:
+		damage(m,[39,12,33,0][i])
+		if i==1 and m.hp>0:
+			m.stun = 3.0
+			notice.text = "Atordoado    ·    3 s"
+			pulse(m.node.position+Vector3.UP*1.7,ICE,0.68)
+	update_hud()
+
+func _process(dt):
+	clock += dt
+	if menu or not hero: return
+	clouds = move_toward(clouds,1.0 if wet else 0.0,dt*0.5)
+	rain.position = hero.position+Vector3.UP*10
+	sun.light_energy = 0.66-clouds*0.49
+	var env = get_viewport().world_3d.environment
+	env.fog_density = 0.006+clouds*0.036
+	env.fog_light_color = Color("adceda").lerp(Color("536078"),clouds)
+	env.ambient_light_energy = 0.44-clouds*0.17
+	for i in 4: cd[i]=maxf(0,cd[i]-dt)
+	melee_cd = maxf(0,melee_cd-dt)
+	action_time = maxf(0,action_time-dt)
+	if action_time<=0: blocking = false
+	if respawn_time>0:
+		respawn_time -= dt
+		if respawn_time<=0:
+			hero.position = Vector3.ZERO
+			vy = 0
+			velocity = Vector3.ZERO
+			hp = 120 + int(xp/100)*20
+			notice.text = "Você retornou ao santuário"
+			for m in mobs: m.node.position = m.home
+			hero.play(&"Idle",0.1)
+			camera_follow(dt)
+		update_hud()
+		return
+	move_hero(minf(dt,0.05))
+	camera_follow(dt)
+	enemies(dt)
+	update_hud()
+
+func move_hero(dt):
+	var side = int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A))
+	var forward = int(Input.is_key_pressed(KEY_W))-int(Input.is_key_pressed(KEY_S))
+	if forward!=0: auto_run=false
+	if auto_run or (hold_left and hold_right): forward=1
+	if not hold_right:
+		face -= side*dt*2.65
+		if not hold_left: yaw -= side*dt*2.65
+		side=0
+	side += int(Input.is_key_pressed(KEY_E))-int(Input.is_key_pressed(KEY_Q))
+	if not hold_left and not hold_right and forward: yaw=lerp_angle(yaw,face,1-exp(-dt*5))
+	var v=Vector3(side,0,-forward).normalized().rotated(Vector3.UP,face)
+	var speed = 2.55 if Input.is_key_pressed(KEY_SHIFT) else (3.32 if forward<0 else 5.7)
+	velocity=velocity.lerp(v*speed,1.0-exp(-dt*(17.0 if hero.position.y>0.0 else 25.0)))
+	if velocity.length()<0.022: velocity=Vector3.ZERO
+	var p = hero.position+velocity*dt
+	vy -= dt*18
+	p.y = maxf(0,p.y+vy*dt)
+	if p.y==0: vy=0
+	p.x = clampf(p.x,-39,39)
+	p.z = clampf(p.z,-39,39)
+	for b in blocks:
+		var diff = Vector3(p.x,0,p.z)-b
+		if diff.length()<1.14: p+=diff.normalized()*(1.14-diff.length())
+	var dist_step=((p-hero.position)*Vector3(1,0,1)).length()
+	hero.position = p
+	hero.rotation.y = lerp_angle(hero.rotation.y,face,1-exp(-dt*19))
+	if action_time<=0:
+		var speed_now = dist_step/maxf(0.0001,dt)
+		if speed_now<0.1:
+			hero.play(&"Idle",0.17)
+		else:
+			var clip = &"Run" if speed_now>3.5 else &"Walk"
+			var rate = clampf(speed_now/hero.ref_speed(clip),0.65,1.65)
+			hero.play(clip,0.18,rate)
+
+func camera_follow(dt):
+	var p = hero.position
+	var center = p+Vector3.UP*clampf(hero.head_height*0.75,0.95,1.65)
+	var back = Vector3(0,sin(pitch),cos(pitch)).rotated(Vector3.UP,yaw)
+	var dist = zoom
+	for b in blocks:
+		var delta = Vector3(b.x,center.y,b.z)-center
+		var along = delta.dot(back.normalized()*Vector3(1,0,1))/maxf(0.1,cos(pitch))
+		if along>1 and (delta-back*along*Vector3(1,0,1)).length()<1:
+			dist = minf(dist,maxf(1.2,along-1))
+	camera_arm=lerpf(camera_arm,dist,1-exp(-dt*(12.0 if dist<camera_arm else 4.8)))
+	cam.position = center+back*camera_arm
+	cam.look_at(center)
+
+func enemies(dt):
+	var p = hero.position
+	var fighting = false
+	for m in mobs:
+		if m.hp<=0: continue
+		var a = m.node
+		var diff = (p-a.position)*Vector3(1,0,1)
+		var d = diff.length()
+		m.label.text = ("Guardião das Raízes  ★  " if m.big else "Sentinela  ")+str(m.hp)
+		m.label.visible = d<17 and not cam.is_position_behind(a.position) and cam.position.distance_to(a.position)>3.1
+		if m.stun>0:
+			m.stun = maxf(0,m.stun-dt)
+			m.label.text += "    ✦  %.1f s"%m.stun
+			m.label.modulate = Color(ICE)
+			fighting = true
+			continue
+		m.label.modulate = Color("ffd8b1")
+		if d<6.25 or (d<15 and m.hp<(240 if m.big else 60)):
+			fighting = true
+			a.rotation.y = atan2(diff.x,diff.z)
+			if d>1.65:
+				a.position += diff.normalized()*dt*2.25
+				a.position.y = absf(sin(clock*8))*0.12
+			else:
+				m.wait -= dt
+				if m.wait<=0:
+					if blocking:
+						notice.text = "Ataque bloqueado"
+						pulse(hero.position,ICE,1.25)
+					else:
+						hp -= 16 if m.big else 7
+						if action_time<=0: animate_action(&"Hit_React",0.42,1.35)
+					m.wait = 1.55
+					pulse(a.position,"ff743e",2)
+	if hp<=0:
+		auto_run = false
+		animate_action(&"Death",1.8)
+		respawn_time = 1.9
+		notice.text = "Retornando ao santuário…"
+	elif not fighting:
+		hp = minf(120+int(xp/100)*20,hp+dt*8)
+	mp = minf(100,mp+dt*5)
+
+func update_hud():
+	var maximum = 120+int(xp/100)*20
+	life.max_value = maximum
+	life.value = hp
+	mana.value = mp
+	info.text = nick+"   •   Paladino   Nv. "+str(1+xp/100)
+	title.text = "Vida %d/%d    Mana %d    XP %d"%[hp,maximum,mp,xp]
+	quest.text = "Sentinelas     %d / 4\nGuardião das Raízes     %d / 1\nRunas equipadas     %d"%[kills,int(boss),gear]
+	if boss and kills==4: notice.text = "Vitória! O Vale de Âmbar está livre.   •   F4   Novo herói"
+	spell_bar.refresh(cd,mp)
+
+func _ready():
+	get_window().title = "Mythoria | Vale de Âmbar · 24 personagens"
+	glove()
+	add_child(cam)
+	cam.current = true
+	add_child(ui)
+	studio_setup()
+	world()
+	file.load("user://avatar.cfg")
+	nick = file.get_value("heroi","nome",nick)
+	race = maxi(0,RaceDB.order.find(file.get_value("heroi","race_id","dragonide")))
+	sex = "F" if file.get_value("heroi","sex","M")=="F" else "M"
+	dye = clampi(file.get_value("heroi","manto",1),0,CAP.size()-1)
+	creation()
+
