@@ -588,7 +588,7 @@ func _setup_tail() -> void:
 	var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
 	if vertices.is_empty() or joints.size() != vertices.size()*4: return
 	var mesh_to_rig := skeleton.get_bone_global_rest(hips)*skin.get_bind_pose(hips_bind)
-	var centers := [Vector3(0,0.94,-0.12),Vector3(0,0.77,-0.25),Vector3(0,0.57,-0.28)]
+	var centers := [Vector3(0.08,0.94,-0.16),Vector3(0.16,0.74,-0.24),Vector3(0.27,0.53,-0.25),Vector3(0.34,0.34,-0.23)]
 	var binds: Array[int] = []
 	var parent := hips
 	for i in centers.size():
@@ -600,7 +600,8 @@ func _setup_tail() -> void:
 		skeleton.set_bone_rest(bone,skeleton.get_bone_global_rest(parent).affine_inverse()*global_rest)
 		skeleton.reset_bone_pose(bone)
 		binds.append(skin.get_bind_count())
-		skin.add_named_bind(name,global_rest.affine_inverse()*mesh_to_rig)
+		skin.add_bind(bone,global_rest.affine_inverse()*mesh_to_rig)
+		skin.set_bind_name(skin.get_bind_count()-1,name)
 		tail_bones.append(bone)
 		tail_angles.append(Vector3.ZERO)
 		tail_rates.append(Vector3.ZERO)
@@ -608,12 +609,12 @@ func _setup_tail() -> void:
 	var changed := 0
 	for i in vertices.size():
 		var v := vertices[i]
-		if v.y < 0.36 or v.y > 0.99 or absf(v.x)>0.24 or v.z > -0.15: continue
+		if v.y < 0.18 or v.y > 0.99 or v.x < -0.025 or v.z > -0.15: continue
 		var amount := smoothstep(0.15,0.23,-v.z)*(1.0-smoothstep(0.84,0.99,v.y))
 		if amount < 0.01: continue
-		var segment := clampf((0.90-v.y)/0.19,0.0,2.0)
+		var segment := clampf((0.94-v.y)/0.20,0.0,3.0)
 		var lo := int(floor(segment))
-		var hi := mini(lo+1,2)
+		var hi := mini(lo+1,3)
 		var blend := segment-lo
 		var offset := i*4
 		joints[offset] = hips_bind
@@ -634,8 +635,10 @@ func _setup_tail() -> void:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 	mesh.surface_set_material(0,source.surface_get_material(0))
-	model_mesh.skin = skin
 	model_mesh.mesh = mesh
+	model_mesh.skin = null
+	model_mesh.skin = skin
+	skeleton.force_update_all_bone_transforms()
 
 func _update_tail(dt: float) -> void:
 	if tail_bones.is_empty() or dt <= 0.0: return
