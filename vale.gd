@@ -191,7 +191,7 @@ func guardian(a):
 		part(a,Vector3(0.052*x,1.69,0.493),Vector3(0.022,0.148,0.025),ICE).rotation.z=-x*0.78
 
 func grove():
-	var soil = part(self,Vector3.DOWN*0.11,Vector3(145,0.2,145),"719156")
+	var soil = part(self,Vector3.DOWN*0.11,Vector3(220,0.2,220),"719156")
 	var shader = Shader.new()
 	shader.code = """shader_type spatial;
 	varying vec3 wp;
@@ -269,13 +269,13 @@ func world():
 	grove()
 	seed(142)
 	for i in range(48):
-		var p = Vector3(sin(i),0,cos(i))*randf_range(53,71)
+		var p = Vector3(sin(i),0,cos(i))*randf_range(105,120)
 		part(self,p,Vector3(39,randf_range(19,54),43),"495370",3)
-	for i in range(480):
-		var p = Vector3(randf_range(-43,43),0,randf_range(-43,43))
+	for i in range(900):
+		var p = Vector3(randf_range(-94,94),0,randf_range(-94,94))
 		if abs(p.x)<4 or p.length()<7: continue
 		var h = randf_range(3,8)
-		if i<158:
+		if i<300:
 			blocks.append(p)
 			part(self,p+Vector3.UP*h*0.22,Vector3(0.55,h*0.5,0.55),"664834",2)
 			for j in range(5):
@@ -413,29 +413,37 @@ func studio_setup():
 		var t=TAU*j/24
 		part(dais,Vector3(1.29*cos(t),.022,1.29*sin(t)),Vector3(.059,.004,.059),"c09c62").rotation.y=.785-t
 	studio = pivot(self,Vector3(0,STAGE_Y,0))
-	# Salão de criação: arquitetura original de Mythoria.
-	part(studio,Vector3(0,-0.16,0),Vector3(24,0.25,24),"777c89")
-	for x in range(-5,6):
-		for z in range(-5,6):
+	# Rotunda de pedra, com arcadas abertas e vitrais.
+	part(studio,Vector3(0,-0.16,0),Vector3(32,0.25,32),"777c89")
+	for x in range(-7,8):
+		for z in range(-7,8):
 			part(studio,Vector3(x*1.5,-0.025,z*1.5),Vector3(1.47,0.06,1.47),"a3a6ae" if (x+z)%2==0 else "626b80")
 	for j in range(12):
 		var ang = TAU*j/12.0
-		var p = Vector3(cos(ang)*7.8,0,sin(ang)*7.8)
-		part(studio,p+Vector3.UP*3.5,Vector3(0.85,7,0.85),"a8a9ad",2)
+		var p = Vector3(cos(ang)*9.5,0,sin(ang)*9.5)
+		var bay = pivot(studio,p)
+		bay.rotation.y = -ang
+		for k in range(14):
+			part(bay,Vector3(0,0.25+k*0.48,0),Vector3(0.85,0.46,0.85),["a8a9ad","9298a4","b5b6ba"][k%3],2)
 		for y in [0.25,0.65,6.6,7.0]:
-			part(studio,p+Vector3.UP*y,Vector3(1.28,0.28,1.28),"d1c3a4",2)
-		var wall = pivot(studio,p)
-		wall.rotation.y = -ang
-		part(wall,Vector3(0,1.15,2.05),Vector3(0.5,2.3,4.0),"858d9d")
-		part(wall,Vector3(0,5.8,2.05),Vector3(0.35,2.1,3.4),"304b72")
-		part(wall,Vector3(-0.21,5.8,2.05),Vector3(0.06,2.2,0.13),GOLD)
-		part(wall,Vector3(-0.23,5.8,2.05),Vector3(0.07,0.13,1.0),GOLD)
+			part(bay,Vector3(0,y,0),Vector3(1.28,0.28,1.28),"d1c3a4",2)
+		for k in range(15):
+			var t = PI*(k+0.5)/15.0
+			var stone = part(bay,Vector3(-0.65,4.3+2.45*sin(t),2.45+2.45*cos(t)),Vector3(0.8,0.64,0.55),["a8a9ad","9298a4","b5b6ba"][k%3])
+			stone.rotation.x = t-PI/2
+		for row in range(3):
+			for k in range(5):
+				part(bay,Vector3(-0.45,0.25+row*0.48,0.6+k*0.83),Vector3(0.48,0.45,0.80),"858d9d")
+		var banner = part(bay,Vector3(-0.68,3.25,0),Vector3(0.08,2.7,0.8),"304b72")
+		part(bay,Vector3(-0.74,3.25,0),Vector3(0.07,0.65,0.12),GOLD)
+		part(bay,Vector3(-0.74,3.25,0),Vector3(0.07,0.12,0.48),GOLD)
 		var lamp = OmniLight3D.new()
 		studio.add_child(lamp)
 		lamp.position = p*0.83+Vector3.UP*2.6
 		lamp.light_color = Color("ffd19a")
 		lamp.light_energy = 1.5
-		lamp.omni_range = 5.0
+		lamp.omni_range = 6.0
+		part(bay,Vector3(-0.95,2.6,0),Vector3(0.19,0.38,0.19),"ff743e",3)
 	key_light=OmniLight3D.new()
 	edge_light=OmniLight3D.new()
 	add_child(key_light)
@@ -926,8 +934,8 @@ func move_hero(dt):
 	vy -= dt*18
 	p.y = maxf(0,p.y+vy*dt)
 	if p.y==0: vy=0
-	p.x = clampf(p.x,-39,39)
-	p.z = clampf(p.z,-39,39)
+	p.x = clampf(p.x,-90,90)
+	p.z = clampf(p.z,-90,90)
 	for b in blocks:
 		var diff = Vector3(p.x,0,p.z)-b
 		if diff.length()<1.14: p+=diff.normalized()*(1.14-diff.length())
