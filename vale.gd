@@ -27,7 +27,6 @@ var velocity = Vector3.ZERO
 var action_time = 0.0
 var melee_cd = 0.0
 var combo = 0
-var blocking = false
 var respawn_time = 0.0
 var camera_arm = 6.0
 var face_view = false
@@ -790,7 +789,6 @@ func play():
 	action_time = 0
 	respawn_time = 0
 	melee_cd = 0
-	blocking = false
 	combo = 0
 	get_viewport().world_3d.environment.fog_enabled = true
 	rain.show()
@@ -829,7 +827,7 @@ func play():
 	notice = centered(240,563,800,"Siga a trilha até o portão.",18,"ffffff")
 	txt(23,613,"Botão direito    Ataque básico",16,"ffdd99")
 	txt(23,645,"W/S   Mover     A/D   Girar     Q/E   Lado\nShift   Andar      R   Correr     Espaço   Pular",14)
-	var help = txt(830,535,"F   Bloquear      T   Chuva\nEsc   Parar      F4   Trocar herói\nArraste com o mouse para girar",14)
+	var help = txt(830,535,"Defesa automática     T   Chuva\nEsc   Parar      F4   Trocar herói\nArraste com o mouse para girar",14)
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	help.size.x = 424
 	bag_items.clear()
@@ -891,7 +889,7 @@ func _input(e):
 					combat_target = picked
 					combat_time = 12.0
 					face_enemy(picked)
-					if hero.position.distance_to(picked.node.position) <= 3.35: basic_attack()
+					if hero.position.distance_to(picked.node.position) <= attack_range(): basic_attack()
 					else: notice.text = "Alvo selecionado · aproxime-se"
 	if e is InputEventKey and e.pressed and not e.echo:
 		match e.keycode:
@@ -911,10 +909,6 @@ func _input(e):
 				if vy <= 0 and respawn_time <= 0 and hero.position.y <= maxf(land_height(hero.position.x,hero.position.z),-0.36)+0.28:
 					vy = 7.0
 					animate_action(&"Jump",0.28 if hero.uses_marrow else 0.78,1.25)
-			KEY_F:
-				if respawn_time<=0 and not blocking:
-					blocking = true
-					animate_action(&"Shield_Block",1.24)
 			KEY_1, KEY_KP_1: cast(0)
 			KEY_2, KEY_KP_2: cast(1)
 			KEY_3, KEY_KP_3: cast(2)
@@ -952,6 +946,8 @@ func item_loot(big: bool):
 	var slot = EQUIP_SLOTS.pick_random()
 	var cls = selected_class if randf()<0.7 else randi_range(0,7)
 	var item = {"name":slot+" de "+CLASSES[cls],"kind":"equip","slot":slot,"class":cls,"power":(rarity+1)*2,"rarity":rarity,"price":(rarity+1)*5}
+	if slot in ["Arma principal","Luvas","Munhequeiras"]: item["parry"] = float(rarity+1)*0.5
+	if slot in ["Arma secundária","Peitoral"] and cls in [0,1]: item["block"] = float(rarity+1)*0.75
 	if bag_items.size()<bag_capacity(): bag_items.append(item)
 	for extra in [{"name":"Poção de vida","kind":"consume","power":45,"rarity":1,"price":4},{"name":"Fragmento rúnico","kind":"material","power":0,"rarity":2,"price":6}]:
 		if bag_items.size()<bag_capacity(): bag_items.append(extra)
@@ -1000,11 +996,12 @@ func show_items(mode: String):
 			var item = equipped_items.get(slot,{})
 			var label = slot if item.is_empty() else item.name
 			var b = item_button(item_window,label,Vector2(12+(i%2)*288,50+(i/2)*36),Vector2(280,33),unequip_item.bind(slot), "aaa9a8" if item.is_empty() else RARITY_COLORS[item.rarity])
-			b.tooltip_text = "Vazio" if item.is_empty() else "+%d poder • clique para remover"%item.power
+			b.tooltip_text = "Vazio" if item.is_empty() else "+%d poder • Parry +%.1f%% • Block +%.1f%% • clique para remover" % [item.power,item.get("parry",0.0),item.get("block",0.0)]
 		var stats_label = Label.new()
 		item_window.add_child(stats_label)
 		stats_label.position = Vector2(15,421)
-		stats_label.text = "Armadura: "+ARMOR_TYPES[selected_class]+"   |   Poder adicional: "+str(item_power())
+		var defensive := defense_stats()
+		stats_label.text = "Armadura: %s   |   Poder: %d   |   Parry: %.1f%%   Block: %.1f%%" % [ARMOR_TYPES[selected_class],item_power(),defensive.x,defensive.y]
 	else:
 		item_button(item_window,"Vender: "+("SIM" if sell_mode else "NÃO"),Vector2(12,46),Vector2(155,32),toggle_sell)
 		item_button(item_window,"Comprar bolsa (30g)",Vector2(175,46),Vector2(200,32),buy_bag)
@@ -1085,7 +1082,6 @@ func pulse(pos,c,r):
 
 func animate_action(clip: StringName,duration: float,speed=1.0):
 	action_time = duration
-	if clip != &"Shield_Block": blocking = false
 	if hero.current == clip: hero.anim.seek(0.0)
 	hero.play(clip,0.09,speed)
 
@@ -1124,19 +1120,34 @@ func face_enemy(m):
 	if delta.length_squared() > 0.01:
 		face = atan2(-delta.x,-delta.z)
 
+func attack_range() -> float:
+	return 18.0 if selected_class == 3 else (16.0 if selected_class in [2,5,6,7] else 3.35)
+
+func combat_stance() -> StringName:
+	if selected_class == 3: return &"RangedIdle"
+	if selected_class in [2,5,6,7]: return &"MagicIdle"
+	return &"CombatIdle"
+
 func basic_attack():
 	if menu or melee_cd>0 or respawn_time>0: return
-	melee_cd = 0.62
-	animate_action(ATTACKS[combo],0.59,1.15)
-	combo = (combo+1) % ATTACKS.size()
-	var victims = enemies_in_range(3.35)
+	var radius := attack_range()
+	var victims = enemies_in_range(radius)
 	if combat_target != null:
-		victims = [combat_target] if combat_target.hp > 0 and hero.position.distance_to(combat_target.node.position) <= 3.35 else []
+		victims = [combat_target] if combat_target.hp > 0 and hero.position.distance_to(combat_target.node.position) <= radius else []
 	if victims.is_empty():
 		notice.text = "Aproxime-se para atacar."
 		return
 	face_enemy(victims[0])
+	melee_cd = 1.05 if radius > 3.35 else 0.62
+	if selected_class == 3:
+		animate_action(&"RangedAttack",0.75,1.0)
+	elif radius > 3.35:
+		animate_action(&"MagicAttack",0.75,1.0)
+	else:
+		animate_action(ATTACKS[combo],0.59,1.15)
+		combo = (combo+1) % ATTACKS.size()
 	damage(victims[0],19)
+
 
 const CLASS_SKILLS = [[[3.5,55,0,0,"b94b32"],[5,34,0,1,"e39a48"],[13,28,2,2,"d9b16b"],[0,0,0,3,"ed4937"]],[[14,39,0,0,"ffcc40"],[12,12,3,0,"89edff"],[5,33,0,1,"ffaf26"],[0,0,0,4,"8cffe7"]],[[18,53,0,0,"ff6230"],[16,28,3,0,"72d9ff"],[9,40,0,1,"b47aff"],[0,0,0,5,"b9a1ff"]],[[20,44,0,0,"c8dc75"],[14,29,0,1,"e9c16c"],[8,10,5,1,"6acfff"],[18,49,0,0,"ff923b"]],[[3.5,58,0,0,"d5d5ed"],[4,30,0,6,"8ec83e"],[15,35,0,2,"8958c5"],[0,0,0,7,"626783"]],[[15,37,0,0,"fff0ad"],[0,0,0,4,"f7ffca"],[0,0,0,8,"f6d36d"],[7,36,0,1,"fff5b2"]],[[17,45,0,0,"a34bd4"],[12,32,0,9,"b24c85"],[10,22,0,10,"788d79"],[13,18,2,6,"7951a6"]],[[14,19,4,0,"71b74b"],[8,39,0,1,"b8d658"],[0,0,0,11,"59e8a2"],[0,0,0,12,"a8e7a0"]]]
 var fury_time = 0.0
@@ -1169,6 +1180,8 @@ func cast(i):
 	mp -= cost
 	animate_action(&"Cast_Spell",0.95,1.52)
 	if not victims.is_empty():
+		combat_target = victims[0]
+		combat_time = 12.0
 		face_enemy(victims[0])
 	if mode==2:
 		var target = victims[0].node.position
@@ -1231,7 +1244,6 @@ func _process(dt):
 	regen_time = maxf(0,regen_time-dt)
 	melee_cd = maxf(0,melee_cd-dt)
 	action_time = maxf(0,action_time-dt)
-	if action_time<=0: blocking = false
 	if respawn_time>0:
 		respawn_time -= dt
 		if respawn_time<=0:
@@ -1249,7 +1261,7 @@ func _process(dt):
 	if combat_target != null and (combat_target.hp <= 0 or combat_time <= 0): combat_target = null
 	if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE:
 		Input.set_default_cursor_shape(Input.CURSOR_CROSS if mob_at(get_viewport().get_mouse_position()) != null else Input.CURSOR_ARROW)
-	if combat_target != null and hero.position.distance_to(combat_target.node.position) <= 3.35 and action_time <= 0 and melee_cd <= 0:
+	if combat_target != null and hero.position.distance_to(combat_target.node.position) <= attack_range() and action_time <= 0 and melee_cd <= 0:
 		basic_attack()
 	move_hero(minf(dt,0.05))
 	camera_follow(dt)
@@ -1272,8 +1284,8 @@ func move_hero(dt):
 	if not hold_left and not hold_right and forward: yaw=lerp_angle(yaw,face,1-exp(-dt*5))
 	var v=Vector3(side,0,-forward).normalized().rotated(Vector3.UP,face)
 	var speed = 2.55 if Input.is_key_pressed(KEY_SHIFT) else (3.32 if forward<0 else 5.7)
-	if hero.uses_fox and speed > 3.5: speed = 3.8
-	if hero.uses_fox and side != 0 and forward == 0: speed = minf(speed, 2.8)
+	if hero.uses_reference_gait and speed > 3.5: speed = 3.8
+	if hero.uses_reference_gait and side != 0 and forward == 0: speed = minf(speed, 2.8)
 	velocity=velocity.lerp(v*speed,1.0-exp(-dt*(17.0 if hero.position.y>0.0 else 25.0)))
 	if velocity.length()<0.022: velocity=Vector3.ZERO
 	var p = hero.position+velocity*dt
@@ -1292,11 +1304,13 @@ func move_hero(dt):
 		if diff.length()<1.14: p+=diff.normalized()*(1.14-diff.length())
 	var dist_step=((p-hero.position)*Vector3(1,0,1)).length()
 	hero.position = p
+	if combat_target != null and velocity.length() < 0.1 and turn_input == 0 and not hold_right:
+		face_enemy(combat_target)
 	var body_face: float = face
-	if hero.uses_fox and side != 0 and forward >= 0:
+	if hero.uses_reference_gait and side != 0 and forward >= 0:
 		body_face = face - atan2(float(side),float(forward))
 	hero.rotation.y = lerp_angle(hero.rotation.y,body_face,1-exp(-dt*14))
-	if hero.uses_fox:
+	if hero.uses_reference_gait:
 		hero.set_look_twist(wrapf(face-hero.rotation.y,-PI,PI))
 	if action_time<=0:
 		if hero.uses_marrow and vy != 0 and hero.has_clip(&"Fall"):
@@ -1307,24 +1321,20 @@ func move_hero(dt):
 			return
 		var speed_now = dist_step/maxf(0.0001,dt)
 		if speed_now<0.1:
-			if hero.uses_fox and turn_input != 0:
+			if hero.uses_reference_gait and turn_input != 0:
 				hero.play(&"StrafeRight" if turn_input > 0 else &"StrafeLeft",0.15,0.65)
 			else:
-				hero.play(&"CombatIdle" if combat_target != null and hero.has_clip(&"CombatIdle") and hero.position.distance_to(combat_target.node.position) <= 3.35 and vy == 0 else &"Idle",0.17)
+				hero.play(combat_stance() if combat_target != null and combat_time > 0 and vy == 0 else &"Idle",0.17)
 		else:
 			var clip = &"Run" if speed_now>3.5 else &"Walk"
-			if hero.uses_marrow and side != 0 and forward == 0:
-				clip = &"StrafeRight" if side > 0 else &"StrafeLeft"
-			elif hero.uses_marrow and forward < 0:
+			if hero.uses_reference_gait and forward < 0 and side == 0:
 				clip = &"Backpedal"
-			if hero.uses_fox and forward < 0 and side == 0:
-				clip = &"Backpedal"
-			if hero.uses_fox and side != 0:
+			if hero.uses_reference_gait and side != 0:
 				if forward >= 0:
 					clip = &"Run" if forward > 0 else &"Walk"
 				else:
 					clip = &"Backpedal"
-			var rate = clampf(speed_now/hero.ref_speed(clip),0.45 if hero.uses_fox else 0.65,2.4 if hero.uses_fox else 1.65)
+			var rate = clampf(speed_now/hero.ref_speed(clip),0.45 if hero.uses_reference_gait else 0.65,2.4 if hero.uses_reference_gait else 1.65)
 			hero.play(clip,0.18,rate)
 
 func camera_follow(dt):
@@ -1340,6 +1350,46 @@ func camera_follow(dt):
 	camera_arm=lerpf(camera_arm,dist,1-exp(-dt*(12.0 if dist<camera_arm else 4.8)))
 	cam.position = center+back*camera_arm
 	cam.look_at(center)
+
+# Percentagens iniciais por classe (parry, block). Equipamentos podem acrescentar atributos.
+const BASE_DEFENSE = [[10.0,12.0],[8.0,16.0],[3.0,0.0],[6.0,0.0],[12.0,0.0],[3.0,0.0],[4.0,0.0],[6.0,0.0]]
+const BLOCK_REDUCTION := 0.40
+
+func defense_stats() -> Vector2:
+	var base: Array = BASE_DEFENSE[selected_class]
+	var stats := Vector2(base[0],base[1])
+	for item in equipped_items.values():
+		stats.x += float(item.get("parry",0.0))
+		stats.y += float(item.get("block",0.0))
+	return Vector2(clampf(stats.x,0.0,100.0),clampf(stats.y,0.0,100.0-stats.x))
+
+func defense_result(roll: float) -> StringName:
+	var stats := defense_stats()
+	if roll < stats.x: return &"Parry"
+	if roll < stats.x + stats.y: return &"Block"
+	return &"Hit"
+
+func receive_enemy_attack(amount: int, roll: float = -1.0) -> void:
+	# Active magical wards remain independent of the passive physical defense.
+	if ward_time > 0:
+		notice.text = "Ataque absorvido pela proteção"
+		pulse(hero.position,ICE,1.25)
+		return
+	var result := defense_result(randf()*100.0 if roll < 0.0 else roll)
+	match result:
+		&"Parry":
+			notice.text = "Parry · ataque desviado"
+			pulse(hero.position,GOLD,1.25)
+			if action_time<=0: animate_action(&"Parry",0.45,1.3)
+		&"Block":
+			var reduced := maxi(1,roundi(amount*(1.0-BLOCK_REDUCTION)))
+			hp -= reduced
+			notice.text = "Block · %d de dano evitado" % (amount-reduced)
+			pulse(hero.position,ICE,1.25)
+			if action_time<=0: animate_action(&"Block",0.45,1.3)
+		_:
+			hp -= amount
+			if action_time<=0: animate_action(&"Hit_React",0.42,1.35)
 
 func enemies(dt):
 	var p = hero.position
@@ -1367,12 +1417,7 @@ func enemies(dt):
 			else:
 				m.wait -= dt
 				if m.wait<=0:
-					if blocking or ward_time>0:
-						notice.text = "Ataque bloqueado"
-						pulse(hero.position,ICE,1.25)
-					else:
-						hp -= 16 if m.big else 7
-						if action_time<=0: animate_action(&"Hit_React",0.42,1.35)
+					receive_enemy_attack(16 if m.big else 7)
 					m.wait = 1.55
 					pulse(a.position,"ff743e",2)
 	if hp<=0:

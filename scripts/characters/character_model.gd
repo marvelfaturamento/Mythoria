@@ -6,7 +6,7 @@ signal clip_finished(state: StringName)
 
 const SHARED := preload("res://scripts/characters/shared_animations.gd")
 const DATABASE := preload("res://scripts/race_db.gd")
-const LOOPING := ["CombatIdle", "Backpedal", "Idle", "Walk", "Run", "Fall", "StrafeLeft", "StrafeRight", "DiagonalLeft", "DiagonalRight"]
+const LOOPING := ["CombatIdle", "RangedIdle", "MagicIdle", "Backpedal", "Idle", "Walk", "Run", "Fall", "StrafeLeft", "StrafeRight", "DiagonalLeft", "DiagonalRight"]
 const WANTED := [
 	"Idle", "Walk", "Run", "Jump", "Fall", "Land", "Attack_Slap", "Attack_Punch",
 	"Attack_Kick", "Shield_Block", "Cast_Spell", "Hit_React", "Death",
@@ -25,6 +25,8 @@ var _scene: Node3D
 var uses_custom_art := false
 var uses_marrow := false
 var uses_fox := false
+var uses_reference_gait: bool:
+	get: return uses_fox or uses_marrow
 
 
 func setup(race_id: String, sex: String) -> bool:
@@ -65,7 +67,7 @@ func setup(race_id: String, sex: String) -> bool:
 	_resolve_names()
 	if uses_marrow:
 		_install_marrow_aliases()
-	if uses_fox:
+	if uses_reference_gait:
 		_rebuild_gait(&"Walk", 22.0, 15.0, 22.0)
 		_rebuild_gait(&"Run", 33.0, 18.0, 36.0)
 		_build_strafe(&"StrafeLeft", -1.0)
@@ -73,6 +75,7 @@ func setup(race_id: String, sex: String) -> bool:
 		_build_strafe(&"DiagonalLeft", -1.0, true)
 		_build_strafe(&"DiagonalRight", 1.0, true)
 		_build_reverse_walk()
+	if uses_fox:
 		_build_combat_idle()
 		_setup_tail()
 		_refine_action(&"Jump", 0.16)
@@ -138,7 +141,7 @@ func _valid(instance: Node3D) -> bool:
 
 
 func has_clip(state: StringName) -> bool:
-	return _names.has(state) or (String(state).begins_with("shared/") and String(state).trim_prefix("shared/") in SHARED.catalog())
+	return _names.has(state) or state in SHARED.EXTRA_GAMEPLAY or (String(state).begins_with("shared/") and String(state).trim_prefix("shared/") in SHARED.catalog())
 
 
 func ref_speed(state: StringName) -> float:
@@ -152,7 +155,7 @@ func ref_speed(state: StringName) -> float:
 		return 1.0
 	var seconds := anim.get_animation(_names[state]).length
 	var stride_angle: float = SWING_DEG[state]
-	if uses_fox:
+	if uses_reference_gait:
 		stride_angle = 33.0 if state == &"Run" else 22.0
 	return 4.0 * leg_length * sin(deg_to_rad(stride_angle)) / seconds
 
@@ -160,18 +163,20 @@ func ref_speed(state: StringName) -> float:
 func play(state: StringName, blend := 0.15, speed := 1.0, start := 0.0) -> void:
 	if anim == null or not has_clip(state):
 		return
-	if not _names.has(state) and not _install_shared_clip(state):
-		return
+	if not _names.has(state):
+		if state in SHARED.EXTRA_GAMEPLAY:
+			if not _install_extra_gameplay(state): return
+		elif not _install_shared_clip(state): return
 	anim.speed_scale = speed
 	if current == state and anim.is_playing():
 		return
-	if uses_fox and state in [&"Walk", &"Run", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight", &"Backpedal"]:
+	if uses_reference_gait and state in [&"Walk", &"Run", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight", &"Backpedal"]:
 		if current in [&"Walk", &"Run", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight", &"Backpedal"] and anim.is_playing() and start == 0.0:
 			start = anim.current_animation_position / anim.current_animation_length * anim.get_animation(_names[state]).length
 			blend = maxf(blend, 0.20)
 		elif current == &"Idle":
 			blend = maxf(blend, 0.18)
-	elif uses_fox and state == &"Idle" and current in [&"Walk", &"Run", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight", &"Backpedal"]:
+	elif uses_reference_gait and state == &"Idle" and current in [&"Walk", &"Run", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight", &"Backpedal"]:
 		blend = maxf(blend, 0.22)
 	current = state
 	anim.play(_names[state], blend)
@@ -214,6 +219,39 @@ func _install_marrow_aliases() -> void:
 		_center_hips(clip, state in ["Jump","Fall","Land"])
 		library.add_animation(state,clip)
 		_names[StringName(state)] = StringName("gameplay/"+state)
+
+func _install_extra_gameplay(state: StringName) -> bool:
+	var source: String = SHARED.EXTRA_GAMEPLAY[state]
+	var clip: Animation
+	if uses_marrow and anim.has_animation(source):
+		clip = anim.get_animation(source).duplicate(true) as Animation
+	else:
+		clip = SHARED.retarget(source,skeleton,anim)
+	if not clip: return false
+	_center_hips(clip)
+	if state == &"CombatIdle":
+		clip.loop_mode = Animation.LOOP_LINEAR
+	elif state in [&"RangedIdle",&"MagicIdle"]:
+		# Hold a stable aiming/charging pose, not an endlessly repeated draw.
+		var at := clip.length * (0.82 if state == &"RangedIdle" else 0.55)
+		for t in clip.get_track_count():
+			var kind := clip.track_get_type(t)
+			if kind != Animation.TYPE_ROTATION_3D and kind != Animation.TYPE_POSITION_3D: continue
+			var pose: Variant = clip.rotation_track_interpolate(t,at) if kind == Animation.TYPE_ROTATION_3D else clip.position_track_interpolate(t,at)
+			for k in range(clip.track_get_key_count(t)-1,-1,-1):
+				clip.track_remove_key(t,k)
+			clip.track_insert_key(t,0.0,pose)
+			clip.track_insert_key(t,1.0,pose)
+		clip.length = 1.0
+		clip.loop_mode = Animation.LOOP_LINEAR
+	else:
+		clip.loop_mode = Animation.LOOP_NONE
+	if not anim.has_animation_library(&"extra_gameplay"):
+		anim.add_animation_library(&"extra_gameplay",AnimationLibrary.new())
+	anim.get_animation_library(&"extra_gameplay").add_animation(state,clip)
+	_names[state] = StringName("extra_gameplay/"+String(state))
+	return true
+
 
 func _center_hips(clip: Animation, keep_grounded := false) -> void:
 	var rest := skeleton.get_bone_rest(skeleton.find_bone("Hips")).origin
@@ -271,6 +309,15 @@ func _measure_leg() -> void:
 		leg_length = maxf(0.3, a.y - b.y)
 
 
+# Normalize Marrow and the existing Mythoria rig names to the same gait anatomy.
+func _gait_bone(name: String) -> String:
+	if name.begins_with("Left"): return name.trim_prefix("Left")+".L"
+	if name.begins_with("Right"): return name.trim_prefix("Right")+".R"
+	if uses_marrow and name == "UpperChest": return "Chest"
+	if uses_marrow and name == "Chest": return "Spine1"
+	return name
+
+
 # Build locomotion in the imported rig's own rest axes, not the prototype's
 # bone axes. The imported fox has asymmetric local shoulder orientations.
 func _rebuild_gait(state: StringName, stride: float, arm_swing: float, elbow: float) -> void:
@@ -297,7 +344,8 @@ func _rebuild_gait(state: StringName, stride: float, arm_swing: float, elbow: fl
 		var rest := skeleton.get_bone_rest(bone)
 		var global_rest := skeleton.get_bone_global_rest(bone)
 		var frame := global_rest.basis.get_rotation_quaternion()
-		var side := 1.0 if bone_name.ends_with(".L") else -1.0
+		var anatomy := _gait_bone(bone_name)
+		var side := 1.0 if anatomy.ends_with(".L") else -1.0
 		var running := state == &"Run"
 		for k in range(clip.track_get_key_count(track)-1, -1, -1):
 			clip.track_remove_key(track, k)
@@ -325,7 +373,7 @@ func _rebuild_gait(state: StringName, stride: float, arm_swing: float, elbow: fl
 			var roll := (2.4 if running else 1.6) * cos(p - 0.15)
 			var lean := 19.0 if running else 3.0
 			var angles := Vector3.ZERO
-			match bone_name.get_slice(".", 0):
+			match anatomy.get_slice(".", 0):
 				"Hips":
 					angles = Vector3(0.0, twist, roll)
 				"Spine":
@@ -362,7 +410,7 @@ func _rebuild_gait(state: StringName, stride: float, arm_swing: float, elbow: fl
 				# Reference-inspired poses, with overlapping upper-body follow-through.
 				var phases: Array = [0.0, 0.10, 0.24, 0.36, 0.49, 0.62, 0.76, 0.90, 1.0]
 				var arm_phase := fposmod(leg_phase - 0.045, 1.0)
-				match bone_name.get_slice(".", 0):
+				match anatomy.get_slice(".", 0):
 					"Hips":
 						angles = Vector3(3.0, 7.0 * cos(p - 0.3), 2.8 * sin(p - 0.4))
 					"Spine":
@@ -385,7 +433,7 @@ func _rebuild_gait(state: StringName, stride: float, arm_swing: float, elbow: fl
 						angles.x = _run_curve(arm_phase, phases, [-40.0, -43.0, -52.0, -63.0, -66.0, -58.0, -47.0, -40.0, -40.0])
 			var delta := Quaternion.from_euler(angles * (PI / 180.0))
 			var rotation := rest.basis.get_rotation_quaternion() * frame.inverse() * delta * frame
-			if bone_name.begins_with("Hand."):
+			if uses_fox and anatomy.begins_with("Hand."):
 				# Twist around the wrist-to-fingers axis, not the world vertical.
 				rotation = rotation * Quaternion(Vector3.UP, deg_to_rad(side * 25.0))
 			clip.rotation_track_insert_key(track, t, rotation.normalized())
@@ -455,10 +503,11 @@ func _build_strafe(state: StringName, direction: float, diagonal: bool = false) 
 		var bone := skeleton.find_bone(bone_name)
 		if bone < 0 or clip.track_get_type(track) != Animation.TYPE_ROTATION_3D:
 			continue
-		var part := bone_name.get_slice(".", 0)
+		var anatomy := _gait_bone(bone_name)
+		var part := anatomy.get_slice(".", 0)
 		if not part in ["UpperLeg", "LowerLeg", "Foot", "Toes"]:
 			continue
-		var side := 1.0 if bone_name.ends_with(".L") else -1.0
+		var side := 1.0 if anatomy.ends_with(".L") else -1.0
 		var rest := skeleton.get_bone_rest(bone).basis.get_rotation_quaternion()
 		var frame := skeleton.get_bone_global_rest(bone).basis.get_rotation_quaternion()
 		for key in range(clip.track_get_key_count(track)-1, -1, -1):
@@ -495,7 +544,7 @@ func _build_reverse_walk() -> void:
 	var clip := anim.get_animation(_names[&"Walk"]).duplicate(true) as Animation
 	clip.loop_mode = Animation.LOOP_LINEAR
 	for track in clip.get_track_count():
-		var part := String(clip.track_get_path(track)).get_slice(":", 1).get_slice(".", 0)
+		var part := _gait_bone(String(clip.track_get_path(track)).get_slice(":", 1)).get_slice(".", 0)
 		if not part in ["UpperLeg", "LowerLeg", "Foot", "Toes", "UpperArm", "LowerArm"]:
 			continue
 		if clip.track_get_type(track) != Animation.TYPE_ROTATION_3D:
@@ -598,16 +647,16 @@ func set_look_twist(angle: float) -> void:
 	look_twist = angle
 
 func _process(dt: float) -> void:
-	if not uses_fox or not is_instance_valid(skeleton): return
-	_update_tail(dt)
-	for bone_name in ["Spine","Spine1","Chest"]:
+	if not uses_reference_gait or not is_instance_valid(skeleton): return
+	if uses_fox: _update_tail(dt)
+	for bone_name in (["Spine","Chest","UpperChest"] if uses_marrow else ["Spine","Spine1","Chest"]):
 		var bone := skeleton.find_bone(bone_name)
 		if bone < 0: continue
 		if absf(look_twist) < 0.001:
 			skeleton.set_bone_global_pose_override(bone,Transform3D.IDENTITY,0.0,false)
 			continue
 		var pose := skeleton.get_bone_global_pose_no_override(bone)
-		var amount := look_twist * (0.40 if bone_name == "Spine" else (0.72 if bone_name == "Spine1" else 1.0))
+		var amount := look_twist * (0.40 if bone_name == "Spine" else (0.72 if bone_name in ["Spine1", "Chest"] and (uses_marrow or bone_name == "Spine1") else 1.0))
 		pose.basis = Basis(Vector3.UP,amount)*pose.basis
 		skeleton.set_bone_global_pose_override(bone,pose,1.0,true)
 

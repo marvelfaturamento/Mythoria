@@ -10,6 +10,10 @@ const ALIASES := {
 	"CombatIdle":"Sword ready", "Backpedal":"Walk sideways and backwards",
 	"StrafeLeft":"Running strafe left", "StrafeRight":"Running strafe right"
 }
+const EXTRA_GAMEPLAY := {
+	"CombatIdle":"Sword ready", "RangedIdle":"Bow draw", "MagicIdle":"Spell charge", "RangedAttack":"Bow release",
+	"MagicAttack":"Magic shoot", "Parry":"Sword block", "Block":"Blocking"
+}
 const LOOPS := ["Idle","Walk","Jog","Swim forward","Tread water","Crouch walk",
 	"Running strafe left","Running strafe right","Walk sideways and backwards","Sword ready","Fishing idle","Jump airborne"]
 static var _source: Node3D
