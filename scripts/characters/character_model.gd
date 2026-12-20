@@ -400,11 +400,14 @@ func _build_strafe(state: StringName, direction: float, diagonal: bool = false) 
 		var side := 1.0 if bone_name.ends_with(".L") else -1.0
 		if diagonal:
 			# Keep the forward running cycle, adding only a small outward steering angle.
-			if part == "UpperLeg":
+			if part == "UpperLeg" or part == "LowerLeg":
 				var basis := skeleton.get_bone_global_rest(bone).basis.get_rotation_quaternion()
 				for key in clip.track_get_key_count(track):
 					var q: Quaternion = clip.track_get_key_value(track, key)
-					var steer := Quaternion(Vector3.UP, deg_to_rad(-direction * 12.0))
+					var phase := TAU * clip.track_get_key_time(track, key) / clip.length
+					var steer := Quaternion(Vector3.UP, deg_to_rad(-direction * (27.0 if part == "UpperLeg" else 4.0)))
+					if part == "UpperLeg":
+						steer = Quaternion(Vector3.BACK, deg_to_rad(direction * 7.0 * cos(phase))) * steer
 					clip.track_set_key_value(track, key, (q * basis.inverse() * steer * basis).normalized())
 			continue
 		var rest := skeleton.get_bone_rest(bone).basis.get_rotation_quaternion()
@@ -417,7 +420,7 @@ func _build_strafe(state: StringName, direction: float, diagonal: bool = false) 
 			var angles := Vector3.ZERO
 			match part:
 				"UpperLeg":
-					angles = Vector3(-8.0 - 12.0 * lift, 0.0, -side * (2.0 - 12.0 * (0.5 + 0.5 * direction * side * cos(phase))))
+					angles = Vector3(-8.0 - 12.0 * lift, 0.0, -side * clampf(7.0 - direction * 19.0 * cos(phase), -9.0, 8.0))
 				"LowerLeg":
 					angles.x = 8.0 + 43.0 * lift
 				"Foot":
