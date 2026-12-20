@@ -578,73 +578,57 @@ var tail_clock := 0.0
 var tail_anchor := Transform3D.IDENTITY
 
 func _setup_tail() -> void:
-	tail_bones.clear()
-	tail_angles.clear()
-	tail_rates.clear()
 	tail_ready = false
-	var source := model_mesh.mesh as ArrayMesh
-	if source == null or source.get_surface_count() != 1: return
-	var arrays := source.surface_get_arrays(0)
-	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
-	if indices.is_empty(): return
-	var body_indices := PackedInt32Array()
-	var tail_indices := PackedInt32Array()
-	for i in range(0,indices.size(),3):
-		var center := (vertices[indices[i]]+vertices[indices[i+1]]+vertices[indices[i+2]])/3.0
-		var is_tail := center.y > 0.18 and center.y < 0.99 and center.x > -0.035 and center.z < -0.105
-		if center.y >= 0.82 and center.y < 1.04 and center.x > -0.045 and center.z < -0.09:
-			is_tail = true
-		if center.y < 0.75 and center.y > 0.17 and center.x > 0.25 and center.z < -0.045:
-			is_tail = true
-		for j in 3:
-			if is_tail: tail_indices.append(indices[i+j])
-			else: body_indices.append(indices[i+j])
-	if tail_indices.is_empty(): return
-	var body_arrays := arrays.duplicate()
-	body_arrays[Mesh.ARRAY_INDEX] = body_indices
-	var stride := int(PackedInt32Array(arrays[Mesh.ARRAY_BONES]).size()/vertices.size())
-	var body := ArrayMesh.new()
-	body.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,body_arrays,[],{},Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if stride == 8 else 0)
-	tail_material = source.surface_get_material(0)
-	body.surface_set_material(0,tail_material)
-	# Compact the detached surface so only its own vertices are updated.
-	var remap := {}
-	var uv := PackedVector2Array()
-	var original_uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
-	var original_normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
-	var compact_indices := PackedInt32Array()
-	tail_base_vertices.clear()
-	tail_base_normals.clear()
-	for old in tail_indices:
-		if not remap.has(old):
-			remap[old] = tail_base_vertices.size()
-			tail_base_vertices.append(vertices[old])
-			tail_base_normals.append(original_normals[old])
-			uv.append(original_uv[old])
-		compact_indices.append(remap[old])
-	tail_surface.resize(Mesh.ARRAY_MAX)
-	tail_surface[Mesh.ARRAY_VERTEX] = tail_base_vertices
-	tail_surface[Mesh.ARRAY_NORMAL] = tail_base_normals
-	tail_surface[Mesh.ARRAY_TEX_UV] = uv
-	tail_surface[Mesh.ARRAY_INDEX] = compact_indices
+	# Keep the animated rig and replace only its geometry with the edited GLB.
+	var document := GLTFDocument.new()
+	var state := GLTFState.new()
+	var path := "res://assets/characters/kitsune/runtime_model/Kitsune sem cauda original.glb"
+	if document.append_from_file(path,state) != OK:
+		push_warning("Kitsune: edited mesh could not be loaded")
+		return
+	var edited := document.generate_scene(state,30.0,false,false) as Node3D
+	if edited == null: return
+	var rigs := edited.find_children("*","Skeleton3D",true,false)
+	if rigs.is_empty():
+		edited.free()
+		return
+	var edited_rig := rigs[0] as Skeleton3D
+	var meshes := edited_rig.find_children("*","MeshInstance3D",true,false)
+	if meshes.is_empty():
+		edited.free()
+		return
+	var replacement := meshes[0] as MeshInstance3D
+	if replacement.mesh == null or replacement.skin == null:
+		edited.free()
+		return
+	var new_skin := replacement.skin.duplicate() as Skin
+	for i in new_skin.get_bind_count():
+		var bone_name := new_skin.get_bind_name(i)
+		if bone_name.is_empty():
+			var index := new_skin.get_bind_bone(i)
+			if index >= 0 and index < edited_rig.get_bone_count():
+				bone_name = edited_rig.get_bone_name(index)
+		var target := skeleton.find_bone(bone_name)
+		if target < 0:
+			push_warning("Kitsune: incompatible bone " + String(bone_name))
+			edited.free()
+			return
+		new_skin.set_bind_bone(i,target)
+		new_skin.set_bind_name(i,bone_name)
 	var hips := skeleton.find_bone("Hips")
-	if hips < 0: return
-	var skin := model_mesh.skin
-	for i in skin.get_bind_count():
-		if skin.get_bind_name(i) == &"Hips" or (skin.get_bind_name(i).is_empty() and skin.get_bind_bone(i)==hips):
-			tail_anchor = skin.get_bind_pose(i)
+	for i in new_skin.get_bind_count():
+		if new_skin.get_bind_name(i) == &"Hips":
+			tail_anchor = new_skin.get_bind_pose(i)
 			break
-	model_mesh.mesh = body
+	model_mesh.mesh = replacement.mesh
+	model_mesh.skin = new_skin
+	edited.free()
 	tail_mesh = MeshInstance3D.new()
 	tail_mesh.name = "IndependentTail"
 	skeleton.add_child(tail_mesh)
-	for i in 4:
-		tail_angles.append(Vector3.ZERO)
-		tail_rates.append(Vector3.ZERO)
 	tail_points.clear()
 	tail_old_points.clear()
-	print("Independent tail triangles: ",tail_indices.size()/3)
+	print("Kitsune: edited tailless mesh loaded; original animation rig retained")
 
 var tail_points: Array[Vector3] = []
 var tail_old_points: Array[Vector3] = []
