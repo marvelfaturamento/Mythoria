@@ -58,6 +58,9 @@ func setup(race_id: String, sex: String) -> bool:
 		Vector3(2.0, 1.7, 2.3) * model_height)
 	_measure_leg()
 	_resolve_names()
+	if uses_custom_art:
+		_rebuild_gait(&"Walk", 25.0, 19.0, 28.0)
+		_rebuild_gait(&"Run", 43.0, 34.0, 65.0)
 	anim.animation_finished.connect(_on_finished)
 	add_child(_scene)
 	play(&"Idle", 0.0)
@@ -186,3 +189,51 @@ func _measure_leg() -> void:
 		var a := skeleton.get_bone_global_rest(hip).origin
 		var b := skeleton.get_bone_global_rest(toes).origin
 		leg_length = maxf(0.3, a.y - b.y)
+
+
+# Build locomotion in the imported rig's own rest axes, not the prototype's
+# bone axes. The imported fox has asymmetric local shoulder orientations.
+func _rebuild_gait(state: StringName, stride: float, arm_swing: float, elbow: float) -> void:
+	if not has_clip(state):
+		return
+	var clip := anim.get_animation(_names[state])
+	var duration := clip.length
+	if duration <= 0.0:
+		return
+	for track in clip.get_track_count():
+		var track_path := String(clip.track_get_path(track))
+		var bone_name := track_path.get_slice(":", 1)
+		var bone := skeleton.find_bone(bone_name)
+		if bone < 0:
+			continue
+		var kind := clip.track_get_type(track)
+		if kind != Animation.TYPE_ROTATION_3D and kind != Animation.TYPE_POSITION_3D:
+			continue
+		var rest := skeleton.get_bone_rest(bone)
+		var global_rest := skeleton.get_bone_global_rest(bone)
+		var axis := (global_rest.basis.inverse() * Vector3.RIGHT).normalized()
+		var side := 1.0 if bone_name.ends_with(".L") else -1.0
+		for k in range(clip.track_get_key_count(track)-1, -1, -1):
+			clip.track_remove_key(track, k)
+		for k in range(33):
+			var phase := TAU * float(k) / 32.0
+			var swing := sin(phase) * side
+			var angle := 0.0
+			if kind == Animation.TYPE_POSITION_3D:
+				var pos := rest.origin
+				if bone_name == "Hips":
+					pos.y += (0.025 if state == &"Walk" else 0.055) * (1.0-cos(phase*2.0))
+				clip.position_track_insert_key(track, duration*float(k)/32.0, pos)
+				continue
+			if bone_name.begins_with("UpperLeg"):
+				angle = stride * swing
+			elif bone_name.begins_with("LowerLeg"):
+				angle = -maxf(0.0, -swing) * (42.0 if state == &"Walk" else 75.0)
+			elif bone_name.begins_with("UpperArm"):
+				angle = -arm_swing * swing
+			elif bone_name.begins_with("LowerArm"):
+				angle = elbow + 9.0 * swing
+			elif bone_name.begins_with("Foot"):
+				angle = -10.0 * swing
+			var rotation := rest.basis.get_rotation_quaternion() * Quaternion(axis, deg_to_rad(angle))
+			clip.rotation_track_insert_key(track, duration*float(k)/32.0, rotation.normalized())
