@@ -238,13 +238,15 @@ func _rebuild_gait(state: StringName, stride: float, arm_swing: float, elbow: fl
 			var swing := sin(p) * side
 			var support := cos(p)
 			var bounce := cos(2.0 * p)
+			var leg_phase := fposmod(float(k) / 48.0 + (0.5 if side < 0.0 else 0.0), 1.0)
+			var step_phase := fposmod(float(k) / 24.0, 1.0)
 			# Short compression after each foot strike, followed by a softer recovery.
 			var contact := pow(0.5 + 0.5 * side * cos(p - 0.38), 4.0)
 			if kind == Animation.TYPE_POSITION_3D:
 				var pos := rest.origin
 				if bone_name == "Hips":
 					pos.x += support * (0.014 if running else 0.024)
-					pos.y += (-0.035 + 0.012 * bounce) if running else (-0.018 + 0.015 * bounce)
+					pos.y += _run_curve(step_phase, [0.0, 0.24, 0.55, 0.80, 1.0], [0.0, -0.065, 0.015, 0.085, 0.0]) if running else (-0.018 + 0.015 * bounce)
 				clip.position_track_insert_key(track, t, pos)
 				continue
 			# Flex the knee after toe-off, then extend it for contact.
@@ -287,6 +289,17 @@ func _rebuild_gait(state: StringName, stride: float, arm_swing: float, elbow: fl
 				"Hand":
 					angles.x = 5.0 * side * sin(p - 0.85)
 					angles.y = 0.0
+			if running:
+				var phases: Array = [0.0, 0.13, 0.30, 0.40, 0.57, 0.73, 0.88, 1.0]
+				match bone_name.get_slice(".", 0):
+					"UpperLeg":
+						angles.x = _run_curve(leg_phase, phases, [-29.0, -13.0, 15.0, 24.0, 3.0, -40.0, -43.0, -29.0])
+					"LowerLeg":
+						angles.x = _run_curve(leg_phase, phases, [9.0, 33.0, 13.0, 24.0, 88.0, 65.0, 23.0, 9.0])
+					"Foot":
+						angles.x = _run_curve(leg_phase, phases, [-5.0, -14.0, -7.0, 28.0, 12.0, -12.0, -8.0, -5.0])
+					"Toes":
+						angles.x = _run_curve(leg_phase, phases, [0.0, 0.0, -12.0, -26.0, 0.0, 0.0, 0.0, 0.0])
 			var delta := Quaternion.from_euler(angles * (PI / 180.0))
 			var rotation := rest.basis.get_rotation_quaternion() * frame.inverse() * delta * frame
 			if bone_name.begins_with("Hand."):
@@ -327,3 +340,12 @@ func _add_relaxed_fingers(clip: Animation, hand_path: NodePath, running: bool) -
 				var q := (rest.basis.get_rotation_quaternion() * Quaternion(axis, deg_to_rad(angle))).normalized()
 				clip.rotation_track_insert_key(track, 0.0, q)
 				clip.rotation_track_insert_key(track, clip.length, q)
+
+
+func _run_curve(phase: float, times: Array, values: Array) -> float:
+	for i in range(times.size() - 1):
+		if phase <= float(times[i + 1]):
+			var u := inverse_lerp(float(times[i]), float(times[i + 1]), phase)
+			u = u * u * (3.0 - 2.0 * u)
+			return lerpf(float(values[i]), float(values[i + 1]), u)
+	return float(values.back())
