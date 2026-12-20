@@ -60,7 +60,7 @@ func _make(id: String, sex: String, skin: Color) -> ArrayMesh:
 	_light = skin.lerp(IVORY, 0.23)
 	_eye = Color(IRIS.get(id, "e6ac67"))
 	_skull()
-	_crown()
+	# A coroa ainda não foi implementada; mantém os detalhes existentes.
 	if id in MUZZLES:
 		_muzzle(float(MUZZLES[id]))
 	elif id != "corvo":
