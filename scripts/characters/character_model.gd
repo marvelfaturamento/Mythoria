@@ -253,13 +253,13 @@ func _rebuild_gait(state: StringName, stride: float, arm_swing: float, elbow: fl
 				"Hips":
 					angles = Vector3(0.0, twist, roll)
 				"Spine":
-					angles = Vector3(-lean * 0.6 + bounce * 0.8, -twist * 0.8, -roll)
+					angles = Vector3(lean * 0.6 + bounce * 0.8, -twist * 0.8, -roll)
 				"Chest":
-					angles = Vector3(-lean * 0.4, -twist * 0.9, -roll * 0.6)
+					angles = Vector3(lean * 0.4, -twist * 0.9, -roll * 0.6)
 				"Neck":
-					angles = Vector3(lean * 0.35 + 1.2 * sin(2.0 * p - 0.4), twist * 0.22, roll * 0.35)
+					angles = Vector3(-lean * 0.35 + 1.2 * sin(2.0 * p - 0.4), twist * 0.22, roll * 0.35)
 				"Head":
-					angles = Vector3(lean * 0.35 + 1.5 * sin(2.0 * p - 0.7), twist * 0.18, 1.1 * sin(p - 0.5))
+					angles = Vector3(-lean * 0.35 + 1.5 * sin(2.0 * p - 0.7), twist * 0.18, 1.1 * sin(p - 0.5))
 				"Shoulder":
 					angles = Vector3(2.5 * side * sin(p - 0.3), 2.0 * sin(p - 0.2), 1.2 * sin(p - 0.25))
 				"UpperLeg":
@@ -310,7 +310,7 @@ func _add_relaxed_fingers(clip: Animation, hand_path: NodePath, running: bool) -
 					continue
 				var rest := skeleton.get_bone_rest(bone)
 				var axis := (skeleton.get_bone_global_rest(bone).basis.inverse() * across).normalized()
-				var angle := (35.0 if running else 12.0) * (1.0 if side_name == "Left" else -1.0)
+				var angle := (48.0 if running else 8.0) * (-1.0 if side_name == "Left" else 1.0)
 				var track_path := NodePath(String(hand_path).get_slice(":", 0) + ":" + finger_bone_name)
 				var track := clip.find_track(track_path, Animation.TYPE_ROTATION_3D)
 				if track < 0:
