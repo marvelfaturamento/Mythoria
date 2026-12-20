@@ -573,7 +573,7 @@ var tail_base_vertices := PackedVector3Array()
 var tail_base_normals := PackedVector3Array()
 var tail_surface: Array = []
 var tail_material: Material
-var tail_root := Vector3(0.08,0.94,-0.16)
+var tail_root := Vector3(0.015,0.99,-0.105)
 var tail_clock := 0.0
 var tail_anchor := Transform3D.IDENTITY
 
@@ -593,6 +593,8 @@ func _setup_tail() -> void:
 	for i in range(0,indices.size(),3):
 		var center := (vertices[indices[i]]+vertices[indices[i+1]]+vertices[indices[i+2]])/3.0
 		var is_tail := center.y > 0.18 and center.y < 0.99 and center.x > -0.035 and center.z < -0.105
+		if center.y >= 0.82 and center.y < 1.04 and center.x > -0.045 and center.z < -0.09:
+			is_tail = true
 		if center.y < 0.75 and center.y > 0.17 and center.x > 0.25 and center.z < -0.045:
 			is_tail = true
 		for j in 3:
@@ -646,38 +648,40 @@ func _setup_tail() -> void:
 
 var tail_points: Array[Vector3] = []
 var tail_old_points: Array[Vector3] = []
-var tail_segment_length := 0.13
+var tail_segment_length := 0.085
 
 func _refresh_tail_mesh() -> void:
 	if not is_instance_valid(tail_mesh): return
 	if tail_points.is_empty():
-		for i in 7:
+		for i in 10:
 			var p := tail_mesh.to_global(tail_root + Vector3(0.04*i,-tail_segment_length*i,-0.035*i)) if tail_mesh.is_inside_tree() else tail_root+Vector3(0.04*i,-tail_segment_length*i,-0.035*i)
 			tail_points.append(p)
 			tail_old_points.append(p)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in 7:
+	for i in 10:
 		var p := tail_mesh.to_local(tail_points[i]) if tail_mesh.is_inside_tree() else tail_points[i]
-		var other := tail_mesh.to_local(tail_points[mini(i+1,6)]) if tail_mesh.is_inside_tree() else tail_points[mini(i+1,6)]
+		var other := tail_mesh.to_local(tail_points[mini(i+1,9)]) if tail_mesh.is_inside_tree() else tail_points[mini(i+1,6)]
 		var prev := tail_mesh.to_local(tail_points[maxi(i-1,0)]) if tail_mesh.is_inside_tree() else tail_points[maxi(i-1,0)]
 		var axis := (other-prev).normalized()
 		var u := axis.cross(Vector3.FORWARD).normalized()
 		if u.length()<0.1: u=Vector3.RIGHT
 		var v := axis.cross(u).normalized()
-		var radius := 0.045+0.105*sin(PI*float(i)/6.0)
-		if i==6: radius=0.008
-		for j in 12:
-			var angle := TAU*j/12.0
-			var fur := Color("ad592c").lerp(Color("e9cbb0"),smoothstep(0.60,0.95,float(i)/6.0))
+		var t := float(i)/9.0
+		var radius := lerpf(0.055,0.125,smoothstep(0.0,0.40,t))*(1.0-smoothstep(0.55,1.0,t)) + 0.006
+		for j in 24:
+			var angle := TAU*j/24.0
+			var fur := Color("ad592c").lerp(Color("e9cbb0"),smoothstep(0.60,0.95,float(i)/9.0))
 			fur = fur.darkened(0.12+0.10*sin(float(j)*2.4+float(i)*3.1))
 			st.set_color(fur)
-			st.add_vertex(p+radius*(u*cos(angle)+v*sin(angle)))
+			var radial := u*cos(angle)+v*sin(angle)
+			st.set_normal(radial.normalized())
+			var tuft := 1.0+0.045*sin(float(j)*2.6+float(i)*4.1)*sin(PI*t)
+			st.add_vertex(p+radius*tuft*radial)
 			if i>0:
-				var aa := (i-1)*12+j
-				var bb := (i-1)*12+(j+1)%12
-				for index in [aa,aa+12,bb,bb,aa+12,bb+12]: st.add_index(index)
-	st.generate_normals()
+				var aa := (i-1)*24+j
+				var bb := (i-1)*24+(j+1)%24
+				for index in [aa,bb,aa+24,bb,bb+24,aa+24]: st.add_index(index)
 	var mesh := st.commit()
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
@@ -691,28 +695,29 @@ func _update_tail(dt: float) -> void:
 	if not is_instance_valid(tail_mesh) or dt<=0.0: return
 	var hips := skeleton.find_bone("Hips")
 	tail_mesh.transform = skeleton.get_bone_global_pose(hips)*tail_anchor
-	var root := tail_mesh.to_global(tail_root+Vector3(0,0,-0.045))
+	var root := tail_mesh.to_global(tail_root)
 	if not tail_ready:
 		tail_points.clear()
 		tail_old_points.clear()
-		for i in 7:
+		for i in 10:
 			var p := root+Vector3.DOWN*tail_segment_length*i+tail_mesh.global_basis*Vector3(0,0,-0.035*i)
 			tail_points.append(p)
 			tail_old_points.append(p)
 		tail_ready = true
 	var step := minf(dt,0.033)
 	tail_points[0]=root
-	for i in range(1,7):
+	for i in range(1,10):
 		var p := tail_points[i]
 		tail_points[i] += (p-tail_old_points[i])*0.96+Vector3.DOWN*9.8*step*step
 		tail_old_points[i]=p
 	for iteration in 7:
 		tail_points[0]=root
-		for i in range(1,7):
+		tail_points[1]=root+tail_mesh.global_basis*Vector3(0,-0.025,-0.081)
+		for i in range(2,10):
 			var delta := tail_points[i]-tail_points[i-1]
 			var correction := delta.normalized()*(delta.length()-tail_segment_length)
-			tail_points[i]-=correction*(1.0 if i==1 else 0.5)
-			if i>1: tail_points[i-1]+=correction*0.5
+			tail_points[i]-=correction*(1.0 if i==2 else 0.5)
+			if i>2: tail_points[i-1]+=correction*0.5
 			for foot_name in ["Foot.L","Foot.R"]:
 				var foot := skeleton.find_bone(foot_name)
 				if foot<0: continue
