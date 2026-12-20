@@ -493,12 +493,12 @@ func _build_combat_idle() -> void:
 		var side := 1.0 if name.ends_with(".L") else -1.0
 		var angles := Vector3.ZERO
 		match name.get_slice(".", 0):
-			"UpperLeg": angles = Vector3(-12.0 if side > 0 else 8.0,0,side*5.0)
-			"LowerLeg": angles.x = 23.0
+			"UpperLeg": angles = Vector3(-3.0 if side > 0 else 2.0,0,side*2.0)
+			"LowerLeg": angles.x = 6.0
 			"Spine": angles.x = 8.0
 			"Chest": angles.y = 9.0
-			"UpperArm": angles = Vector3(-32.0,0,-side*10.0)
-			"LowerArm": angles = Vector3(-78.0,0,-side*12.0)
+			"UpperArm": angles = Vector3(-12.0,0,-side*12.0)
+			"LowerArm": angles = Vector3(-35.0,0,-side*5.0)
 			_: continue
 		var rest := skeleton.get_bone_rest(bone).basis.get_rotation_quaternion()
 		var frame := skeleton.get_bone_global_rest(bone).basis.get_rotation_quaternion()
@@ -574,19 +574,25 @@ func _setup_tail() -> void:
 	tail_ready = false
 	var hips := skeleton.find_bone("Hips")
 	var source := model_mesh.mesh as ArrayMesh
-	if hips < 0 or source == null or source.get_surface_count() != 1: return
+	if hips < 0 or source == null or source.get_surface_count() != 1:
+		push_warning("Tail setup: unsupported mesh")
+		return
 	var skin := model_mesh.skin.duplicate() as Skin
 	var hips_bind := -1
 	for i in skin.get_bind_count():
 		if skin.get_bind_name(i) == &"Hips" or skin.get_bind_bone(i) == hips:
 			hips_bind = i
 			break
-	if hips_bind < 0: return
+	if hips_bind < 0:
+		push_warning("Tail setup: hips bind missing")
+		return
 	var arrays := source.surface_get_arrays(0)
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var joints: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
 	var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
-	if vertices.is_empty() or joints.size() != vertices.size()*4: return
+	if vertices.is_empty() or joints.size() != vertices.size()*4:
+		push_warning("Tail setup: unsupported weight stride "+str(joints.size())+"/"+str(vertices.size()))
+		return
 	var mesh_to_rig := skeleton.get_bone_global_rest(hips)*skin.get_bind_pose(hips_bind)
 	var centers := [Vector3(0.08,0.94,-0.16),Vector3(0.16,0.74,-0.24),Vector3(0.27,0.53,-0.25),Vector3(0.34,0.34,-0.23)]
 	var binds: Array[int] = []
