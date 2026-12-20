@@ -5,7 +5,7 @@ extends Node3D
 signal clip_finished(state: StringName)
 
 const DATABASE := preload("res://scripts/race_db.gd")
-const LOOPING := ["Idle", "Walk", "Run", "Fall", "StrafeLeft", "StrafeRight", "DiagonalLeft", "DiagonalRight"]
+const LOOPING := ["CombatIdle", "Backpedal", "Idle", "Walk", "Run", "Fall", "StrafeLeft", "StrafeRight", "DiagonalLeft", "DiagonalRight"]
 const WANTED := [
 	"Idle", "Walk", "Run", "Jump", "Fall", "Land", "Attack_Slap", "Attack_Punch",
 	"Attack_Kick", "Shield_Block", "Cast_Spell", "Hit_React", "Death",
@@ -66,6 +66,7 @@ func setup(race_id: String, sex: String) -> bool:
 		_build_strafe(&"DiagonalLeft", -1.0, true)
 		_build_strafe(&"DiagonalRight", 1.0, true)
 		_build_reverse_walk()
+		_build_combat_idle()
 		_refine_action(&"Jump", 0.16)
 		_refine_action(&"Attack_Slap", 0.10)
 		_refine_action(&"Attack_Punch", 0.10)
@@ -489,3 +490,34 @@ func _refine_action(state: StringName, edge: float) -> void:
 			var weight := smoothstep(0.0, edge, phase) * (1.0 - smoothstep(1.0-edge, 1.0, phase))
 			var q: Quaternion = clip.track_get_key_value(track, key)
 			clip.track_set_key_value(track, key, rest.slerp(q, 0.45 + 0.55 * weight).normalized())
+
+
+func _build_combat_idle() -> void:
+	if not has_clip(&"Idle"): return
+	var clip := anim.get_animation(_names[&"Idle"]).duplicate(true) as Animation
+	clip.loop_mode = Animation.LOOP_LINEAR
+	for track in clip.get_track_count():
+		if clip.track_get_type(track) != Animation.TYPE_ROTATION_3D: continue
+		var name := String(clip.track_get_path(track)).get_slice(":", 1)
+		var bone := skeleton.find_bone(name)
+		if bone < 0: continue
+		var side := 1.0 if name.ends_with(".L") else -1.0
+		var angles := Vector3.ZERO
+		match name.get_slice(".", 0):
+			"UpperLeg": angles = Vector3(-12.0 if side > 0 else 8.0,0,side*5.0)
+			"LowerLeg": angles.x = 23.0
+			"Spine": angles.x = 8.0
+			"Chest": angles.y = 9.0
+			"UpperArm": angles = Vector3(-32.0,0,-side*10.0)
+			"LowerArm": angles = Vector3(-78.0,0,-side*12.0)
+			_: continue
+		var rest := skeleton.get_bone_rest(bone).basis.get_rotation_quaternion()
+		var frame := skeleton.get_bone_global_rest(bone).basis.get_rotation_quaternion()
+		for key in clip.track_get_key_count(track):
+			var t := clip.track_get_key_time(track,key)
+			var pose := angles + Vector3(1.5*sin(TAU*t/clip.length),0,0)
+			clip.track_set_key_value(track,key,(rest*frame.inverse()*Quaternion.from_euler(pose*PI/180.0)*frame).normalized())
+	var library := AnimationLibrary.new()
+	library.add_animation(&"CombatIdle",clip)
+	anim.add_animation_library(&"combat",library)
+	_names[&"CombatIdle"] = &"combat/CombatIdle"
