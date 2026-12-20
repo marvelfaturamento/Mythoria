@@ -566,6 +566,7 @@ var tail_rates: Array[Vector3] = []
 var tail_previous_position := Vector3.ZERO
 var tail_previous_velocity := Vector3.ZERO
 var tail_ready := false
+var tail_debug_time := 0.0
 
 func _setup_tail() -> void:
 	tail_bones.clear()
@@ -647,6 +648,7 @@ func _setup_tail() -> void:
 	mesh.surface_set_material(0,source.surface_get_material(0))
 	model_mesh.mesh = mesh
 	model_mesh.skin = null
+	model_mesh.skeleton = model_mesh.get_path_to(skeleton)
 	model_mesh.skin = skin
 	skeleton.force_update_all_bone_transforms()
 
@@ -662,6 +664,10 @@ func _update_tail(dt: float) -> void:
 	tail_previous_position = pos
 	tail_previous_velocity = velocity
 	var step := minf(dt,0.033)
+	tail_debug_time += dt
+	if tail_debug_time >= 3.0:
+		tail_debug_time = 0.0
+		print("Tail physics: ",tail_angles," skin binds: ",model_mesh.skin.get_bind_count()," skeleton: ",model_mesh.skeleton)
 	for i in tail_bones.size():
 		var target := Vector3(-0.24-clampf(acceleration.z*0.016,-0.55,0.55),clampf(-acceleration.x*0.008,-0.3,0.3),clampf(acceleration.x*0.018,-0.65,0.65))
 		target.x += clampf(acceleration.y*0.005,-0.18,0.18)
@@ -683,4 +689,7 @@ func _update_tail(dt: float) -> void:
 				tail_rates[i].z += direction*push*18.0*step
 		tail_angles[i] = tail_angles[i].clamp(Vector3(-0.8,-0.8,-0.8),Vector3(0.8,0.8,0.8))
 		pose.basis = pose.basis * Basis.from_euler(tail_angles[i])
-		skeleton.set_bone_global_pose_override(bone,pose,1.0,true)
+		var local_pose := skeleton.get_bone_global_pose(parent).affine_inverse()*pose
+		skeleton.set_bone_pose_position(bone,local_pose.origin)
+		skeleton.set_bone_pose_rotation(bone,local_pose.basis.get_rotation_quaternion())
+		skeleton.force_update_all_bone_transforms()
