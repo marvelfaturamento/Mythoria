@@ -68,8 +68,8 @@ func setup(race_id: String, sex: String) -> bool:
 		_build_reverse_walk()
 		_build_combat_idle()
 		_refine_action(&"Jump", 0.16)
-		_refine_action(&"Attack_Slap", 0.10)
-		_refine_action(&"Attack_Punch", 0.10)
+		_rebuild_strike(&"Attack_Slap", 1.0)
+		_rebuild_strike(&"Attack_Punch", -1.0)
 		_refine_action(&"Attack_Kick", 0.10)
 	anim.animation_finished.connect(_on_finished)
 	add_child(_scene)
@@ -406,39 +406,27 @@ func _build_strafe(state: StringName, direction: float, diagonal: bool = false) 
 		if not part in ["UpperLeg", "LowerLeg", "Foot", "Toes"]:
 			continue
 		var side := 1.0 if bone_name.ends_with(".L") else -1.0
-		if diagonal:
-			# Crossover run: the trailing leg crosses in front during swing,
-			# while the leading leg opens toward the new travel direction.
-			if part == "UpperLeg" or part == "LowerLeg":
-				var basis := skeleton.get_bone_global_rest(bone).basis.get_rotation_quaternion()
-				for key in clip.track_get_key_count(track):
-					var q: Quaternion = clip.track_get_key_value(track, key)
-					var phase := fposmod(clip.track_get_key_time(track, key) / clip.length + (0.5 if side < 0.0 else 0.0), 1.0)
-					var swing := _run_curve(phase, [0.0, 0.35, 0.52, 0.76, 0.90, 1.0], [0.0, 0.0, 0.15, 1.0, 0.65, 0.0])
-					var trailing := side * direction > 0.0
-					var lateral := direction * (24.0 if trailing else 13.0) * swing
-					var steer := Quaternion(Vector3.BACK, deg_to_rad(lateral if part == "UpperLeg" else lateral * 0.12))
-					if part == "UpperLeg":
-						steer = steer * Quaternion(Vector3.RIGHT, deg_to_rad(-10.0 * swing if trailing else 0.0))
-					clip.track_set_key_value(track, key, (q * basis.inverse() * steer * basis).normalized())
-			continue
 		var rest := skeleton.get_bone_rest(bone).basis.get_rotation_quaternion()
 		var frame := skeleton.get_bone_global_rest(bone).basis.get_rotation_quaternion()
 		for key in range(clip.track_get_key_count(track)-1, -1, -1):
 			clip.track_remove_key(track, key)
 		for k in range(65):
-			var phase := TAU * float(k) / 64.0
-			var lift := maxf(0.0, sin(phase) * side * direction)
+			var p := fposmod(float(k)/64.0 + (0.5 if side*direction < 0.0 else 0.0),1.0)
+			var swing := sin(PI*clampf((p-0.45)/0.55,0.0,1.0))
+			var sweep := _run_curve(p,[0.0,0.45,0.72,1.0],[1.0,-1.0,0.0,1.0])
 			var angles := Vector3.ZERO
 			match part:
 				"UpperLeg":
-					angles = Vector3(-8.0 - 12.0 * lift, 0.0, -side * clampf(7.0 - direction * 19.0 * cos(phase), -9.0, 8.0))
+					if diagonal:
+						angles = Vector3(30.0*sweep-14.0*swing,0.0,-side*5.0+direction*(18.0 if side*direction>0 else 30.0)*swing)
+					else:
+						angles = Vector3(-5.0-13.0*swing,0.0,-side*4.0+direction*9.0*sweep)
 				"LowerLeg":
-					angles.x = 8.0 + 43.0 * lift
+					angles.x = 12.0+ (65.0 if diagonal else 38.0)*swing
 				"Foot":
-					angles.x = -12.0 * lift
+					angles.x = -15.0*swing
 				"Toes":
-					angles.x = -6.0 * lift
+					angles.x = -8.0*swing
 			var delta := Quaternion.from_euler(angles * (PI / 180.0))
 			clip.rotation_track_insert_key(track, clip.length * float(k) / 64.0, (rest * frame.inverse() * delta * frame).normalized())
 	var library := AnimationLibrary.new()
@@ -521,3 +509,31 @@ func _build_combat_idle() -> void:
 	library.add_animation(&"CombatIdle",clip)
 	anim.add_animation_library(&"combat",library)
 	_names[&"CombatIdle"] = &"combat/CombatIdle"
+
+
+func _rebuild_strike(state: StringName, hand: float) -> void:
+	if not has_clip(state): return
+	var clip := anim.get_animation(_names[state])
+	for track in clip.get_track_count():
+		if clip.track_get_type(track) != Animation.TYPE_ROTATION_3D: continue
+		var name := String(clip.track_get_path(track)).get_slice(":",1)
+		var bone := skeleton.find_bone(name)
+		if bone < 0: continue
+		var part := name.get_slice(".",0)
+		if not part in ["Spine","Chest","UpperArm","LowerArm","UpperLeg","LowerLeg"]: continue
+		var side := 1.0 if name.ends_with(".L") else -1.0
+		var rest := skeleton.get_bone_rest(bone).basis.get_rotation_quaternion()
+		var frame := skeleton.get_bone_global_rest(bone).basis.get_rotation_quaternion()
+		for key in range(clip.track_get_key_count(track)-1,-1,-1): clip.track_remove_key(track,key)
+		for k in range(41):
+			var p := float(k)/40.0
+			var strike := _run_curve(p,[0.0,0.22,0.48,0.65,1.0],[0.0,-0.55,1.0,0.45,0.0])
+			var angles := Vector3.ZERO
+			match part:
+				"Spine": angles = Vector3(7.0+8.0*strike,hand*14.0*strike,0)
+				"Chest": angles.y = hand*24.0*strike
+				"UpperArm": angles = Vector3(-25.0-45.0*strike if side==hand else -25.0,0,-side*8.0)
+				"LowerArm": angles.x = -75.0+60.0*strike if side==hand else -75.0
+				"UpperLeg": angles.x = -8.0+side*hand*9.0*strike
+				"LowerLeg": angles.x = 20.0
+			clip.rotation_track_insert_key(track,p*clip.length,(rest*frame.inverse()*Quaternion.from_euler(angles*PI/180.0)*frame).normalized())
