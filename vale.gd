@@ -1249,7 +1249,10 @@ func move_hero(dt):
 		else:
 			var clip = &"Run" if speed_now>3.5 else &"Walk"
 			if hero.uses_custom_art and side != 0:
-				clip = &"StrafeRight" if side > 0 else &"StrafeLeft"
+				if forward > 0:
+					clip = &"DiagonalRight" if side > 0 else &"DiagonalLeft"
+				else:
+					clip = &"StrafeRight" if side > 0 else &"StrafeLeft"
 			var rate = clampf(speed_now/hero.ref_speed(clip),0.45 if hero.uses_custom_art else 0.65,2.4 if hero.uses_custom_art else 1.65)
 			hero.play(clip,0.18,rate)
 
