@@ -11,7 +11,7 @@ func run():
 	game.play()
 	await process_frame
 	assert(game.hero.uses_reference_gait)
-	for clip in ["Walk","Run","LateralWalk","LateralRun","StrafeLeft","StrafeRight","DiagonalLeft","DiagonalRight","Backpedal","CombatIdle","RangedIdle","MagicIdle","Parry","Block","RangedAttack","MagicAttack"]:
+	for clip in ["Walk","Run","StrafeLeft","StrafeRight","Backpedal","CombatIdle","RangedIdle","MagicIdle","Parry","Block","RangedAttack","MagicAttack"]:
 		game.hero.play(StringName(clip),0.0)
 		assert(game.hero.current == StringName(clip), "clip: "+clip)
 		game.hero.anim.advance(0.1)
@@ -25,7 +25,10 @@ func run():
 			assert(actual.track_get_key_count(t) == source.track_get_key_count(t))
 			for k in source.track_get_key_count(t):
 				assert(actual.track_get_key_value(t,k).is_equal_approx(source.track_get_key_value(t,k)))
-	assert(game.hero._names[&"LateralRun"] != game.hero._names[&"Run"])
+	assert(not game.hero.has_clip(&"LateralRun"))
+	for direction in [[0,1],[-1,0],[1,0],[-1,1],[1,1]]:
+		assert(game.locomotion_clip(5.7,direction[0],direction[1]) == &"Run")
+		assert(game.locomotion_clip(2.55,direction[0],direction[1]) == &"Walk")
 	game.selected_class = 0
 	game.hp = 100
 	game.action_time = 0

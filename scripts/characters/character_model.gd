@@ -6,7 +6,7 @@ signal clip_finished(state: StringName)
 
 const SHARED := preload("res://scripts/characters/shared_animations.gd")
 const DATABASE := preload("res://scripts/race_db.gd")
-const LOOPING := ["CombatIdle", "RangedIdle", "MagicIdle", "Backpedal", "Idle", "Walk", "Run", "LateralWalk", "LateralRun", "Fall", "StrafeLeft", "StrafeRight", "DiagonalLeft", "DiagonalRight"]
+const LOOPING := ["CombatIdle", "RangedIdle", "MagicIdle", "Backpedal", "Idle", "Walk", "Run", "Fall", "StrafeLeft", "StrafeRight", "DiagonalLeft", "DiagonalRight"]
 const WANTED := [
 	"Idle", "Walk", "Run", "Jump", "Fall", "Land", "Attack_Slap", "Attack_Punch",
 	"Attack_Kick", "Shield_Block", "Cast_Spell", "Hit_React", "Death",
@@ -70,10 +70,6 @@ func setup(race_id: String, sex: String) -> bool:
 	if uses_fox:
 		_rebuild_gait(&"Walk", 22.0, 15.0, 22.0)
 		_rebuild_gait(&"Run", 33.0, 18.0, 36.0)
-	elif uses_marrow:
-		# Preserve native Marrow Walk/Jog. Only build separate fox-style lateral clips.
-		_build_lateral_gait()
-	if uses_reference_gait:
 		_build_strafe(&"StrafeLeft", -1.0)
 		_build_strafe(&"StrafeRight", 1.0)
 		_build_strafe(&"DiagonalLeft", -1.0, true)
@@ -152,10 +148,7 @@ func ref_speed(state: StringName) -> float:
 	if state == &"Backpedal":
 		return ref_speed(&"Walk")
 	if state in [&"DiagonalLeft", &"DiagonalRight"]:
-		return ref_speed(&"LateralRun" if uses_marrow else &"Run")
-	if state in [&"LateralWalk", &"LateralRun"] and _names.has(state):
-		var length := anim.get_animation(_names[state]).length
-		return 4.0 * leg_length * sin(deg_to_rad(33.0 if state == &"LateralRun" else 22.0)) / length
+		return ref_speed(&"Run")
 	if state in [&"StrafeLeft", &"StrafeRight"]:
 		return 2.5
 	if not SWING_DEG.has(state) or not has_clip(state):
@@ -177,13 +170,13 @@ func play(state: StringName, blend := 0.15, speed := 1.0, start := 0.0) -> void:
 	anim.speed_scale = speed
 	if current == state and anim.is_playing():
 		return
-	if uses_reference_gait and state in [&"Walk", &"Run", &"LateralWalk", &"LateralRun", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight", &"Backpedal"]:
-		if current in [&"Walk", &"Run", &"LateralWalk", &"LateralRun", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight", &"Backpedal"] and anim.is_playing() and start == 0.0:
+	if uses_reference_gait and state in [&"Walk", &"Run", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight", &"Backpedal"]:
+		if current in [&"Walk", &"Run", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight", &"Backpedal"] and anim.is_playing() and start == 0.0:
 			start = anim.current_animation_position / anim.current_animation_length * anim.get_animation(_names[state]).length
 			blend = maxf(blend, 0.20)
 		elif current == &"Idle":
 			blend = maxf(blend, 0.18)
-	elif uses_reference_gait and state == &"Idle" and current in [&"Walk", &"Run", &"LateralWalk", &"LateralRun", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight", &"Backpedal"]:
+	elif uses_reference_gait and state == &"Idle" and current in [&"Walk", &"Run", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight", &"Backpedal"]:
 		blend = maxf(blend, 0.22)
 	current = state
 	anim.play(_names[state], blend)
@@ -353,7 +346,7 @@ func _rebuild_gait(state: StringName, stride: float, arm_swing: float, elbow: fl
 		var frame := global_rest.basis.get_rotation_quaternion()
 		var anatomy := _gait_bone(bone_name)
 		var side := 1.0 if anatomy.ends_with(".L") else -1.0
-		var running := state in [&"Run", &"LateralRun"]
+		var running := state == &"Run"
 		for k in range(clip.track_get_key_count(track)-1, -1, -1):
 			clip.track_remove_key(track, k)
 		for k in range(97):
@@ -446,7 +439,7 @@ func _rebuild_gait(state: StringName, stride: float, arm_swing: float, elbow: fl
 			clip.rotation_track_insert_key(track, t, rotation.normalized())
 
 	if not hand_path.is_empty():
-		_add_relaxed_fingers(clip, hand_path, state in [&"Run", &"LateralRun"])
+		_add_relaxed_fingers(clip, hand_path, state == &"Run")
 
 
 func _add_relaxed_fingers(clip: Animation, hand_path: NodePath, running: bool) -> void:
@@ -500,23 +493,10 @@ func _run_curve(phase: float, times: Array, values: Array) -> float:
 	return float(values.back())
 
 
-func _build_lateral_gait() -> void:
-	var library := AnimationLibrary.new()
-	for pair in [[&"Walk",&"LateralWalk"],[&"Run",&"LateralRun"]]:
-		if not _names.has(pair[0]): continue
-		var clip := anim.get_animation(_names[pair[0]]).duplicate(true) as Animation
-		library.add_animation(pair[1],clip)
-		_names[pair[1]] = StringName("fox_lateral/"+String(pair[1]))
-	anim.add_animation_library(&"fox_lateral",library)
-	_rebuild_gait(&"LateralWalk",22.0,15.0,22.0)
-	_rebuild_gait(&"LateralRun",33.0,18.0,36.0)
-
-
 func _build_strafe(state: StringName, direction: float, diagonal: bool = false) -> void:
 	if not has_clip(&"Run"):
 		return
-	var base := &"LateralRun" if uses_marrow and _names.has(&"LateralRun") else &"Run"
-	var clip := anim.get_animation(_names[base]).duplicate(true) as Animation
+	var clip := anim.get_animation(_names[&"Run"]).duplicate(true) as Animation
 	clip.loop_mode = Animation.LOOP_LINEAR
 	for track in clip.get_track_count():
 		var bone_name := String(clip.track_get_path(track)).get_slice(":", 1)
