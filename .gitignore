@@ -1,0 +1,13 @@
+# Mapa externo: instalação local a partir do ZIP original.
+/addons/
+/env models/
+/terrain mat/
+/terrain_Data/
+/forest_world.tscn
+/forest_world.tscn.uid
+/forest_local.txt
+/forest_credits.txt
+# Cache local (arquivos já rastreados não são removidos por esta regra).
+/.godot/
+/.godot_backup/
+/$lib/

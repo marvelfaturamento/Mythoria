@@ -2,6 +2,9 @@ extends Node3D
 
 const Model = preload("res://scripts/characters/character_model.gd")
 const Spells = preload("res://scripts/spell_bar.gd")
+const Forest = preload("res://scripts/maps/forest_map.gd")
+var forest: Forest
+var spawn_point := Vector3.ZERO
 const STAGE_Y = 70.0
 const SEXES = ["M","F"]
 const TYPES = ["Masculino", "Feminino"]
@@ -209,6 +212,9 @@ func guardian(a):
 
 
 func land_height(x: float,z: float) -> float:
+	if forest:
+		var height := forest.height(x,z)
+		return height if is_finite(height) else spawn_point.y
 	var h = 0.0
 	for peak in [Vector3(-65,17,-75),Vector3(72,26,-73),Vector3(-78,13,56),Vector3(75,9,62)]:
 		var d = Vector2(x-peak.x,z-peak.z).length()
@@ -344,46 +350,56 @@ func world():
 	sun.light_color = Color("ffe4b4")
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 45
-	grove()
-	seed(142)
-	for i in range(48):
-		var p = Vector3(sin(i),0,cos(i))*randf_range(105,120)
-		part(self,p,Vector3(39,randf_range(19,54),43),"495370",3)
-	for i in range(900):
-		var p = Vector3(randf_range(-94,94),0,randf_range(-94,94))
-		if abs(p.x)<4 or p.length()<7 or absf(p.x-35.0-7.0*sin(p.z*0.045))<10: continue
-		if p.distance_to(Vector3(-47,0,-49))<17 or p.distance_to(Vector3(65,0,34))<17: continue
-		p.y = land_height(p.x,p.z)
-		var h = randf_range(3,8)
-		if i<300:
-			blocks.append(p)
-			part(self,p+Vector3.UP*h*0.22,Vector3(0.55,h*0.5,0.55),"664834",2)
-			for j in range(5):
-				var offset = Vector3(cos(j*2.4)*h*0.22,h*(0.46+j*0.072),sin(j*2.4)*h*0.22)
-				part(self,p+offset,Vector3(0.76,0.497,0.68)*h,["264335","385438","536536","6b703b","81743a"][j],3)
+	var candidate := Forest.new()
+	if candidate.load_map(self):
+		forest = candidate
+		spawn_point = Forest.SPAWN
+		spawn_point.y = land_height(spawn_point.x,spawn_point.z)
+		sun.directional_shadow_max_distance = 90
+	else:
+		grove()
+		seed(142)
+		for i in range(48):
+			var p = Vector3(sin(i),0,cos(i))*randf_range(105,120)
+			part(self,p,Vector3(39,randf_range(19,54),43),"495370",3)
+		for i in range(900):
+			var p = Vector3(randf_range(-94,94),0,randf_range(-94,94))
+			if abs(p.x)<4 or p.length()<7 or absf(p.x-35.0-7.0*sin(p.z*0.045))<10: continue
+			if p.distance_to(Vector3(-47,0,-49))<17 or p.distance_to(Vector3(65,0,34))<17: continue
+			p.y = land_height(p.x,p.z)
+			var h = randf_range(3,8)
+			if i<300:
+				blocks.append(p)
+				part(self,p+Vector3.UP*h*0.22,Vector3(0.55,h*0.5,0.55),"664834",2)
+				for j in range(5):
+					var offset = Vector3(cos(j*2.4)*h*0.22,h*(0.46+j*0.072),sin(j*2.4)*h*0.22)
+					part(self,p+offset,Vector3(0.76,0.497,0.68)*h,["264335","385438","536536","6b703b","81743a"][j],3)
+				for x in [-1,1]:
+					part(self,p+Vector3(0.48*x,h*0.35,0),Vector3(0.28,h*0.41,0.28),"57412d",2).rotation.z=-x*0.62
+			else:
+				part(self,p,Vector3(1.3,0.64,1.2),"869181" if i%4==0 else "527c44",3)
+		for i in range(210):
+			var p = Vector3([-1,1].pick_random()*randf_range(2.6,9),0,randf_range(-37,7))
+			part(self,p,Vector3(0.32,randf_range(0.35,0.94),0.3),"5c8539",1)
+			if i%2: part(self,p+Vector3.UP*0.24,Vector3.ONE*0.17,["faad42","f4dbcb","b687ea"].pick_random(),3)
+		for z in [4,-9,-21,-33]:
 			for x in [-1,1]:
-				part(self,p+Vector3(0.48*x,h*0.35,0),Vector3(0.28,h*0.41,0.28),"57412d",2).rotation.z=-x*0.62
-		else:
-			part(self,p,Vector3(1.3,0.64,1.2),"869181" if i%4==0 else "527c44",3)
-	for i in range(210):
-		var p = Vector3([-1,1].pick_random()*randf_range(2.6,9),0,randf_range(-37,7))
-		part(self,p,Vector3(0.32,randf_range(0.35,0.94),0.3),"5c8539",1)
-		if i%2: part(self,p+Vector3.UP*0.24,Vector3.ONE*0.17,["faad42","f4dbcb","b687ea"].pick_random(),3)
-	for z in [4,-9,-21,-33]:
-		for x in [-1,1]:
-			var p = Vector3(x*3.8,0,z)
-			blocks.append(p)
-			for j in range(5):
-				part(self,p+Vector3.UP*(0.59+1.2*j),Vector3(1.28,1.17,1.3),"767782" if j%2 else "939196")
-			for y in [0.4,5.9]:
-				part(self,p+Vector3.UP*y,Vector3(1.77,0.48,1.77),"585c6a")
-			part(self,p+Vector3(0,4,0.69),Vector3(0.93,2.95,0.08),"8a253c")
-			part(self,p+Vector3(0,4,0.75),Vector3(0.58,0.58,0.08),GOLD).rotation.z = PI/4
-			part(self,p+Vector3.UP*6.68,Vector3(0.9,1.5,0.9),ICE,1)
-		if z!=-21: arch(z)
+				var p = Vector3(x*3.8,0,z)
+				blocks.append(p)
+				for j in range(5):
+					part(self,p+Vector3.UP*(0.59+1.2*j),Vector3(1.28,1.17,1.3),"767782" if j%2 else "939196")
+				for y in [0.4,5.9]:
+					part(self,p+Vector3.UP*y,Vector3(1.77,0.48,1.77),"585c6a")
+				part(self,p+Vector3(0,4,0.69),Vector3(0.93,2.95,0.08),"8a253c")
+				part(self,p+Vector3(0,4,0.75),Vector3(0.58,0.58,0.08),GOLD).rotation.z = PI/4
+				part(self,p+Vector3.UP*6.68,Vector3(0.9,1.5,0.9),ICE,1)
+			if z!=-21: arch(z)
 	for p in [Vector3(0,0,-7),Vector3(2,0,-15),Vector3(-2,0,-18),Vector3(1,0,-26),Vector3(0,0,-30)]:
-		var a = pivot(self,p)
 		var big = p.z==-30
+		if forest:
+			p += spawn_point
+			p.y = land_height(p.x,p.z)
+		var a = pivot(self,p)
 		if big: a.scale = Vector3.ONE*1.75
 		for x in [-1,1]:
 			part(a,Vector3(0.24*x,0.38,0),Vector3(0.37,0.76,0.47),DARK)
@@ -562,6 +578,7 @@ func load_portraits():
 func creation():
 	close_items()
 	menu = true
+	if forest: forest.set_active(false)
 	face_view = false
 	preview = 0
 	shared_preview = false
@@ -773,8 +790,9 @@ func play():
 	menu = false
 	clear()
 	release_mouse()
+	if forest: forest.set_active(true)
 	# Transfer the same instance from the studio to the valley.
-	hero.position = Vector3.ZERO
+	hero.position = spawn_point
 	hero.rotation = Vector3.ZERO
 	hero.play(&"Idle",0.0)
 	hero.anim.advance(0)
@@ -824,7 +842,7 @@ func play():
 	spell_bar = Spells.new()
 	ui.add_child(spell_bar)
 	spell_bar.setup(cast, SKILL_NAMES[selected_class])
-	notice = centered(240,563,800,"Siga a trilha até o portão.",18,"ffffff")
+	notice = centered(240,563,800,"Explore a floresta e derrote os sentinelas." if forest else "Siga a trilha até o portão.",18,"ffffff")
 	txt(23,613,"Botão direito    Ataque básico",16,"ffdd99")
 	txt(23,645,"W/S   Mover     A/D   Girar     Q/E   Lado\nShift   Andar      R   Correr     Espaço   Pular",14)
 	var help = txt(830,535,"Defesa automática     T   Chuva\nEsc   Parar      F4   Trocar herói\nArraste com o mouse para girar",14)
@@ -906,7 +924,7 @@ func _input(e):
 				wet = not wet
 				rain.emitting = wet
 			KEY_SPACE:
-				if vy <= 0 and respawn_time <= 0 and hero.position.y <= maxf(land_height(hero.position.x,hero.position.z),-0.36)+0.28:
+				if vy <= 0 and respawn_time <= 0 and hero.position.y <= (forest.floor_at(hero.position,hero.position.y,get_world_3d().direct_space_state) if forest else maxf(land_height(hero.position.x,hero.position.z),-0.36))+0.28:
 					vy = 7.0
 					animate_action(&"Jump",0.28 if hero.uses_shared_gait else 0.78,1.25)
 			KEY_1, KEY_KP_1: cast(0)
@@ -1192,8 +1210,10 @@ func cast(i):
 		hp = minf(120+int(xp/100)*20,hp+60)
 	elif mode==5:
 		var dest = hero.position+Vector3(0,0,-9).rotated(Vector3.UP,face)
-		dest.x = clampf(dest.x,-90,90)
-		dest.z = clampf(dest.z,-90,90)
+		if forest: dest = forest.clamp_position(dest)
+		else:
+			dest.x = clampf(dest.x,-90,90)
+			dest.z = clampf(dest.z,-90,90)
 		dest.y = land_height(dest.x,dest.z)
 		hero.position = dest
 	elif mode==7:
@@ -1247,7 +1267,7 @@ func _process(dt):
 	if respawn_time>0:
 		respawn_time -= dt
 		if respawn_time<=0:
-			hero.position = Vector3.ZERO
+			hero.position = spawn_point
 			vy = 0
 			velocity = Vector3.ZERO
 			hp = 120 + int(xp/100)*20
@@ -1286,22 +1306,39 @@ func move_hero(dt):
 	var speed = 2.55 if Input.is_key_pressed(KEY_SHIFT) else (3.32 if forward<0 else 5.7)
 	if hero.uses_fox and not hero.uses_shared_gait and speed > 3.5: speed = 3.8
 	if hero.uses_fox and not hero.uses_shared_gait and side != 0 and forward == 0: speed = minf(speed, 2.8)
-	velocity=velocity.lerp(v*speed,1.0-exp(-dt*(17.0 if hero.position.y>0.0 else 25.0)))
+	velocity=velocity.lerp(v*speed,1.0-exp(-dt*(17.0 if hero.position.y>land_height(hero.position.x,hero.position.z)+0.10 else 25.0)))
 	if velocity.length()<0.022: velocity=Vector3.ZERO
 	var p = hero.position+velocity*dt
 	vy -= dt*18
 	var floor_y = land_height(p.x,p.z)
-	if absf(p.x-35.0-7.0*sin(p.z*0.045))<3.8: floor_y = maxf(floor_y,-0.36)
-	if absf(p.x-35.0-7.0*sin(p.z*0.045))<8.5:
-		for bridge_z in [-48,12,68]:
-			if absf(p.z-bridge_z)<2.0: floor_y = 0.24
+	if forest:
+		p = forest.clamp_position(p)
+		floor_y = forest.floor_at(p,hero.position.y,get_world_3d().direct_space_state)
+		if not is_finite(floor_y):
+			p = hero.position
+			floor_y = land_height(p.x,p.z)
+	else:
+		if absf(p.x-35.0-7.0*sin(p.z*0.045))<3.8: floor_y = maxf(floor_y,-0.36)
+		if absf(p.x-35.0-7.0*sin(p.z*0.045))<8.5:
+			for bridge_z in [-48,12,68]:
+				if absf(p.z-bridge_z)<2.0: floor_y = 0.24
 	p.y = maxf(floor_y,p.y+vy*dt)
 	if p.y<=floor_y: vy=0
-	p.x = clampf(p.x,-90,90)
-	p.z = clampf(p.z,-90,90)
+	if not forest:
+		p.x = clampf(p.x,-90,90)
+		p.z = clampf(p.z,-90,90)
 	for b in blocks:
 		var diff = Vector3(p.x,0,p.z)-b
 		if diff.length()<1.14: p+=diff.normalized()*(1.14-diff.length())
+	if forest:
+		var start := hero.position + Vector3.UP*0.65
+		var finish := Vector3(p.x,start.y,p.z)
+		if start.distance_to(finish)>0.001:
+			var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(start,finish+(finish-start).normalized()*0.3,2))
+			if not hit.is_empty() and absf(hit.normal.y)<0.6:
+				p.x = hero.position.x
+				p.z = hero.position.z
+				p.y = maxf(land_height(p.x,p.z),minf(p.y,hero.position.y))
 	var dist_step=((p-hero.position)*Vector3(1,0,1)).length()
 	hero.position = p
 	if combat_target != null and velocity.length() < 0.1 and turn_input == 0 and not hold_right:
@@ -1355,6 +1392,9 @@ func camera_follow(dt):
 		var along = delta.dot(back.normalized()*Vector3(1,0,1))/maxf(0.1,cos(pitch))
 		if along>1 and (delta-back*along*Vector3(1,0,1)).length()<1:
 			dist = minf(dist,maxf(1.2,along-1))
+	if forest:
+		var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(center,center+back*dist,6))
+		if not hit.is_empty(): dist = minf(dist,maxf(0.6,center.distance_to(hit.position)-0.25))
 	camera_arm=lerpf(camera_arm,dist,1-exp(-dt*(12.0 if dist<camera_arm else 4.8)))
 	cam.position = center+back*camera_arm
 	cam.look_at(center)
@@ -1421,7 +1461,7 @@ func enemies(dt):
 			a.rotation.y = atan2(diff.x,diff.z)
 			if d>1.65:
 				a.position += diff.normalized()*dt*2.25
-				a.position.y = absf(sin(clock*8))*0.12
+				a.position.y = (land_height(a.position.x,a.position.z) if forest else 0.0)+absf(sin(clock*8))*0.12
 			else:
 				m.wait -= dt
 				if m.wait<=0:
