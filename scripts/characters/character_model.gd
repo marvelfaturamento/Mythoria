@@ -271,7 +271,7 @@ func _rebuild_gait(state: StringName, stride: float, arm_swing: float, elbow: fl
 					angles = Vector3(2.5 * side * sin(p - 0.3), 2.0 * sin(p - 0.2), 1.2 * sin(p - 0.25))
 				"UpperLeg":
 					angles.x = stride * swing - 8.0 - lift * (14.0 if running else 8.0) - contact * (5.0 if running else 2.0)
-					angles.z = -side * (2.0 if running else 5.5) - roll * (0.35 if running else 1.0)
+					angles.z = -side * (7.0 if running else 5.5) - roll * (0.35 if running else 1.0)
 				"LowerLeg":
 					angles.x = recovery * (76.0 if running else 42.0) + 4.0 * maxf(0.0, side * support) + (15.0 if running else 5.0) * contact
 				"Foot":
@@ -321,7 +321,7 @@ func _rebuild_gait(state: StringName, stride: float, arm_swing: float, elbow: fl
 					var direction := skeleton.get_bone_global_rest(toe).origin - global_rest.origin
 					var yaw := atan2(direction.x, -direction.z)
 					if direction.z < -0.001:
-						var correction := Quaternion(Vector3.UP, clampf(yaw, -0.45, 0.45))
+						var correction := Quaternion(Vector3.UP, clampf(-yaw, -0.45, 0.45))
 						rotation = rotation * frame.inverse() * correction * frame
 			if bone_name.begins_with("Hand."):
 				# Twist around the wrist-to-fingers axis, not the world vertical.
