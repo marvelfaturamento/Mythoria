@@ -580,7 +580,7 @@ func _setup_tail() -> void:
 	var skin := model_mesh.skin.duplicate() as Skin
 	var hips_bind := -1
 	for i in skin.get_bind_count():
-		if skin.get_bind_name(i) == &"Hips" or skin.get_bind_bone(i) == hips:
+		if skin.get_bind_name(i) == &"Hips" or (skin.get_bind_name(i).is_empty() and skin.get_bind_bone(i) == hips):
 			hips_bind = i
 			break
 	if hips_bind < 0:
@@ -588,9 +588,9 @@ func _setup_tail() -> void:
 		return
 	var arrays := source.surface_get_arrays(0)
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-	var joints: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+	var joints := PackedInt32Array(arrays[Mesh.ARRAY_BONES])
 	var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
-	if vertices.is_empty() or joints.size() != vertices.size()*4:
+	if vertices.is_empty() or joints.size() < vertices.size()*4:
 		push_warning("Tail setup: unsupported weight stride "+str(joints.size())+"/"+str(vertices.size()))
 		return
 	var mesh_to_rig := skeleton.get_bone_global_rest(hips)*skin.get_bind_pose(hips_bind)
@@ -612,6 +612,7 @@ func _setup_tail() -> void:
 		tail_angles.append(Vector3.ZERO)
 		tail_rates.append(Vector3.ZERO)
 		parent = bone
+	var stride := int(joints.size()/vertices.size())
 	var changed := 0
 	for i in vertices.size():
 		var v := vertices[i]
@@ -622,7 +623,10 @@ func _setup_tail() -> void:
 		var lo := int(floor(segment))
 		var hi := mini(lo+1,3)
 		var blend := segment-lo
-		var offset := i*4
+		var offset := i*stride
+		for slot in stride:
+			joints[offset+slot] = hips_bind
+			weights[offset+slot] = 0.0
 		joints[offset] = hips_bind
 		joints[offset+1] = binds[lo]
 		joints[offset+2] = binds[hi]
@@ -639,7 +643,7 @@ func _setup_tail() -> void:
 	arrays[Mesh.ARRAY_BONES] = joints
 	arrays[Mesh.ARRAY_WEIGHTS] = weights
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays,[],{},Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if stride == 8 else 0)
 	mesh.surface_set_material(0,source.surface_get_material(0))
 	model_mesh.mesh = mesh
 	model_mesh.skin = null
