@@ -638,46 +638,81 @@ func _setup_tail() -> void:
 	for i in 4:
 		tail_angles.append(Vector3.ZERO)
 		tail_rates.append(Vector3.ZERO)
-	_refresh_tail_mesh()
+	tail_points.clear()
+	tail_old_points.clear()
 	print("Independent tail triangles: ",tail_indices.size()/3)
+
+var tail_points: Array[Vector3] = []
+var tail_old_points: Array[Vector3] = []
+var tail_segment_length := 0.13
 
 func _refresh_tail_mesh() -> void:
 	if not is_instance_valid(tail_mesh): return
-	var points := tail_base_vertices.duplicate()
-	var normals := tail_base_normals.duplicate()
-	for i in points.size():
-		var p := tail_base_vertices[i]
-		var weight := clampf((0.96-p.y)/0.65,0.0,1.0)
-		var q := Quaternion.from_euler(tail_angles[0]*weight + tail_angles[1]*weight*weight*0.5)
-		points[i] = tail_root + q*(p-tail_root)
-		normals[i] = q*tail_base_normals[i]
-	tail_surface[Mesh.ARRAY_VERTEX] = points
-	tail_surface[Mesh.ARRAY_NORMAL] = normals
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,tail_surface)
-	mesh.surface_set_material(0,tail_material)
+	if tail_points.is_empty():
+		for i in 7:
+			var p := tail_mesh.to_global(tail_root + Vector3(0.04*i,-tail_segment_length*i,-0.035*i)) if tail_mesh.is_inside_tree() else tail_root+Vector3(0.04*i,-tail_segment_length*i,-0.035*i)
+			tail_points.append(p)
+			tail_old_points.append(p)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 7:
+		var p := tail_mesh.to_local(tail_points[i]) if tail_mesh.is_inside_tree() else tail_points[i]
+		var other := tail_mesh.to_local(tail_points[mini(i+1,6)]) if tail_mesh.is_inside_tree() else tail_points[mini(i+1,6)]
+		var prev := tail_mesh.to_local(tail_points[maxi(i-1,0)]) if tail_mesh.is_inside_tree() else tail_points[maxi(i-1,0)]
+		var axis := (other-prev).normalized()
+		var u := axis.cross(Vector3.FORWARD).normalized()
+		if u.length()<0.1: u=Vector3.RIGHT
+		var v := axis.cross(u).normalized()
+		var radius := 0.035+0.12*sin(PI*float(i)/6.0)
+		if i==6: radius=0.008
+		for j in 12:
+			var angle := TAU*j/12.0
+			st.set_color(Color("c1b4ad").lerp(Color("eee0d6"),float(i)/6.0))
+			st.add_vertex(p+radius*(u*cos(angle)+v*sin(angle)))
+			if i>0:
+				var aa := (i-1)*12+j
+				var bb := (i-1)*12+(j+1)%12
+				for index in [aa,aa+12,bb,bb,aa+12,bb+12]: st.add_index(index)
+	st.generate_normals()
+	var mesh := st.commit()
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.roughness = 1.0
+	mesh.surface_set_material(0,mat)
 	tail_mesh.mesh = mesh
 
 func _update_tail(dt: float) -> void:
-	if not is_instance_valid(tail_mesh) or dt <= 0.0: return
+	if not is_instance_valid(tail_mesh) or dt<=0.0: return
 	var hips := skeleton.find_bone("Hips")
 	tail_mesh.transform = skeleton.get_bone_global_pose(hips)*tail_anchor
-	var pos := global_position
+	var root := tail_mesh.to_global(tail_root)
 	if not tail_ready:
-		tail_previous_position = pos
+		tail_points.clear()
+		tail_old_points.clear()
+		for i in 7:
+			var p := root+Vector3.DOWN*tail_segment_length*i
+			tail_points.append(p)
+			tail_old_points.append(p)
 		tail_ready = true
-		return
-	var velocity := (pos-tail_previous_position)/dt
-	var acceleration := global_basis.inverse()*(velocity-tail_previous_velocity)/dt
-	tail_previous_position = pos
-	tail_previous_velocity = velocity
 	var step := minf(dt,0.033)
-	for i in 2:
-		var target := Vector3(-0.12-clampf(acceleration.z*0.025,-0.6,0.6),0.0,clampf(acceleration.x*0.035,-0.8,0.8))
-		tail_rates[i] += ((target-tail_angles[i])* (15.0-i*4.0)-tail_rates[i]*4.0)*step
-		tail_angles[i] += tail_rates[i]*step
-		tail_angles[i] = tail_angles[i].clamp(Vector3(-0.8,-0.8,-0.8),Vector3(0.8,0.8,0.8))
-	tail_clock += dt
-	if tail_clock >= 0.05:
-		tail_clock = 0.0
-		_refresh_tail_mesh()
+	tail_points[0]=root
+	for i in range(1,7):
+		var p := tail_points[i]
+		tail_points[i] += (p-tail_old_points[i])*0.96+Vector3.DOWN*9.8*step*step
+		tail_old_points[i]=p
+	for iteration in 7:
+		tail_points[0]=root
+		for i in range(1,7):
+			var delta := tail_points[i]-tail_points[i-1]
+			var correction := delta.normalized()*(delta.length()-tail_segment_length)
+			tail_points[i]-=correction*(1.0 if i==1 else 0.5)
+			if i>1: tail_points[i-1]+=correction*0.5
+			for foot_name in ["Foot.L","Foot.R"]:
+				var foot := skeleton.find_bone(foot_name)
+				if foot<0: continue
+				var center := skeleton.to_global(skeleton.get_bone_global_pose(foot).origin)
+				var diff := tail_points[i]-center
+				if diff.length()<0.15 and diff.length()>0.001: tail_points[i]=center+diff.normalized()*0.15
+			tail_points[i].y=maxf(tail_points[i].y,global_position.y+0.04)
+	_refresh_tail_mesh()
