@@ -127,13 +127,16 @@ func ref_speed(state: StringName) -> float:
 	if not SWING_DEG.has(state) or not has_clip(state):
 		return 1.0
 	var seconds := anim.get_animation(_names[state]).length
-	return 4.0 * leg_length * sin(deg_to_rad(SWING_DEG[state])) / seconds
+	var stride_angle: float = SWING_DEG[state]
+	if uses_custom_art:
+		stride_angle = 33.0 if state == &"Run" else 22.0
+	return 4.0 * leg_length * sin(deg_to_rad(stride_angle)) / seconds
 
 
 func play(state: StringName, blend := 0.15, speed := 1.0, start := 0.0) -> void:
 	if anim == null or not has_clip(state):
 		return
-	anim.speed_scale = speed * (0.78 if uses_custom_art and state == &"Run" else 1.0)
+	anim.speed_scale = speed
 	if current == state and anim.is_playing():
 		return
 	if uses_custom_art and state in [&"Walk", &"Run"]:
@@ -239,7 +242,7 @@ func _rebuild_gait(state: StringName, stride: float, arm_swing: float, elbow: fl
 				var pos := rest.origin
 				if bone_name == "Hips":
 					pos.x += support * (0.014 if running else 0.024)
-					pos.y += (-0.035 + 0.029 * bounce) if running else (-0.018 + 0.015 * bounce)
+					pos.y += (-0.045 + 0.045 * bounce) if running else (-0.018 + 0.015 * bounce)
 				clip.position_track_insert_key(track, t, pos)
 				continue
 			# Flex the knee after toe-off, then extend it for contact.
@@ -247,7 +250,7 @@ func _rebuild_gait(state: StringName, stride: float, arm_swing: float, elbow: fl
 			var lift := pow(0.5 - 0.5 * support * side, 2.0)
 			var twist := (5.5 if running else 3.5) * sin(p)
 			var roll := 1.6 * cos(p - 0.15)
-			var lean := 12.0 if running else 3.0
+			var lean := 19.0 if running else 3.0
 			var angles := Vector3.ZERO
 			match bone_name.get_slice(".", 0):
 				"Hips":
@@ -268,9 +271,9 @@ func _rebuild_gait(state: StringName, stride: float, arm_swing: float, elbow: fl
 				"LowerLeg":
 					angles.x = recovery * (76.0 if running else 42.0) + 4.0 * maxf(0.0, side * support)
 				"Foot":
-					angles.x = -swing * 13.0 - recovery * 9.0
+					angles.x = -swing * (19.0 if running else 13.0) - recovery * 9.0
 				"Toes":
-					angles.x = -8.0 * pow(maxf(0.0, swing), 3.0)
+					angles.x = -(16.0 if running else 8.0) * pow(maxf(0.0, swing), 3.0)
 				"UpperArm":
 					angles.x = 5.0 - lean - arm_swing * side * sin(p - 0.10)
 					angles.z = -side * 21.0
