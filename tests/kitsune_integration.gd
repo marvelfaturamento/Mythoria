@@ -14,6 +14,9 @@ func run() -> void:
 		push_error("Altura ou esqueleto inesperado")
 		quit(1)
 		return
+	assert(m.uses_fox and m.uses_shared_gait)
+	for state in [&"Idle", &"Walk", &"Run", &"Jump", &"Attack_Punch"]:
+		assert(String(m._names[state]).begins_with("corvino_gameplay/"),state)
 	for clip in ["Idle","Walk","Run","Jump","Attack_Slap","Attack_Punch","Attack_Kick","Shield_Block","Cast_Spell","Hit_React","Death"]:
 		if not m.has_clip(clip):
 			push_error("Animação ausente: " + clip)
@@ -27,5 +30,5 @@ func run() -> void:
 		quit(1)
 		return
 	m.queue_free()
-	print("Kitsune masculino importado; feminino preservado.")
+	print("Kitsune masculino com biblioteca Corvino; feminino preservado.")
 	quit()

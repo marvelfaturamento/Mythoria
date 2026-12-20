@@ -32,8 +32,8 @@ Caudas, asas, dedos e anatomias não humanoides podem exigir rig adicional.
 Os tamanhos e texturas são preservados; diferenças anatômicas podem exigir
 ajustes visuais de peso ou articulações.
 
-Os modelos existentes utilizam o padrão Corvino, com exceção do Kitsune
-masculino personalizado, cuja movimentação e física da cauda já trabalhadas
-foram preservadas. Um novo GLB rigged para essa raça seguirá o padrão comum.
+Todos os modelos existentes utilizam o padrão Corvino, incluindo o Kitsune
+masculino personalizado. O sistema independente da cauda do Kitsune não é
+substituído pela biblioteca de movimentação.
 Uma raça totalmente nova ainda precisa ser registrada em `data/races/races.json`
 e sua apresentação no menu deve ser validada.

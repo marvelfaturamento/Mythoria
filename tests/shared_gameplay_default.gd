@@ -16,7 +16,6 @@ func run():
 			assert(m.setup(race,sex),race+" "+sex)
 			if race == "kitsune" and sex == "M":
 				assert(m.uses_fox)
-				continue
 			assert(m.uses_shared_gait,race+" "+sex+" não usa padrão Corvino")
 			for clip in ["Idle","Walk","Run","Backpedal","TurnLeft","TurnRight","Jump","Fall","Land","CombatIdle","RangedIdle","MagicIdle","Attack_Punch","Parry","Block","Death"]:
 				m.play(StringName(clip),0)
@@ -49,6 +48,6 @@ func run():
 		m.play(StringName(clip),0)
 		assert(m.current == StringName(clip),clip)
 		m.anim.advance(0.1)
-	print(count," personagens com biblioteca Corvino; Kitsune preservado; GLB sem animações: OK")
+	print(count," personagens com biblioteca Corvino, incluindo Kitsune; GLB sem animações: OK")
 	m.free()
 	quit()

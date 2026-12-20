@@ -66,6 +66,13 @@ func run():
 	game.selected_class = 0
 	game.equipped_items["Arma principal"] = {"parry":5.0}
 	assert(game.defense_stats().x == 15.0)
-	print("Locomoção, posturas e defesa automática: OK")
+	# Kitsune must also use the approved Corvino directional behavior.
+	assert(game.hero.setup("kitsune","M") and game.hero.uses_shared_gait)
+	for direction in [[0,1],[-1,0],[1,0],[-1,1],[1,1]]:
+		assert(game.locomotion_clip(5.7,direction[0],direction[1]) == &"Run")
+		assert(game.locomotion_clip(2.55,direction[0],direction[1]) == &"Walk")
+	assert(game.locomotion_clip(3.32,0,-1) == &"Backpedal")
+	assert(game.turn_in_place_clip(-1) == &"TurnLeft" and game.turn_in_place_clip(1) == &"TurnRight")
+	print("Locomoção, posturas e defesa automática: OK; controles Kitsune = Corvino")
 	game.free()
 	quit()

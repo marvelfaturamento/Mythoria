@@ -78,27 +78,28 @@ func setup(race_id: String, sex: String) -> bool:
 	if uses_marrow:
 		_install_marrow_aliases()
 		uses_shared_gait = true
-	elif not uses_fox and SHARED.compatible(skeleton):
+	elif SHARED.compatible(skeleton):
 		uses_shared_gait = _install_retargeted_gameplay()
 	if uses_shared_gait:
 		_build_reverse_walk()
 		_build_strafe(&"TurnLeft", -1.0)
 		_build_strafe(&"TurnRight", 1.0)
-	if uses_fox:
+	if uses_fox and not uses_shared_gait:
 		_rebuild_gait(&"Walk", 22.0, 15.0, 22.0)
 		_rebuild_gait(&"Run", 33.0, 18.0, 36.0)
 		_build_strafe(&"StrafeLeft", -1.0)
 		_build_strafe(&"StrafeRight", 1.0)
 		_build_strafe(&"DiagonalLeft", -1.0, true)
 		_build_strafe(&"DiagonalRight", 1.0, true)
-	if uses_fox:
+	if uses_fox and not uses_shared_gait:
 		_build_reverse_walk()
 		_build_combat_idle()
-		_setup_tail()
 		_refine_action(&"Jump", 0.16)
 		_rebuild_strike(&"Attack_Slap", 1.0)
 		_rebuild_strike(&"Attack_Punch", -1.0)
 		_refine_action(&"Attack_Kick", 0.10)
+	if uses_fox:
+		_setup_tail()
 	if not _names.has(&"Idle"):
 		push_error("Rig sem animação compatível: " + path)
 		_scene.free()
@@ -177,7 +178,7 @@ func ref_speed(state: StringName) -> float:
 		return 1.0
 	var seconds := anim.get_animation(_names[state]).length
 	var stride_angle: float = SWING_DEG[state]
-	if uses_fox:
+	if uses_fox and not uses_shared_gait:
 		stride_angle = 33.0 if state == &"Run" else 22.0
 	return 4.0 * leg_length * sin(deg_to_rad(stride_angle)) / seconds
 
