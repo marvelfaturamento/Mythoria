@@ -136,6 +136,14 @@ func play(state: StringName, blend := 0.15, speed := 1.0, start := 0.0) -> void:
 	anim.speed_scale = speed * (0.78 if uses_custom_art and state == &"Run" else 1.0)
 	if current == state and anim.is_playing():
 		return
+	if uses_custom_art and state in [&"Walk", &"Run"]:
+		if current in [&"Walk", &"Run"] and anim.is_playing() and start == 0.0:
+			start = anim.current_animation_position / anim.current_animation_length * anim.get_animation(_names[state]).length
+			blend = maxf(blend, 0.20)
+		elif current == &"Idle":
+			blend = maxf(blend, 0.18)
+	elif uses_custom_art and state == &"Idle" and current in [&"Walk", &"Run"]:
+		blend = maxf(blend, 0.22)
 	current = state
 	anim.play(_names[state], blend)
 	if start > 0.0:
@@ -211,33 +219,58 @@ func _rebuild_gait(state: StringName, stride: float, arm_swing: float, elbow: fl
 			continue
 		var rest := skeleton.get_bone_rest(bone)
 		var global_rest := skeleton.get_bone_global_rest(bone)
-		var axis := (global_rest.basis.inverse() * Vector3.RIGHT).normalized()
+		var frame := global_rest.basis.get_rotation_quaternion()
 		var side := 1.0 if bone_name.ends_with(".L") else -1.0
+		var running := state == &"Run"
 		for k in range(clip.track_get_key_count(track)-1, -1, -1):
 			clip.track_remove_key(track, k)
-		for k in range(33):
-			var phase := TAU * float(k) / 32.0
-			var swing := sin(phase) * side
-			var angle := 0.0
+		for k in range(49):
+			var t := duration * k / 48.0
+			var p := TAU * k / 48.0
+			var swing := sin(p) * side
+			var support := cos(p)
+			var bounce := cos(2.0 * p)
 			if kind == Animation.TYPE_POSITION_3D:
 				var pos := rest.origin
 				if bone_name == "Hips":
-					pos.y += (0.025 if state == &"Walk" else 0.055) * (1.0-cos(phase*2.0))
-				clip.position_track_insert_key(track, duration*float(k)/32.0, pos)
+					pos.x += support * (0.014 if running else 0.024)
+					pos.y += (-0.035 + 0.029 * bounce) if running else (-0.018 + 0.015 * bounce)
+				clip.position_track_insert_key(track, t, pos)
 				continue
-			if bone_name.begins_with("UpperLeg"):
-				angle = stride * swing
-			elif bone_name.begins_with("LowerLeg"):
-				angle = maxf(0.0, -swing) * (22.0 if state == &"Walk" else 40.0)
-			elif bone_name.begins_with("UpperArm"):
-				angle = -arm_swing * swing
-			elif bone_name.begins_with("LowerArm"):
-				angle = -elbow - 5.0 * swing
-			elif bone_name.begins_with("Foot"):
-				angle = -10.0 * swing
-			var rotation := rest.basis.get_rotation_quaternion() * Quaternion(axis, deg_to_rad(angle))
-			if bone_name.begins_with("UpperArm") or bone_name.begins_with("UpperLeg"):
-				var inward_axis := (global_rest.basis.inverse() * Vector3.BACK).normalized()
-				var inward := -side * (13.0 if bone_name.begins_with("UpperArm") else 4.0)
-				rotation = rest.basis.get_rotation_quaternion() * Quaternion(inward_axis, deg_to_rad(inward)) * Quaternion(axis, deg_to_rad(angle))
-			clip.rotation_track_insert_key(track, duration*float(k)/32.0, rotation.normalized())
+			# Flex the knee after toe-off, then extend it for contact.
+			var recovery := pow(0.5 - 0.5 * side * cos(p + 0.42), 3.0)
+			var lift := pow(0.5 - 0.5 * support * side, 2.0)
+			var twist := (5.0 if running else 3.5) * sin(p)
+			var roll := 1.6 * cos(p - 0.15)
+			var lean := 7.0 if running else 3.0
+			var angles := Vector3.ZERO
+			match bone_name.get_slice(".", 0):
+				"Hips":
+					angles = Vector3(0.0, twist, roll)
+				"Spine":
+					angles = Vector3(lean * 0.6 + bounce * 0.8, -twist, -roll)
+				"Chest":
+					angles = Vector3(lean * 0.4, -twist, -roll * 0.6)
+				"Neck", "Head":
+					angles = Vector3(-lean * 0.45 - bounce * 0.35, twist * 0.45, roll * 0.25)
+				"Shoulder":
+					angles.z = 2.0 * sin(p - 0.25)
+				"UpperLeg":
+					angles.x = stride * swing - 8.0 - lift * (14.0 if running else 8.0)
+					angles.z = -side * 5.5 - roll
+				"LowerLeg":
+					angles.x = recovery * (43.0 if running else 27.0) + 4.0 * maxf(0.0, side * support)
+				"Foot":
+					angles.x = -swing * 13.0 - recovery * 9.0
+				"Toes":
+					angles.x = -8.0 * pow(maxf(0.0, swing), 3.0)
+				"UpperArm":
+					angles.x = 5.0 - lean - arm_swing * side * sin(p - 0.10)
+					angles.z = -side * 15.0
+				"LowerArm":
+					angles.x = -elbow - 8.0 * side * sin(p - 0.48)
+				"Hand":
+					angles.x = 4.0 * side * sin(p - 0.85)
+			var delta := Quaternion.from_euler(angles * (PI / 180.0))
+			var rotation := rest.basis.get_rotation_quaternion() * frame.inverse() * delta * frame
+			clip.rotation_track_insert_key(track, t, rotation.normalized())
