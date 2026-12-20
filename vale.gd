@@ -1284,7 +1284,7 @@ func move_hero(dt):
 			if hero.uses_custom_art and turn_input != 0:
 				hero.play(&"StrafeRight" if turn_input > 0 else &"StrafeLeft",0.15,0.65)
 			else:
-				hero.play(&"CombatIdle" if combat_target != null and hero.has_clip(&"CombatIdle") else &"Idle",0.17)
+				hero.play(&"CombatIdle" if combat_target != null and hero.has_clip(&"CombatIdle") and hero.position.distance_to(combat_target.node.position) <= 3.35 and vy == 0 else &"Idle",0.17)
 		else:
 			var clip = &"Run" if speed_now>3.5 else &"Walk"
 			if hero.uses_custom_art and forward < 0 and side == 0:
