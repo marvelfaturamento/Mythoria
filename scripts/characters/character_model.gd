@@ -208,6 +208,11 @@ func _rebuild_gait(state: StringName, stride: float, arm_swing: float, elbow: fl
 	var duration := clip.length
 	if duration <= 0.0:
 		return
+	var hand_path := NodePath("")
+	for track in clip.get_track_count():
+		if String(clip.track_get_path(track)).ends_with(":Hand.L"):
+			hand_path = clip.track_get_path(track)
+			break
 	for track in clip.get_track_count():
 		var track_path := String(clip.track_get_path(track))
 		var bone_name := track_path.get_slice(":", 1)
@@ -242,19 +247,19 @@ func _rebuild_gait(state: StringName, stride: float, arm_swing: float, elbow: fl
 			var lift := pow(0.5 - 0.5 * support * side, 2.0)
 			var twist := (5.5 if running else 3.5) * sin(p)
 			var roll := 1.6 * cos(p - 0.15)
-			var lean := 7.0 if running else 3.0
+			var lean := 12.0 if running else 3.0
 			var angles := Vector3.ZERO
 			match bone_name.get_slice(".", 0):
 				"Hips":
 					angles = Vector3(0.0, twist, roll)
 				"Spine":
-					angles = Vector3(lean * 0.6 + bounce * 0.8, -twist * 0.8, -roll)
+					angles = Vector3(-lean * 0.6 + bounce * 0.8, -twist * 0.8, -roll)
 				"Chest":
-					angles = Vector3(lean * 0.4, -twist * 0.9, -roll * 0.6)
+					angles = Vector3(-lean * 0.4, -twist * 0.9, -roll * 0.6)
 				"Neck":
-					angles = Vector3(-lean * 0.35 + 1.2 * sin(2.0 * p - 0.4), twist * 0.22, roll * 0.35)
+					angles = Vector3(lean * 0.35 + 1.2 * sin(2.0 * p - 0.4), twist * 0.22, roll * 0.35)
 				"Head":
-					angles = Vector3(-lean * 0.35 + 1.5 * sin(2.0 * p - 0.7), twist * 0.18, 1.1 * sin(p - 0.5))
+					angles = Vector3(lean * 0.35 + 1.5 * sin(2.0 * p - 0.7), twist * 0.18, 1.1 * sin(p - 0.5))
 				"Shoulder":
 					angles = Vector3(2.5 * side * sin(p - 0.3), 2.0 * sin(p - 0.2), 1.2 * sin(p - 0.25))
 				"UpperLeg":
@@ -280,5 +285,39 @@ func _rebuild_gait(state: StringName, stride: float, arm_swing: float, elbow: fl
 			var rotation := rest.basis.get_rotation_quaternion() * frame.inverse() * delta * frame
 			if bone_name.begins_with("Hand."):
 				# Twist around the wrist-to-fingers axis, not the world vertical.
-				rotation = rotation * Quaternion(Vector3.UP, deg_to_rad(-side * 65.0))
+				rotation = rotation * Quaternion(Vector3.UP, deg_to_rad(side * 25.0))
 			clip.rotation_track_insert_key(track, t, rotation.normalized())
+
+	if not hand_path.is_empty():
+		_add_relaxed_fingers(clip, hand_path, state == &"Run")
+
+
+func _add_relaxed_fingers(clip: Animation, hand_path: NodePath, running: bool) -> void:
+	for side_name in ["Left", "Right"]:
+		var hand := skeleton.find_bone("Hand.L" if side_name == "Left" else "Hand.R")
+		if hand < 0:
+			continue
+		var index := skeleton.find_bone(side_name + "HandIndex1")
+		var pinky := skeleton.find_bone(side_name + "HandPinky1")
+		if index < 0 or pinky < 0:
+			continue
+		var across := (skeleton.get_bone_global_rest(index).origin - skeleton.get_bone_global_rest(pinky).origin).normalized()
+		for finger in ["Index", "Middle", "Ring", "Pinky"]:
+			for joint in range(1, 4):
+				var name := side_name + "Hand" + finger + str(joint)
+				var bone := skeleton.find_bone(name)
+				if bone < 0:
+					continue
+				var rest := skeleton.get_bone_rest(bone)
+				var axis := (skeleton.get_bone_global_rest(bone).basis.inverse() * across).normalized()
+				var angle := (35.0 if running else 12.0) * (1.0 if side_name == "Left" else -1.0)
+				var track_path := NodePath(String(hand_path).get_slice(":", 0) + ":" + name)
+				var track := clip.find_track(track_path, Animation.TYPE_ROTATION_3D)
+				if track < 0:
+					track = clip.add_track(Animation.TYPE_ROTATION_3D)
+					clip.track_set_path(track, track_path)
+				for k in range(clip.track_get_key_count(track)-1, -1, -1):
+					clip.track_remove_key(track, k)
+				var q := (rest.basis.get_rotation_quaternion() * Quaternion(axis, deg_to_rad(angle))).normalized()
+				clip.rotation_track_insert_key(track, 0.0, q)
+				clip.rotation_track_insert_key(track, clip.length, q)
