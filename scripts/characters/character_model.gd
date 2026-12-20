@@ -246,7 +246,7 @@ func _rebuild_gait(state: StringName, stride: float, arm_swing: float, elbow: fl
 				var pos := rest.origin
 				if bone_name == "Hips":
 					pos.x += support * (0.014 if running else 0.024)
-					pos.y += _run_curve(step_phase, [0.0, 0.22, 0.48, 0.72, 1.0], [0.005, -0.045, -0.005, 0.055, 0.005]) if running else (-0.018 + 0.015 * bounce)
+					pos.y += _run_curve(step_phase, [0.0, 0.22, 0.48, 0.72, 1.0], [0.005, -0.026, 0.002, 0.036, 0.005]) if running else (-0.018 + 0.015 * bounce)
 				clip.position_track_insert_key(track, t, pos)
 				continue
 			# Flex the knee after toe-off, then extend it for contact.
@@ -301,15 +301,15 @@ func _rebuild_gait(state: StringName, stride: float, arm_swing: float, elbow: fl
 					"Chest":
 						angles = Vector3(6.0, -6.0 * cos(p - 0.7), -1.2 * sin(p - 0.6))
 					"UpperLeg":
-						angles.x = _run_curve(leg_phase, phases, [-34.0, -23.0, 5.0, 26.0, 18.0, -9.0, -43.0, -45.0, -34.0])
+						angles.x = _run_curve(leg_phase, phases, [-31.0, -22.0, 3.0, 22.0, 17.0, -9.0, -37.0, -40.0, -31.0])
 					"LowerLeg":
-						angles.x = _run_curve(leg_phase, phases, [12.0, 36.0, 20.0, 12.0, 62.0, 94.0, 67.0, 24.0, 12.0])
+						angles.x = _run_curve(leg_phase, phases, [15.0, 29.0, 23.0, 16.0, 55.0, 82.0, 64.0, 29.0, 15.0])
 						# Bring the recovering shin toward the midline without changing the thigh.
 						angles.z = -side * _run_curve(leg_phase, phases, [2.0, 2.0, 3.0, 4.0, 9.0, 14.0, 11.0, 4.0, 2.0])
 					"Foot":
-						angles.x = _run_curve(leg_phase, phases, [-8.0, -16.0, -9.0, 24.0, 30.0, 12.0, -10.0, -12.0, -8.0])
+						angles.x = _run_curve(leg_phase, phases, [-8.0, -12.0, -6.0, 18.0, 23.0, 12.0, -7.0, -10.0, -8.0])
 					"Toes":
-						angles.x = _run_curve(leg_phase, phases, [0.0, 0.0, -7.0, -24.0, -12.0, 0.0, 0.0, 0.0, 0.0])
+						angles.x = _run_curve(leg_phase, phases, [0.0, 0.0, -6.0, -17.0, -10.0, 0.0, 0.0, 0.0, 0.0])
 					"UpperArm":
 						angles.x = _run_curve(arm_phase, phases, [16.0, 12.0, -5.0, -23.0, -30.0, -23.0, -4.0, 13.0, 16.0])
 					"LowerArm":
