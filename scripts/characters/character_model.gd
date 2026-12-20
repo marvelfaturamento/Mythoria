@@ -568,105 +568,100 @@ var tail_previous_velocity := Vector3.ZERO
 var tail_ready := false
 var tail_debug_time := 0.0
 
+var tail_mesh: MeshInstance3D
+var tail_base_vertices := PackedVector3Array()
+var tail_base_normals := PackedVector3Array()
+var tail_surface: Array = []
+var tail_material: Material
+var tail_root := Vector3(0.08,0.94,-0.16)
+var tail_clock := 0.0
+var tail_anchor := Transform3D.IDENTITY
+
 func _setup_tail() -> void:
 	tail_bones.clear()
 	tail_angles.clear()
 	tail_rates.clear()
 	tail_ready = false
-	var hips := skeleton.find_bone("Hips")
 	var source := model_mesh.mesh as ArrayMesh
-	if hips < 0 or source == null or source.get_surface_count() != 1:
-		push_warning("Tail setup: unsupported mesh")
-		return
-	var skin := model_mesh.skin.duplicate() as Skin
-	var hips_bind := -1
-	for i in skin.get_bind_count():
-		if skin.get_bind_name(i) == &"Hips" or (skin.get_bind_name(i).is_empty() and skin.get_bind_bone(i) == hips):
-			hips_bind = i
-			break
-	if hips_bind < 0:
-		push_warning("Tail setup: hips bind missing")
-		return
+	if source == null or source.get_surface_count() != 1: return
 	var arrays := source.surface_get_arrays(0)
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-	var joints := PackedInt32Array(arrays[Mesh.ARRAY_BONES])
-	var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
-	if vertices.is_empty() or joints.size() < vertices.size()*4:
-		push_warning("Tail setup: unsupported weight stride "+str(joints.size())+"/"+str(vertices.size()))
-		return
-	var mesh_to_rig := skeleton.get_bone_global_rest(hips)*skin.get_bind_pose(hips_bind)
-	var centers := [Vector3(0.08,0.94,-0.16),Vector3(0.16,0.74,-0.24),Vector3(0.27,0.53,-0.25),Vector3(0.34,0.34,-0.23)]
-	var binds: Array[int] = []
-	var parent := hips
-	for i in centers.size():
-		var name := "DynamicTail"+str(i)
-		skeleton.add_bone(name)
-		var bone := skeleton.find_bone(name)
-		skeleton.set_bone_parent(bone,parent)
-		var global_rest := Transform3D(Basis.IDENTITY,mesh_to_rig*centers[i])
-		skeleton.set_bone_rest(bone,skeleton.get_bone_global_rest(parent).affine_inverse()*global_rest)
-		skeleton.reset_bone_pose(bone)
-		binds.append(skin.get_bind_count())
-		skin.add_bind(bone,global_rest.affine_inverse()*mesh_to_rig)
-		skin.set_bind_name(skin.get_bind_count()-1,name)
-		tail_bones.append(bone)
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	if indices.is_empty(): return
+	var body_indices := PackedInt32Array()
+	var tail_indices := PackedInt32Array()
+	for i in range(0,indices.size(),3):
+		var center := (vertices[indices[i]]+vertices[indices[i+1]]+vertices[indices[i+2]])/3.0
+		var is_tail := center.y > 0.18 and center.y < 0.98 and center.x > -0.025 and center.z < -0.15
+		for j in 3:
+			if is_tail: tail_indices.append(indices[i+j])
+			else: body_indices.append(indices[i+j])
+	if tail_indices.is_empty(): return
+	var body_arrays := arrays.duplicate()
+	body_arrays[Mesh.ARRAY_INDEX] = body_indices
+	var stride := int(PackedInt32Array(arrays[Mesh.ARRAY_BONES]).size()/vertices.size())
+	var body := ArrayMesh.new()
+	body.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,body_arrays,[],{},Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if stride == 8 else 0)
+	tail_material = source.surface_get_material(0)
+	body.surface_set_material(0,tail_material)
+	# Compact the detached surface so only its own vertices are updated.
+	var remap := {}
+	var uv := PackedVector2Array()
+	var original_uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var original_normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var compact_indices := PackedInt32Array()
+	tail_base_vertices.clear()
+	tail_base_normals.clear()
+	for old in tail_indices:
+		if not remap.has(old):
+			remap[old] = tail_base_vertices.size()
+			tail_base_vertices.append(vertices[old])
+			tail_base_normals.append(original_normals[old])
+			uv.append(original_uv[old])
+		compact_indices.append(remap[old])
+	tail_surface.resize(Mesh.ARRAY_MAX)
+	tail_surface[Mesh.ARRAY_VERTEX] = tail_base_vertices
+	tail_surface[Mesh.ARRAY_NORMAL] = tail_base_normals
+	tail_surface[Mesh.ARRAY_TEX_UV] = uv
+	tail_surface[Mesh.ARRAY_INDEX] = compact_indices
+	var hips := skeleton.find_bone("Hips")
+	if hips < 0: return
+	var skin := model_mesh.skin
+	for i in skin.get_bind_count():
+		if skin.get_bind_name(i) == &"Hips" or (skin.get_bind_name(i).is_empty() and skin.get_bind_bone(i)==hips):
+			tail_anchor = skin.get_bind_pose(i)
+			break
+	model_mesh.mesh = body
+	tail_mesh = MeshInstance3D.new()
+	tail_mesh.name = "IndependentTail"
+	skeleton.add_child(tail_mesh)
+	for i in 4:
 		tail_angles.append(Vector3.ZERO)
 		tail_rates.append(Vector3.ZERO)
-		parent = bone
-	var stride := int(joints.size()/vertices.size())
-	var changed := 0
-	for i in vertices.size():
-		var v := vertices[i]
-		if v.y < 0.18 or v.y > 0.99 or v.x < -0.025 or v.z > -0.15: continue
-		var amount := smoothstep(0.15,0.23,-v.z)*(1.0-smoothstep(0.84,0.99,v.y))
-		if amount < 0.01: continue
-		var segment := clampf((0.94-v.y)/0.20,0.0,3.0)
-		var lo := int(floor(segment))
-		var hi := mini(lo+1,3)
-		var blend := segment-lo
-		var offset := i*stride
-		for slot in stride:
-			joints[offset+slot] = hips_bind
-			weights[offset+slot] = 0.0
-		joints[offset] = hips_bind
-		joints[offset+1] = binds[lo]
-		joints[offset+2] = binds[hi]
-		joints[offset+3] = hips_bind
-		weights[offset] = 1.0-amount
-		weights[offset+1] = amount*(1.0-blend)
-		weights[offset+2] = amount*blend
-		weights[offset+3] = 0.0
-		changed += 1
-	if changed == 0:
-		push_warning("Dynamic tail: no vertices selected")
-		return
-	print("Dynamic tail vertices: ",changed)
-	arrays[Mesh.ARRAY_BONES] = joints
-	arrays[Mesh.ARRAY_WEIGHTS] = weights
+	_refresh_tail_mesh()
+	print("Independent tail triangles: ",tail_indices.size()/3)
+
+func _refresh_tail_mesh() -> void:
+	if not is_instance_valid(tail_mesh): return
+	var points := tail_base_vertices.duplicate()
+	var normals := tail_base_normals.duplicate()
+	for i in points.size():
+		var p := tail_base_vertices[i]
+		var weight := clampf((0.96-p.y)/0.65,0.0,1.0)
+		var q := Quaternion.from_euler(tail_angles[0]*weight + tail_angles[1]*weight*weight*0.5)
+		points[i] = tail_root + q*(p-tail_root)
+		normals[i] = q*tail_base_normals[i]
+	tail_surface[Mesh.ARRAY_VERTEX] = points
+	tail_surface[Mesh.ARRAY_NORMAL] = normals
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays,[],{},Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if stride == 8 else 0)
-	mesh.surface_set_material(0,source.surface_get_material(0))
-	model_mesh.mesh = mesh
-	model_mesh.skin = null
-	model_mesh.skeleton = model_mesh.get_path_to(skeleton)
-	model_mesh.skin = skin
-	skeleton.force_update_all_bone_transforms()
-	# Recreate the renderer instance after changing the skeleton bind count.
-	var old_mesh := model_mesh
-	var replacement := MeshInstance3D.new()
-	replacement.name = "TailSkinnedMesh"
-	replacement.mesh = mesh
-	replacement.skin = skin
-	replacement.transform = old_mesh.transform
-	replacement.custom_aabb = old_mesh.custom_aabb
-	replacement.material_override = old_mesh.material_override
-	skeleton.add_child(replacement)
-	replacement.skeleton = NodePath("..")
-	old_mesh.hide()
-	model_mesh = replacement
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,tail_surface)
+	mesh.surface_set_material(0,tail_material)
+	tail_mesh.mesh = mesh
 
 func _update_tail(dt: float) -> void:
-	if tail_bones.is_empty() or dt <= 0.0: return
+	if not is_instance_valid(tail_mesh) or dt <= 0.0: return
+	var hips := skeleton.find_bone("Hips")
+	tail_mesh.transform = skeleton.get_bone_global_pose(hips)*tail_anchor
 	var pos := global_position
 	if not tail_ready:
 		tail_previous_position = pos
@@ -677,32 +672,12 @@ func _update_tail(dt: float) -> void:
 	tail_previous_position = pos
 	tail_previous_velocity = velocity
 	var step := minf(dt,0.033)
-	tail_debug_time += dt
-	if tail_debug_time >= 3.0:
-		tail_debug_time = 0.0
-		print("Tail physics: ",tail_angles," skin binds: ",model_mesh.skin.get_bind_count()," skeleton: ",model_mesh.skeleton)
-	for i in tail_bones.size():
-		var target := Vector3(-0.24-clampf(acceleration.z*0.035,-0.75,0.75),clampf(-acceleration.x*0.018,-0.5,0.5),clampf(acceleration.x*0.04,-0.85,0.85))
-		target.x += clampf(acceleration.y*0.005,-0.18,0.18)
-		if i>0: target += tail_angles[i-1]*0.35
-		tail_rates[i] += ((target-tail_angles[i])*19.0-tail_rates[i]*4.0)*step
+	for i in 2:
+		var target := Vector3(-0.12-clampf(acceleration.z*0.025,-0.6,0.6),0.0,clampf(acceleration.x*0.035,-0.8,0.8))
+		tail_rates[i] += ((target-tail_angles[i])* (15.0-i*4.0)-tail_rates[i]*4.0)*step
 		tail_angles[i] += tail_rates[i]*step
-		var bone := tail_bones[i]
-		var parent := skeleton.get_bone_parent(bone)
-		var pose := skeleton.get_bone_global_pose(parent)*skeleton.get_bone_rest(bone)
-		var tip := pose.origin + pose.basis * Vector3(0,-0.17,-0.03)
-		for foot_name in ["Foot.L","Foot.R"]:
-			var foot := skeleton.find_bone(foot_name)
-			if foot < 0: continue
-			var delta := tip-skeleton.get_bone_global_pose(foot).origin
-			if delta.length() < 0.24:
-				var push := (0.24-delta.length())/0.24
-				var direction := signf(delta.x)
-				if direction == 0.0: direction = 1.0 if foot_name == "Foot.R" else -1.0
-				tail_rates[i].z += direction*push*18.0*step
 		tail_angles[i] = tail_angles[i].clamp(Vector3(-0.8,-0.8,-0.8),Vector3(0.8,0.8,0.8))
-		pose.basis = pose.basis * Basis.from_euler(tail_angles[i])
-		var local_pose := skeleton.get_bone_global_pose(parent).affine_inverse()*pose
-		skeleton.set_bone_pose_position(bone,local_pose.origin)
-		skeleton.set_bone_pose_rotation(bone,local_pose.basis.get_rotation_quaternion())
-		skeleton.force_update_all_bone_transforms()
+	tail_clock += dt
+	if tail_clock >= 0.05:
+		tail_clock = 0.0
+		_refresh_tail_mesh()
