@@ -59,8 +59,8 @@ func setup(race_id: String, sex: String) -> bool:
 	_measure_leg()
 	_resolve_names()
 	if uses_custom_art:
-		_rebuild_gait(&"Walk", 19.0, 12.0, 15.0)
-		_rebuild_gait(&"Run", 29.0, 21.0, 32.0)
+		_rebuild_gait(&"Walk", 22.0, 15.0, 22.0)
+		_rebuild_gait(&"Run", 36.0, 27.0, 52.0)
 	anim.animation_finished.connect(_on_finished)
 	add_child(_scene)
 	play(&"Idle", 0.0)
@@ -240,7 +240,7 @@ func _rebuild_gait(state: StringName, stride: float, arm_swing: float, elbow: fl
 			# Flex the knee after toe-off, then extend it for contact.
 			var recovery := pow(0.5 - 0.5 * side * cos(p + 0.42), 3.0)
 			var lift := pow(0.5 - 0.5 * support * side, 2.0)
-			var twist := (5.0 if running else 3.5) * sin(p)
+			var twist := (9.0 if running else 4.5) * sin(p)
 			var roll := 1.6 * cos(p - 0.15)
 			var lean := 7.0 if running else 3.0
 			var angles := Vector3.ZERO
@@ -248,9 +248,9 @@ func _rebuild_gait(state: StringName, stride: float, arm_swing: float, elbow: fl
 				"Hips":
 					angles = Vector3(0.0, twist, roll)
 				"Spine":
-					angles = Vector3(lean * 0.6 + bounce * 0.8, -twist, -roll)
+					angles = Vector3(lean * 0.6 + bounce * 0.8, -twist * 0.8, -roll)
 				"Chest":
-					angles = Vector3(lean * 0.4, -twist, -roll * 0.6)
+					angles = Vector3(lean * 0.4, -twist * 0.9, -roll * 0.6)
 				"Neck", "Head":
 					angles = Vector3(-lean * 0.45 - bounce * 0.35, twist * 0.45, roll * 0.25)
 				"Shoulder":
@@ -259,7 +259,7 @@ func _rebuild_gait(state: StringName, stride: float, arm_swing: float, elbow: fl
 					angles.x = stride * swing - 8.0 - lift * (14.0 if running else 8.0)
 					angles.z = -side * 5.5 - roll
 				"LowerLeg":
-					angles.x = recovery * (43.0 if running else 27.0) + 4.0 * maxf(0.0, side * support)
+					angles.x = recovery * (76.0 if running else 42.0) + 4.0 * maxf(0.0, side * support)
 				"Foot":
 					angles.x = -swing * 13.0 - recovery * 9.0
 				"Toes":
@@ -267,10 +267,13 @@ func _rebuild_gait(state: StringName, stride: float, arm_swing: float, elbow: fl
 				"UpperArm":
 					angles.x = 5.0 - lean - arm_swing * side * sin(p - 0.10)
 					angles.z = -side * 15.0
+					angles.y = side * 8.0
 				"LowerArm":
-					angles.x = -elbow - 8.0 * side * sin(p - 0.48)
+					angles.x = -elbow - 12.0 * side * sin(p - 0.48)
+					angles.y = side * 55.0
 				"Hand":
-					angles.x = 4.0 * side * sin(p - 0.85)
+					angles.x = 5.0 * side * sin(p - 0.85)
+					angles.y = side * 12.0
 			var delta := Quaternion.from_euler(angles * (PI / 180.0))
 			var rotation := rest.basis.get_rotation_quaternion() * frame.inverse() * delta * frame
 			clip.rotation_track_insert_key(track, t, rotation.normalized())
