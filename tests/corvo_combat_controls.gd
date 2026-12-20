@@ -29,6 +29,16 @@ func run():
 	for direction in [[0,1],[-1,0],[1,0],[-1,1],[1,1]]:
 		assert(game.locomotion_clip(5.7,direction[0],direction[1]) == &"Run")
 		assert(game.locomotion_clip(2.55,direction[0],direction[1]) == &"Walk")
+	assert(game.locomotion_clip(3.32,0,-1) == &"Backpedal")
+	var walk: Animation = game.hero.anim.get_animation(game.hero._names[&"Walk"])
+	var back: Animation = game.hero.anim.get_animation(game.hero._names[&"Backpedal"])
+	assert(back.length == walk.length and back.loop_mode == Animation.LOOP_LINEAR)
+	for t in walk.get_track_count():
+		if walk.track_get_type(t) != Animation.TYPE_ROTATION_3D: continue
+		assert(walk.track_get_key_count(t) == back.track_get_key_count(t))
+		for k in walk.track_get_key_count(t):
+			var reverse_key := walk.track_get_key_count(t)-1-k
+			assert(back.track_get_key_value(t,reverse_key).is_equal_approx(walk.track_get_key_value(t,k)))
 	game.selected_class = 0
 	game.hp = 100
 	game.action_time = 0

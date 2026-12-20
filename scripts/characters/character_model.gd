@@ -67,6 +67,7 @@ func setup(race_id: String, sex: String) -> bool:
 	_resolve_names()
 	if uses_marrow:
 		_install_marrow_aliases()
+		_build_reverse_walk()
 	if uses_fox:
 		_rebuild_gait(&"Walk", 22.0, 15.0, 22.0)
 		_rebuild_gait(&"Run", 33.0, 18.0, 36.0)
@@ -539,25 +540,28 @@ func _build_strafe(state: StringName, direction: float, diagonal: bool = false) 
 
 
 func _build_reverse_walk() -> void:
+	# Marrow sideways/backwards turns the hips over 90 degrees. Reverse the
+	# straight native Walk instead, including all body rotations for Corvino.
 	if not has_clip(&"Walk"):
 		return
 	var clip := anim.get_animation(_names[&"Walk"]).duplicate(true) as Animation
 	clip.loop_mode = Animation.LOOP_LINEAR
 	for track in clip.get_track_count():
 		var part := _gait_bone(String(clip.track_get_path(track)).get_slice(":", 1)).get_slice(".", 0)
-		if not part in ["UpperLeg", "LowerLeg", "Foot", "Toes", "UpperArm", "LowerArm"]:
+		if not uses_marrow and not part in ["UpperLeg", "LowerLeg", "Foot", "Toes", "UpperArm", "LowerArm"]:
 			continue
-		if clip.track_get_type(track) != Animation.TYPE_ROTATION_3D:
+		var kind := clip.track_get_type(track)
+		if kind != Animation.TYPE_ROTATION_3D and not (uses_marrow and kind == Animation.TYPE_POSITION_3D):
 			continue
 		var times: Array[float] = []
-		var values: Array[Quaternion] = []
+		var values: Array = []
 		for key in clip.track_get_key_count(track):
 			times.append(clip.length - clip.track_get_key_time(track, key))
 			values.append(clip.track_get_key_value(track, key))
 		for key in range(clip.track_get_key_count(track)-1, -1, -1):
 			clip.track_remove_key(track, key)
 		for key in times.size():
-			clip.rotation_track_insert_key(track, times[key], values[key])
+			clip.track_insert_key(track, times[key], values[key])
 	var library := AnimationLibrary.new()
 	library.add_animation(&"Backpedal", clip)
 	anim.add_animation_library(&"reverse", library)
