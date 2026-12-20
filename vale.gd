@@ -329,9 +329,11 @@ func box(x,y,w,h):
 	n.position = Vector2(x,y)
 	n.size = Vector2(w,h)
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color("101929eb")
-	style.set_border_width_all(1)
+	style.bg_color = Color("101929d9")
+	style.set_border_width_all(2)
 	style.border_color = Color("bd9956")
+	style.shadow_color = Color("00000088")
+	style.shadow_size = 8
 	style.set_corner_radius_all(8)
 	n.add_theme_stylebox_override("panel",style)
 	return n
@@ -410,25 +412,30 @@ func studio_setup():
 	for j in range(24):
 		var t=TAU*j/24
 		part(dais,Vector3(1.29*cos(t),.022,1.29*sin(t)),Vector3(.059,.004,.059),"c09c62").rotation.y=.785-t
-	studio=MeshInstance3D.new()
-	cam.add_child(studio)
-	var quad=QuadMesh.new()
-	quad.size=Vector2(8.0,5.6)
-	studio.mesh=quad
-	studio.position.z=-6.32
-	studio.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var shader=Shader.new()
-	shader.code="""shader_type spatial;
-	render_mode unshaded,fog_disabled;
-	void fragment(){
-		vec2 p=(UV-.5)*vec2(1.64,1.);
-		float glow=exp(-dot(p,p)*8.);
-		float dust=fract(sin(dot(floor(UV*1600.),vec2(13.144,85.19)))*43758.545);
-		ALBEDO=mix(vec3(.018,.031,.066),vec3(.112,.205,.254),glow)*(.94+.1*dust);
-	}"""
-	var mat=ShaderMaterial.new()
-	mat.shader=shader
-	studio.material_override=mat
+	studio = pivot(self,Vector3(0,STAGE_Y,0))
+	# Salão de criação: arquitetura original de Mythoria.
+	part(studio,Vector3(0,-0.16,0),Vector3(24,0.25,24),"777c89")
+	for x in range(-5,6):
+		for z in range(-5,6):
+			part(studio,Vector3(x*1.5,-0.025,z*1.5),Vector3(1.47,0.06,1.47),"a3a6ae" if (x+z)%2==0 else "626b80")
+	for j in range(12):
+		var ang = TAU*j/12.0
+		var p = Vector3(cos(ang)*7.8,0,sin(ang)*7.8)
+		part(studio,p+Vector3.UP*3.5,Vector3(0.85,7,0.85),"a8a9ad",2)
+		for y in [0.25,0.65,6.6,7.0]:
+			part(studio,p+Vector3.UP*y,Vector3(1.28,0.28,1.28),"d1c3a4",2)
+		var wall = pivot(studio,p)
+		wall.rotation.y = -ang
+		part(wall,Vector3(0,1.15,2.05),Vector3(0.5,2.3,4.0),"858d9d")
+		part(wall,Vector3(0,5.8,2.05),Vector3(0.35,2.1,3.4),"304b72")
+		part(wall,Vector3(-0.21,5.8,2.05),Vector3(0.06,2.2,0.13),GOLD)
+		part(wall,Vector3(-0.23,5.8,2.05),Vector3(0.07,0.13,1.0),GOLD)
+		var lamp = OmniLight3D.new()
+		studio.add_child(lamp)
+		lamp.position = p*0.83+Vector3.UP*2.6
+		lamp.light_color = Color("ffd19a")
+		lamp.light_energy = 1.5
+		lamp.omni_range = 5.0
 	key_light=OmniLight3D.new()
 	edge_light=OmniLight3D.new()
 	add_child(key_light)
@@ -485,8 +492,8 @@ func creation():
 	thumbnails.clear()
 	load_portraits()
 	serif.font_names = PackedStringArray(["Georgia","Times New Roman"])
-	box(-8,-8,350,736)
-	box(938,-8,350,736)
+	box(8,8,326,704)
+	box(946,8,326,704)
 	centered(0,24,342,"M Y T H O R I A",28,"ffda92",true)
 	centered(0,77,342,"ESCOLHA A LINHAGEM",15,"d7c2a0")
 	for i in RaceDB.order.size():
@@ -539,7 +546,7 @@ func creation():
 	entry = btn(975,626,268,"ENTRAR NO VALE    ›",play)
 	entry.size.y = 60
 	frame(entry,true)
-	box(341,608,598,122)
+	box(350,608,580,104)
 	title = centered(342,622,596,"",23,GOLD,true)
 	stats = centered(342,17,596,"Arraste para girar o personagem",14,"c4d0dc")
 	for j in 5:
@@ -632,11 +639,6 @@ func portrait_camera():
 	cam.position = center + Vector3(0,h*(0.027 if face_view else 0.195),-distance)
 	cam.fov = rad_to_deg(2*atan(height_in_view/(2*distance)))
 	cam.look_at(center)
-	# O fundo precisa cobrir todo o campo de visão, inclusive em telas largas.
-	var backdrop_height = 2.0 * absf(studio.position.z) * tan(deg_to_rad(cam.fov) * 0.5)
-	var viewport_size = get_viewport().get_visible_rect().size
-	var aspect = viewport_size.x / maxf(viewport_size.y, 1.0)
-	studio.mesh.size = Vector2(backdrop_height * maxf(aspect, 1.0), backdrop_height) * 1.15
 
 func bar(y,c):
 	var n = ProgressBar.new()
