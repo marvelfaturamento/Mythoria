@@ -757,6 +757,11 @@ func play():
 	rain.show()
 	rain.emitting = wet
 	hp = 120
+	fury_time = 0.0
+	ward_time = 0.0
+	stealth_time = 0.0
+	regen_time = 0.0
+	spirit_time = 0.0
 	mp = 100
 	vy = 0
 	xp = 0
@@ -893,6 +898,8 @@ func enemies_in_range(radius,area=false):
 
 func damage(m,amount):
 	var dmg = amount + gear*3 + int(xp/100)*4
+	if fury_time>0 or spirit_time>0: dmg = int(dmg*1.35)
+	stealth_time = 0.0
 	m.hp -= dmg
 	pulse(m.node.position,ICE,1.1)
 	notice.text = "Impacto    ·    %d de dano"%dmg
@@ -921,30 +928,77 @@ func basic_attack():
 	face_enemy(victims[0])
 	damage(victims[0],19)
 
+const CLASS_SKILLS = [[[3.5,55,0,0,"b94b32"],[5,34,0,1,"e39a48"],[13,28,2,2,"d9b16b"],[0,0,0,3,"ed4937"]],[[14,39,0,0,"ffcc40"],[12,12,3,0,"89edff"],[5,33,0,1,"ffaf26"],[0,0,0,4,"8cffe7"]],[[18,53,0,0,"ff6230"],[16,28,3,0,"72d9ff"],[9,40,0,1,"b47aff"],[0,0,0,5,"b9a1ff"]],[[20,44,0,0,"c8dc75"],[14,29,0,1,"e9c16c"],[8,10,5,1,"6acfff"],[18,49,0,0,"ff923b"]],[[3.5,58,0,0,"d5d5ed"],[4,30,0,6,"8ec83e"],[15,35,0,2,"8958c5"],[0,0,0,7,"626783"]],[[15,37,0,0,"fff0ad"],[0,0,0,4,"f7ffca"],[0,0,0,8,"f6d36d"],[7,36,0,1,"fff5b2"]],[[17,45,0,0,"a34bd4"],[12,32,0,9,"b24c85"],[10,22,0,10,"788d79"],[13,18,2,6,"7951a6"]],[[14,19,4,0,"71b74b"],[8,39,0,1,"b8d658"],[0,0,0,11,"59e8a2"],[0,0,0,12,"a8e7a0"]]]
+var fury_time = 0.0
+var ward_time = 0.0
+var stealth_time = 0.0
+var regen_time = 0.0
+var spirit_time = 0.0
+
+func skill_visual(pos: Vector3,color: String,radius: float):
+	var fx = part(self,pos+Vector3.UP*0.65,Vector3.ONE*0.3,color,3)
+	var tw = create_tween()
+	tw.tween_property(fx,"scale",Vector3.ONE*radius,0.28)
+	tw.tween_property(fx,"scale",Vector3.ZERO,0.25)
+	tw.tween_callback(fx.queue_free)
+	pulse(pos,color,radius)
+
 func cast(i):
 	if menu or cd[i]>0 or respawn_time>0: return
 	var cost = Spells.COSTS[i]
 	if mp<cost:
 		notice.text = "Mana insuficiente"
 		return
-	var victims = enemies_in_range([14,12,5,0][i],i==2) if i!=3 else []
-	if i!=3 and victims.is_empty():
+	var spec = CLASS_SKILLS[selected_class][i]
+	var mode = int(spec[3])
+	var victims = enemies_in_range(spec[0],mode==1) if spec[0]>0 else []
+	if spec[0]>0 and victims.is_empty():
 		notice.text = "Nenhum inimigo ao alcance"
 		return
 	cd[i] = [3.0,7.0,5.0,8.0][i]
 	mp -= cost
 	animate_action(&"Cast_Spell",0.95,1.52)
-	if i<2: face_enemy(victims[0])
-	if i==3:
+	if not victims.is_empty():
+		face_enemy(victims[0])
+	if mode==2:
+		var target = victims[0].node.position
+		hero.position = target + (hero.position-target).normalized()*1.8
+	elif mode==3:
+		fury_time = 8.0
+	elif mode==4:
 		hp = minf(120+int(xp/100)*20,hp+60)
-		notice.text = "Luz restauradora"
-	pulse(hero.position,ICE if i in [1,3] else GOLD,[1.7,1,5,2][i])
+	elif mode==5:
+		var dest = hero.position+Vector3(0,0,-9).rotated(Vector3.UP,face)
+		dest.x = clampf(dest.x,-90,90)
+		dest.z = clampf(dest.z,-90,90)
+		dest.y = land_height(dest.x,dest.z)
+		hero.position = dest
+	elif mode==7:
+		stealth_time = 6.0
+	elif mode==8:
+		ward_time = 8.0
+	elif mode==11:
+		regen_time = 8.0
+	elif mode==12:
+		spirit_time = 10.0
+	skill_visual(hero.position,spec[4],3.0 if mode!=1 else spec[0])
 	for m in victims:
-		damage(m,[39,12,33,0][i])
-		if i==1 and m.hp>0:
-			m.stun = 3.0
-			notice.text = "Atordoado    ·    3 s"
-			pulse(m.node.position+Vector3.UP*1.7,ICE,0.68)
+		damage(m,spec[1])
+		skill_visual(m.node.position,spec[4],1.6)
+		if m.hp>0:
+			m.stun = maxf(m.stun,spec[2])
+			if mode==6 or mode==10:
+				var target_mob = m
+				var generation = hero
+				for tick in range(1,4):
+					get_tree().create_timer(float(tick)).timeout.connect(func():
+						if not menu and hero==generation and target_mob.hp>0:
+							damage(target_mob,8)
+							skill_visual(target_mob.node.position,spec[4],1.0)
+					)
+		if mode==9:
+			hp = minf(120+int(xp/100)*20,hp+25)
+	notice.text = SKILL_NAMES[selected_class][i]
 	update_hud()
 
 func _process(dt):
@@ -958,6 +1012,12 @@ func _process(dt):
 	env.fog_light_color = Color("adceda").lerp(Color("536078"),clouds)
 	env.ambient_light_energy = 0.44-clouds*0.17
 	for i in 4: cd[i]=maxf(0,cd[i]-dt)
+	fury_time = maxf(0,fury_time-dt)
+	ward_time = maxf(0,ward_time-dt)
+	stealth_time = maxf(0,stealth_time-dt)
+	spirit_time = maxf(0,spirit_time-dt)
+	if regen_time>0: hp = minf(120+int(xp/100)*20,hp+dt*9)
+	regen_time = maxf(0,regen_time-dt)
 	melee_cd = maxf(0,melee_cd-dt)
 	action_time = maxf(0,action_time-dt)
 	if action_time<=0: blocking = false
@@ -1050,7 +1110,7 @@ func enemies(dt):
 			fighting = true
 			continue
 		m.label.modulate = Color("ffd8b1")
-		if d<6.25 or (d<15 and m.hp<(240 if m.big else 60)):
+		if stealth_time<=0 and (d<6.25 or (d<15 and m.hp<(240 if m.big else 60))):
 			fighting = true
 			a.rotation.y = atan2(diff.x,diff.z)
 			if d>1.65:
@@ -1059,7 +1119,7 @@ func enemies(dt):
 			else:
 				m.wait -= dt
 				if m.wait<=0:
-					if blocking:
+					if blocking or ward_time>0:
 						notice.text = "Ataque bloqueado"
 						pulse(hero.position,ICE,1.25)
 					else:
