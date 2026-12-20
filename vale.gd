@@ -511,22 +511,21 @@ func creation():
 		sex_buttons.append(b)
 	centered(0,660,342,"12 linhagens    ·    24 personagens",15,"c2cbdd")
 	centered(938,29,342,"ESCOLHA A CLASSE",23,"ffda92",true)
-	var class_picker = OptionButton.new()
-	ui.add_child(class_picker)
-	class_picker.position = Vector2(975,78)
-	class_picker.size = Vector2(268,44)
-	for item in CLASSES: class_picker.add_item(item)
-	class_picker.select(selected_class)
-	class_description = centered(950,138,320,CLASS_DESC[selected_class],16,"efe1c9")
-	class_picker.item_selected.connect(func(index):
-		selected_class = index
-		class_description.text = CLASS_DESC[index]
-		entry.disabled = index != 1
-		entry.text = "ENTRAR NO VALE    ›" if index == 1 else "CLASSE EM DESENVOLVIMENTO"
-	)
-	centered(950,205,320,"Equipamento inicial da classe",15,GOLD)
-	centered(950,242,320,"Armaduras conquistadas no jogo",14,"c2cbdd")
-	centered(950,278,320,"Combate disponível: Paladino",14,"c2cbdd")
+	var class_buttons = []
+	var symbols = ["⚔","🛡","🔥","🏹","🗡","✨","💀","🌿"]
+	for i in CLASSES.size():
+		var class_button = btn(975,68+i*43,268,symbols[i]+"   "+CLASSES[i],func():
+			selected_class = i
+			for j in class_buttons.size(): frame(class_buttons[j],j==i)
+			class_description.text = CLASS_DESC[i]
+			entry.disabled = i != 1
+			entry.text = "ENTRAR NO VALE    ›" if i == 1 else "CLASSE EM DESENVOLVIMENTO"
+		)
+		class_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		class_button.add_theme_font_size_override("font_size",17)
+		class_buttons.append(class_button)
+		frame(class_button,i==selected_class)
+	class_description = centered(950,419,320,CLASS_DESC[selected_class],15,"efe1c9")
 	txt(976,457,"NOME",14,GOLD)
 	namebox = LineEdit.new()
 	ui.add_child(namebox)
