@@ -5,7 +5,7 @@ extends Node3D
 signal clip_finished(state: StringName)
 
 const DATABASE := preload("res://scripts/race_db.gd")
-const LOOPING := ["Idle", "Walk", "Run", "Fall"]
+const LOOPING := ["Idle", "Walk", "Run", "Fall", "StrafeLeft", "StrafeRight"]
 const WANTED := [
 	"Idle", "Walk", "Run", "Jump", "Fall", "Land", "Attack_Slap", "Attack_Punch",
 	"Attack_Kick", "Shield_Block", "Cast_Spell", "Hit_React", "Death",
@@ -61,6 +61,8 @@ func setup(race_id: String, sex: String) -> bool:
 	if uses_custom_art:
 		_rebuild_gait(&"Walk", 22.0, 15.0, 22.0)
 		_rebuild_gait(&"Run", 33.0, 18.0, 36.0)
+		_build_strafe(&"StrafeLeft", -1.0)
+		_build_strafe(&"StrafeRight", 1.0)
 	anim.animation_finished.connect(_on_finished)
 	add_child(_scene)
 	play(&"Idle", 0.0)
@@ -124,6 +126,8 @@ func has_clip(state: StringName) -> bool:
 
 
 func ref_speed(state: StringName) -> float:
+	if state in [&"StrafeLeft", &"StrafeRight"]:
+		return 2.5
 	if not SWING_DEG.has(state) or not has_clip(state):
 		return 1.0
 	var seconds := anim.get_animation(_names[state]).length
@@ -139,13 +143,13 @@ func play(state: StringName, blend := 0.15, speed := 1.0, start := 0.0) -> void:
 	anim.speed_scale = speed
 	if current == state and anim.is_playing():
 		return
-	if uses_custom_art and state in [&"Walk", &"Run"]:
-		if current in [&"Walk", &"Run"] and anim.is_playing() and start == 0.0:
+	if uses_custom_art and state in [&"Walk", &"Run", &"StrafeLeft", &"StrafeRight"]:
+		if current in [&"Walk", &"Run", &"StrafeLeft", &"StrafeRight"] and anim.is_playing() and start == 0.0:
 			start = anim.current_animation_position / anim.current_animation_length * anim.get_animation(_names[state]).length
 			blend = maxf(blend, 0.20)
 		elif current == &"Idle":
 			blend = maxf(blend, 0.18)
-	elif uses_custom_art and state == &"Idle" and current in [&"Walk", &"Run"]:
+	elif uses_custom_art and state == &"Idle" and current in [&"Walk", &"Run", &"StrafeLeft", &"StrafeRight"]:
 		blend = maxf(blend, 0.22)
 	current = state
 	anim.play(_names[state], blend)
@@ -374,3 +378,43 @@ func _run_curve(phase: float, times: Array, values: Array) -> float:
 			var u3 := u2 * u
 			return (2.0*u3-3.0*u2+1.0)*a + (u3-2.0*u2+u)*m0 + (-2.0*u3+3.0*u2)*b + (u3-u2)*m1
 	return float(values.back())
+
+
+func _build_strafe(state: StringName, direction: float) -> void:
+	if not has_clip(&"Run"):
+		return
+	var clip := anim.get_animation(_names[&"Run"]).duplicate(true) as Animation
+	clip.loop_mode = Animation.LOOP_LINEAR
+	for track in clip.get_track_count():
+		var bone_name := String(clip.track_get_path(track)).get_slice(":", 1)
+		var bone := skeleton.find_bone(bone_name)
+		if bone < 0 or clip.track_get_type(track) != Animation.TYPE_ROTATION_3D:
+			continue
+		var part := bone_name.get_slice(".", 0)
+		if not part in ["UpperLeg", "LowerLeg", "Foot", "Toes"]:
+			continue
+		var side := 1.0 if bone_name.ends_with(".L") else -1.0
+		var rest := skeleton.get_bone_rest(bone).basis.get_rotation_quaternion()
+		var frame := skeleton.get_bone_global_rest(bone).basis.get_rotation_quaternion()
+		for key in range(clip.track_get_key_count(track)-1, -1, -1):
+			clip.track_remove_key(track, key)
+		for k in range(65):
+			var phase := TAU * float(k) / 64.0
+			var lift := maxf(0.0, sin(phase) * side * direction)
+			var angles := Vector3.ZERO
+			match part:
+				"UpperLeg":
+					angles = Vector3(-8.0 - 12.0 * lift, 0.0, -side * 7.0 + direction * 19.0 * cos(phase) * side)
+				"LowerLeg":
+					angles.x = 8.0 + 43.0 * lift
+				"Foot":
+					angles.x = -12.0 * lift
+				"Toes":
+					angles.x = -6.0 * lift
+			var delta := Quaternion.from_euler(angles * (PI / 180.0))
+			clip.rotation_track_insert_key(track, clip.length * float(k) / 64.0, (rest * frame.inverse() * delta * frame).normalized())
+	var library := AnimationLibrary.new()
+	var library_name := StringName("lateral_" + String(state))
+	library.add_animation(state, clip)
+	anim.add_animation_library(library_name, library)
+	_names[state] = StringName(String(library_name) + "/" + String(state))
