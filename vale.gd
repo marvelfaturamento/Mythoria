@@ -54,6 +54,9 @@ var face = 0.0
 var auto_run = false
 var hold_left = false
 var hold_right = false
+var combat_target = null
+var combat_cursor: ImageTexture
+var combat_time := 0.0
 var moved = 0.0
 var yaw = 0.0
 var pitch = 0.3
@@ -156,6 +159,18 @@ func metal(c,metallic,roughness):
 	mats[c] = mat
 
 func glove():
+	var sword := Image.create(40,40,false,Image.FORMAT_RGBA8)
+	var blade := PackedVector2Array([Vector2(3,2),Vector2(13,5),Vector2(29,23),Vector2(23,29),Vector2(5,12)])
+	var guard := PackedVector2Array([Vector2(17,26),Vector2(26,17),Vector2(30,21),Vector2(21,30)])
+	var grip := PackedVector2Array([Vector2(25,27),Vector2(29,23),Vector2(38,32),Vector2(33,38)])
+	for x in range(40):
+		for y in range(40):
+			var p := Vector2(x,y)
+			if Geometry2D.is_point_in_polygon(p,blade): sword.set_pixel(x,y,Color("f4f8ff") if x<y+2 else Color("8299b4"))
+			if Geometry2D.is_point_in_polygon(p,grip): sword.set_pixel(x,y,Color("75452c"))
+			if Geometry2D.is_point_in_polygon(p,guard): sword.set_pixel(x,y,Color("e5b85a"))
+	combat_cursor = ImageTexture.create_from_image(sword)
+	Input.set_custom_mouse_cursor(combat_cursor,Input.CURSOR_CROSS,Vector2(3,2))
 	var img=Image.create(30,34,false,Image.FORMAT_RGBA8)
 	var outline=PackedVector2Array([Vector2(3,2),Vector2(7,2),Vector2(12,13),Vector2(16,11),Vector2(23,13),Vector2(26,17),Vector2(23,26),Vector2(24,30),Vector2(12,32),Vector2(10,27),Vector2(2,20),Vector2(2,16),Vector2(8,18)])
 	for x in range(30):
@@ -727,6 +742,8 @@ func bar(y,c):
 	return n
 
 func play():
+	combat_target = null
+	combat_time = 0.0
 	if not menu or not hero or entry.disabled: return
 	for node in [studio,dais,key_light,edge_light]: node.hide()
 	nick = namebox.text.strip_edges()
@@ -848,7 +865,14 @@ func _input(e):
 			if not hold_left and not hold_right and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 				get_viewport().warp_mouse(pointer_origin)
-			if attack: basic_attack()
+			if attack:
+				var picked = mob_at(pointer_origin)
+				if picked != null:
+					combat_target = picked
+					combat_time = 12.0
+					face_enemy(picked)
+					if hero.position.distance_to(picked.node.position) <= 3.35: basic_attack()
+					else: notice.text = "Alvo selecionado · aproxime-se"
 	if e is InputEventKey and e.pressed and not e.echo:
 		match e.keycode:
 			KEY_C: toggle_items("equip")
@@ -1086,6 +1110,8 @@ func basic_attack():
 	animate_action(ATTACKS[combo],0.59,1.15)
 	combo = (combo+1) % ATTACKS.size()
 	var victims = enemies_in_range(3.35)
+	if combat_target != null:
+		victims = [combat_target] if combat_target.hp > 0 and hero.position.distance_to(combat_target.node.position) <= 3.35 else []
 	if victims.is_empty():
 		notice.text = "Aproxime-se para atacar."
 		return
@@ -1199,6 +1225,12 @@ func _process(dt):
 			camera_follow(dt)
 		update_hud()
 		return
+	combat_time = maxf(0.0,combat_time-dt)
+	if combat_target != null and (combat_target.hp <= 0 or combat_time <= 0): combat_target = null
+	if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE:
+		Input.set_default_cursor_shape(Input.CURSOR_CROSS if mob_at(get_viewport().get_mouse_position()) != null else Input.CURSOR_ARROW)
+	if combat_target != null and hero.position.distance_to(combat_target.node.position) <= 3.35 and action_time <= 0 and melee_cd <= 0:
+		basic_attack()
 	move_hero(minf(dt,0.05))
 	camera_follow(dt)
 	enemies(dt)
@@ -1245,7 +1277,7 @@ func move_hero(dt):
 			if hero.uses_custom_art and turn_input != 0:
 				hero.play(&"StrafeRight" if turn_input > 0 else &"StrafeLeft",0.15,0.65)
 			else:
-				hero.play(&"Idle",0.17)
+				hero.play(&"CombatIdle" if combat_target != null and hero.has_clip(&"CombatIdle") else &"Idle",0.17)
 		else:
 			var clip = &"Run" if speed_now>3.5 else &"Walk"
 			if hero.uses_custom_art and forward < 0 and side == 0:
@@ -1342,3 +1374,21 @@ func _ready():
 	creation()
 
 
+
+
+func mob_at(pointer: Vector2):
+	if menu or not is_instance_valid(cam):
+		return null
+	var origin := cam.project_ray_origin(pointer)
+	var ray := cam.project_ray_normal(pointer)
+	var best = null
+	var nearest := INF
+	for m in mobs:
+		if m.hp <= 0 or not is_instance_valid(m.node): continue
+		var center: Vector3 = m.node.global_position + Vector3.UP * (1.4 if m.big else 0.9)
+		var along := (center-origin).dot(ray)
+		if along <= 0.0 or along >= nearest: continue
+		if (origin+ray*along).distance_to(center) < (1.25 if m.big else 0.85):
+			best = m
+			nearest = along
+	return best
