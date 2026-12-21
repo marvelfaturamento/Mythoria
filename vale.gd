@@ -478,7 +478,7 @@ func build_regional_encounters():
 			label.modulate = Color("ffd8b1")
 			var kind: String = population[i%population.size()]
 			var names := {"forest-ranger":"Patrulheiro hostil","scout":"Batedor hostil","hooded-rogue":"Bandido","orc":"Orc","barbarian":"Bárbaro","orc-female":"Guerreira orc","skeleton-minion":"Esqueleto","skeleton-warrior":"Guerreiro esqueleto","skeleton-mage":"Mago esqueleto","skeleton-rogue":"Assassino esqueleto","imp":"Demônio menor"}
-			mobs.append({"node":a,"hp":60,"big":false,"wait":0.5,"label":label,"home":p,"stun":0.0,"region":region["id"],"kind":kind,"display_name":names.get(kind,kind),"level":region["level"]})
+			mobs.append({"node":a,"hp":60+12*(int(region["level"])-1),"big":false,"wait":0.5,"label":label,"home":p,"stun":0.0,"region":region["id"],"kind":kind,"display_name":names.get(kind,kind),"level":region["level"]})
 
 func build_regional_settlement():
 	var regions = preload("res://scripts/maps/expansion_regions.gd")
@@ -1007,7 +1007,7 @@ func play():
 		m.wait = 0.65
 		m.stun = 0
 		m.label.hide()
-		m.hp = 240 if m.big else 60
+		reset_enemy(m)
 	box(18,18,306,133)
 	info = txt(37,30,"",17,GOLD)
 	life = bar(58,"42ba83")
@@ -1426,6 +1426,7 @@ func damage(m,amount):
 	pulse(m.node.position,ICE,1.1)
 	notice.text = "Impacto    ·    %d de dano"%dmg
 	if m.hp<=0:
+		m["respawn_at"] = clock + (180.0 if m.big else 75.0)
 		m["loot"] = item_loot(m.big)
 		m["loot_gold"] = 35 if m.big else randi_range(4,12)
 		m.node.rotation.x = -PI/2
@@ -1987,7 +1988,10 @@ func enemies(dt):
 	var p = hero.position
 	var fighting = false
 	for m in mobs:
-		if m.hp<=0: continue
+		if m.hp<=0:
+			if clock >= float(m.get("respawn_at",INF)) and hero.position.distance_to(m.home)>8.0:
+				reset_enemy(m)
+			else: continue
 		var a = m.node
 		var diff = (p-a.position)*Vector3(1,0,1)
 		var d = diff.length()
@@ -2000,7 +2004,7 @@ func enemies(dt):
 			fighting = true
 			continue
 		m.label.modulate = Color("ffd8b1")
-		if stealth_time<=0 and (d<6.25 or (d<15 and m.hp<(240 if m.big else 60))):
+		if stealth_time<=0 and (d<6.25 or (d<15 and m.hp<enemy_max_hp(m))):
 			fighting = true
 			a.rotation.y = atan2(diff.x,diff.z)
 			if d>1.65:
@@ -2009,7 +2013,7 @@ func enemies(dt):
 			else:
 				m.wait -= dt
 				if m.wait<=0:
-					receive_enemy_attack(16 if m.big else 7)
+					receive_enemy_attack(16 if m.big else 7 + maxi(0,int(m.get("level",1))-1))
 					m.wait = 1.55
 					pulse(a.position,"ff743e",2)
 	if hp<=0:
@@ -2164,10 +2168,27 @@ func take_corpse_all(m):
 	m.loot_gold = 0
 	finish_corpse_loot(m)
 
+func enemy_max_hp(m) -> int:
+	return 240 if m.big else 60+12*maxi(0,int(m.get("level",1))-1)
+
+func reset_enemy(m):
+	if is_instance_valid(m.get("loot_marker")):
+		m.loot_marker.queue_free()
+	for key in ["loot","loot_gold","loot_marker","respawn_at"]:
+		m.erase(key)
+	m.hp = enemy_max_hp(m)
+	m.node.position = m.home
+	m.node.rotation.x = 0.0
+	m.node.show()
+	m.label.hide()
+	m.wait = 0.65
+	m.stun = 0.0
+
 func finish_corpse_loot(m):
 	refresh_bags()
 	if m.loot.is_empty() and m.loot_gold == 0:
 		if is_instance_valid(m.get("loot_marker")): m.loot_marker.queue_free()
+		m.node.hide()
 		close_items()
 		notice.text = "Espólios recolhidos"
 	else:
