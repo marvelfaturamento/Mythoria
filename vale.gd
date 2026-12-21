@@ -624,24 +624,31 @@ func creation():
 	for i in RaceDB.order.size():
 		var id = RaceDB.order[i]
 		var x = 17+104*(i%3)
-		var y = 117+116*(i/3)
+		var y = 111+94*(i/3)
 		var b = btn(x,y,99,"",select.bind(i))
-		b.size.y = 108
+		b.size.y = 87
 		b.tooltip_text = RaceDB.get_race(id).summary
 		var pic = TextureRect.new()
 		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		pic.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		pic.position = Vector2(5,5)
-		pic.size = Vector2(89,74)
+		pic.size = Vector2(89,56)
 		b.add_child(pic)
 		thumbnails.append(pic)
-		centered(x,y+81,99,RaceDB.get_race(id).name,13,"ffe4ba")
+		if id == "humano":
+			centered(x,y+30,99,"Humano",17,GOLD)
+		else:
+			centered(x,y+61,99,RaceDB.get_race(id).name,13,"ffe4ba")
 		choices.append(b)
 	for i in 2:
 		var b = btn(20+154*i,596,148,TYPES[i],change_sex.bind(SEXES[i]))
 		sex_buttons.append(b)
-	centered(0,660,342,"12 linhagens    ·    24 personagens",15,"c2cbdd")
+	var available := 0
+	for id in RaceDB.order:
+		for option in SEXES:
+			if RaceDB.model_exists(id,option): available += 1
+	centered(0,660,342,"%d linhagens    ·    %d personagens" % [RaceDB.order.size(),available],15,"c2cbdd")
 	centered(938,29,342,"ESCOLHA A CLASSE",23,"ffda92",true)
 	var class_buttons = []
 	var symbols = ["⚔","🛡","🔥","🏹","🗡","✨","💀","🌿"]
@@ -650,7 +657,7 @@ func creation():
 			selected_class = i
 			for j in class_buttons.size(): frame(class_buttons[j],j==i)
 			class_description.text = CLASS_DESC[i]
-			entry.disabled = false
+			entry.disabled = not is_instance_valid(hero) or not hero.visible
 			entry.text = "ENTRAR NO VALE    ›"
 		)
 		class_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -708,6 +715,22 @@ func change_color(value):
 func select(i):
 	if not menu: return
 	var id = RaceDB.order[i]
+	race = i
+	if not RaceDB.model_exists(id,sex):
+		var other := "F" if sex == "M" else "M"
+		if RaceDB.model_exists(id,other):
+			sex = other
+	for j in sex_buttons.size():
+		var available := RaceDB.model_exists(id,SEXES[j])
+		sex_buttons[j].disabled = not available
+		sex_buttons[j].tooltip_text = "" if available else "Modelo 3D ainda não instalado"
+	if not RaceDB.model_exists(id,sex):
+		entry.disabled = true
+		title.text = RaceDB.get_race(id).name.to_upper()
+		stats.text = "Modelo 3D ainda não instalado"
+		if hero: hero.hide()
+		for j in choices.size(): frame(choices[j],j==i)
+		return
 	var model = Model.new()
 	add_child(model)
 	if not model.setup(id,sex):
@@ -732,7 +755,7 @@ func select(i):
 	title.text = RaceDB.get_race(id).name.to_upper()+"    ·    "+TYPES[index]
 	for j in choices.size():
 		frame(choices[j],j==i)
-		if atlas_texture:
+		if atlas_texture and j < 12:
 			var atlas = AtlasTexture.new()
 			atlas.atlas = atlas_texture
 			atlas.region = Rect2((j%3)*180,(j/3+index*4)*150,180,150)
@@ -1634,7 +1657,7 @@ func update_hud():
 	spell_bar.refresh(cd,mp)
 
 func _ready():
-	get_window().title = "Mythoria | Vale de Âmbar · 24 personagens"
+	get_window().title = "Mythoria | Vale de Âmbar"
 	glove()
 	add_child(cam)
 	cam.current = true

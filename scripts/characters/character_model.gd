@@ -26,6 +26,7 @@ var _names: Dictionary = {}
 var _scene: Node3D
 var uses_custom_art := false
 var uses_marrow := false
+var uses_native_pack := false
 var uses_fox := false
 var uses_shared_gait := false
 var uses_reference_gait: bool:
@@ -51,6 +52,7 @@ func setup(race_id: String, sex: String) -> bool:
 	uses_marrow = path == SHARED.SOURCE
 	uses_fox = path == "res://assets/characters/kitsune/runtime_model/kitsune_M.gltf"
 	uses_shared_gait = false
+	uses_native_pack = false
 	skeleton = _scene.find_children("*", "Skeleton3D", true, false)[0]
 	model_mesh = skeleton.find_children("*", "MeshInstance3D", true, false)[0]
 	var players := _scene.find_children("*", "AnimationPlayer", true, false)
@@ -77,7 +79,15 @@ func setup(race_id: String, sex: String) -> bool:
 	add_child(_scene)
 	_measure_leg()
 	_resolve_names()
-	if uses_marrow:
+	# The female human pack contains the same Marrow motion library, with
+	# posture corrections baked into its native tracks. Do not overwrite them.
+	uses_native_pack = uses_marrow or (race_id == "humano" and sex == "F" and uses_custom_art)
+	if uses_native_pack:
+		for source in SHARED.ALIASES.values():
+			if not anim.has_animation(source):
+				uses_native_pack = false
+				break
+	if uses_native_pack:
 		_install_marrow_aliases()
 		uses_shared_gait = true
 	elif SHARED.compatible(skeleton):
@@ -265,7 +275,7 @@ func _install_retargeted_gameplay() -> bool:
 func _install_extra_gameplay(state: StringName) -> bool:
 	var source: String = SHARED.EXTRA_GAMEPLAY[state]
 	var clip: Animation
-	if uses_marrow and anim.has_animation(source):
+	if uses_native_pack and anim.has_animation(source):
 		clip = anim.get_animation(source).duplicate(true) as Animation
 	else:
 		clip = SHARED.retarget(source,skeleton,anim)
@@ -322,7 +332,7 @@ func _align_fox_contact() -> void:
 func _install_shared_clip(state: StringName) -> bool:
 	var source := String(state).trim_prefix("shared/")
 	var clip: Animation
-	if uses_marrow and anim.has_animation(source):
+	if uses_native_pack and anim.has_animation(source):
 		clip = anim.get_animation(source).duplicate(true) as Animation
 		clip.loop_mode = Animation.LOOP_LINEAR if source in SHARED.LOOPS else Animation.LOOP_NONE
 	else:

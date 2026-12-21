@@ -1,0 +1,7 @@
+Linhagem Humano - arquivos GLB rigados
+Feminino: humano_F_rigged.glb (modelo ajustado pelo Mythoria)
+Masculino: humano_M_rigged.glb (a instalar quando estiver pronto)
+O jogo detecta automaticamente os modelos nesta pasta. Se apenas um sexo
+estiver disponível, seleciona esse sexo e desativa a opção sem arquivo.
+A humana com o pacote Marrow corrigido preserva as rotações de postura
+nativas da mesma biblioteca de movimentos compartilhada.
