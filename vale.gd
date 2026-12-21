@@ -431,6 +431,7 @@ func world():
 				part(self,p+Vector3(0,4,0.75),Vector3(0.58,0.58,0.08),GOLD).rotation.z = PI/4
 				part(self,p+Vector3.UP*6.68,Vector3(0.9,1.5,0.9),ICE,1)
 			if z!=-21: arch(z)
+	build_regional_settlement()
 	for p in [Vector3(0,0,-7),Vector3(2,0,-15),Vector3(-2,0,-18),Vector3(1,0,-26),Vector3(0,0,-30)]:
 		var big = p.z==-30
 		if forest:
@@ -449,6 +450,33 @@ func world():
 		label.font_size = 40
 		label.modulate = Color("ffd8b1")
 		mobs.append({"node":a,"hp":240 if big else 60,"big":big,"wait":0.5,"label":label,"home":p,"stun":0.0})
+
+func build_regional_settlement():
+	var regions = preload("res://scripts/maps/expansion_regions.gd")
+	var roads = preload("res://scripts/maps/region_roads.gd")
+	var house_script = preload("res://scripts/medieval_house.gd")
+	var origin := Vector2(spawn_point.x,spawn_point.z)
+	roads.build(self,origin,regions.ROUTES,func(x: float,z: float) -> float:
+		if forest: return forest.height(x,z)
+		return land_height(x,z)
+	)
+	var center := origin + Vector2(-48,24)
+	for offset in [Vector2(-9,-7),Vector2(9,-7),Vector2(-9,8),Vector2(9,8)]:
+		var p: Vector2 = center + offset
+		var h := land_height(p.x,p.y)
+		if forest and not is_finite(forest.height(p.x,p.y)): continue
+		var house = house_script.new()
+		house.position = Vector3(p.x,h,p.y)
+		house.rotation.y = PI if offset.y > 0 else 0.0
+		add_child(house)
+		for body in house.find_children("*","StaticBody3D",true,false):
+			body.collision_layer = 2
+	var label := Label3D.new()
+	label.text = "Cidade de Âmbar"
+	label.font_size = 64
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.position = Vector3(center.x,land_height(center.x,center.y)+5,center.y)
+	add_child(label)
 
 func box(x,y,w,h):
 	var n = Panel.new()
@@ -1776,7 +1804,7 @@ func move_hero(dt):
 	for b in blocks:
 		var diff = Vector3(p.x,0,p.z)-b
 		if diff.length()<1.14: p+=diff.normalized()*(1.14-diff.length())
-	if forest:
+	if is_inside_tree():
 		var start := hero.position + Vector3.UP*0.65
 		var finish := Vector3(p.x,start.y,p.z)
 		if start.distance_to(finish)>0.001:
