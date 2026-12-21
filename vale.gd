@@ -451,6 +451,35 @@ func world():
 		label.modulate = Color("ffd8b1")
 		mobs.append({"node":a,"hp":240 if big else 60,"big":big,"wait":0.5,"label":label,"home":p,"stun":0.0})
 
+	build_regional_encounters()
+
+func build_regional_encounters():
+	var regions = preload("res://scripts/maps/expansion_regions.gd")
+	var origin := Vector2(spawn_point.x,spawn_point.z)
+	for region in regions.REGIONS:
+		if not region["hostile"]: continue
+		var points: PackedVector2Array = regions.encounter_points(region,8,142+int(region["level"]))
+		var population: Array = region["population"]
+		for i in range(points.size()):
+			var q := origin + points[i]
+			if forest:
+				if q.x < Forest.MIN_COORD+3 or q.x > Forest.MAX_COORD-3 or q.y < Forest.MIN_COORD+3 or q.y > Forest.MAX_COORD-3: continue
+				if not is_finite(forest.height(q.x,q.y)): continue
+			elif absf(q.x)>85 or absf(q.y)>85: continue
+			var p := Vector3(q.x,land_height(q.x,q.y),q.y)
+			if p.distance_to(spawn_point)<20: continue
+			var a = pivot(self,p)
+			build_sentinel(a)
+			var label := Label3D.new()
+			a.add_child(label)
+			label.position.y = 2.42
+			label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			label.font_size = 40
+			label.modulate = Color("ffd8b1")
+			var kind: String = population[i%population.size()]
+			var names := {"forest-ranger":"Patrulheiro hostil","scout":"Batedor hostil","hooded-rogue":"Bandido","orc":"Orc","barbarian":"Bárbaro","orc-female":"Guerreira orc","skeleton-minion":"Esqueleto","skeleton-warrior":"Guerreiro esqueleto","skeleton-mage":"Mago esqueleto","skeleton-rogue":"Assassino esqueleto","imp":"Demônio menor"}
+			mobs.append({"node":a,"hp":60,"big":false,"wait":0.5,"label":label,"home":p,"stun":0.0,"region":region["id"],"kind":kind,"display_name":names.get(kind,kind),"level":region["level"]})
+
 func build_regional_settlement():
 	var regions = preload("res://scripts/maps/expansion_regions.gd")
 	var roads = preload("res://scripts/maps/region_roads.gd")
@@ -1962,7 +1991,7 @@ func enemies(dt):
 		var a = m.node
 		var diff = (p-a.position)*Vector3(1,0,1)
 		var d = diff.length()
-		m.label.text = ("Guardião das Raízes  ★  " if m.big else "Sentinela  ")+str(m.hp)
+		m.label.text = ("Guardião das Raízes  ★  " if m.big else str(m.get("display_name","Sentinela"))+"  ")+str(m.hp)
 		m.label.visible = d<17 and not cam.is_position_behind(a.position) and cam.position.distance_to(a.position)>3.1
 		if m.stun>0:
 			m.stun = maxf(0,m.stun-dt)
