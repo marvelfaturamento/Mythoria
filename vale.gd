@@ -653,8 +653,8 @@ func creation():
 		pic.size = Vector2(89,56)
 		b.add_child(pic)
 		thumbnails.append(pic)
-		if id == "humano":
-			centered(x,y+30,99,"Humano",17,GOLD)
+		if id in ["humano","elfa_noturna"]:
+			centered(x,y+30,99,RaceDB.get_race(id).name,15,GOLD)
 		else:
 			centered(x,y+61,99,RaceDB.get_race(id).name,13,"ffe4ba")
 		choices.append(b)
@@ -826,7 +826,14 @@ func select(i):
 			thumbnails[j].texture = atlas
 	for j in sex_buttons.size(): frame(sex_buttons[j],index==j)
 	for j in dye_buttons.size(): frame(dye_buttons[j],j==dye)
-	if is_instance_valid(animation_picker): animation_picker.select(0)
+	if is_instance_valid(animation_picker):
+		var normal_count := Model.SHARED.catalog().size()+1
+		while animation_picker.item_count>normal_count: animation_picker.remove_item(animation_picker.item_count-1)
+		if hero.uses_female_motion:
+			for clip in ["Sprint","Jump forward","Run, jump, stop, run"]:
+				if not clip in Model.SHARED.catalog() and hero.has_clip(StringName("shared/"+clip)):
+					animation_picker.add_item(clip)
+		animation_picker.select(0)
 	shared_preview = false
 	preview_clip(preview)
 	portrait_camera()

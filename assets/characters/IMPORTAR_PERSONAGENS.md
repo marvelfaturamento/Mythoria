@@ -32,7 +32,11 @@ Caudas, asas, dedos e anatomias não humanoides podem exigir rig adicional.
 Os tamanhos e texturas são preservados; diferenças anatômicas podem exigir
 ajustes visuais de peso ou articulações.
 
-Todos os modelos existentes utilizam o padrão Corvino, incluindo o Kitsune
+O padrão Corvino permanece para combate, caminhada, danças e modelos masculinos.
+Com o GLB da elfa noturna instalado em `assets/characters/elfa_noturna/elfa_noturna_F_rigged.glb`,
+o Sprint e o salto da elfa são reutilizados pelas personagens femininas compatíveis,
+com a opção de testar os três clipes do pacote no menu. A remoção desse GLB ativa o padrão Corvino novamente.
+O padrão Corvino também permanece no Kitsune
 masculino personalizado. O sistema independente da cauda do Kitsune não é
 substituído pela biblioteca de movimentação.
 Uma raça totalmente nova ainda precisa ser registrada em `data/races/races.json`

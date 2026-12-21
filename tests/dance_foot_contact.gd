@@ -38,7 +38,7 @@ func run():
 	hero.skeleton.force_update_all_bone_transforms()
 	var hip=hero.skeleton.get_bone_global_pose(hero.skeleton.find_bone("LeftUpperLeg")).origin
 	var knee=hero.skeleton.get_bone_global_pose(hero.skeleton.find_bone("LeftLowerLeg")).origin
-	assert(knee.y<hip.y-0.30)
+	assert(knee.y<hip.y-0.20 if hero.uses_female_motion else knee.y<hip.y-0.30)
 	print("DANCE_FOOT_CONTACT_OK")
 	game.free()
 	quit()

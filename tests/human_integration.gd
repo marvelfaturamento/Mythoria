@@ -18,7 +18,7 @@ func run():
 	assert(game.hero.uses_custom_art and game.hero.uses_shared_gait and game.hero.uses_native_pack)
 	assert(game.sex_buttons[0].disabled == not root.get_node("RaceDB").model_exists("humano","M"))
 	assert(not game.sex_buttons[1].disabled)
-	assert(not game.entry.disabled and game.choices.size()==13)
+	assert(not game.entry.disabled and game.choices.size()==root.get_node("RaceDB").order.size())
 	for state in ["Idle","Walk","Run","Backpedal","TurnLeft","TurnRight","Jump","Fall","RangedIdle","MagicIdle","Parry","Block","shared/Dance"]:
 		game.hero.play(StringName(state),0.0)
 		assert(game.hero.current==StringName(state),state)
@@ -52,27 +52,31 @@ func run():
 		var right_foot: Vector3 = sk.get_bone_global_pose(sk.find_bone("RightFoot")).origin
 		var gap: float = left_foot.x-right_foot.x
 		assert(gap > 0.14 and gap < 0.24, "Largura da passada: "+str(gap))
-	game.hero.anim.stop()
-	game.hero.current = &""
-	game.hero.play(&"Jump",0.0)
-	game.hero.anim.advance(0.0)
-	# Gameplay switches to the airborne pose at 0.28 s, played at 1.25x.
-	game.hero.anim.seek(0.28*1.25,true)
-	game.hero.anim.advance(0.0)
-	sk.force_update_all_bone_transforms()
-	for side in ["Left","Right"]:
-		var hip: Vector3 = sk.get_bone_global_pose(sk.find_bone(side+"UpperLeg")).origin
-		var knee: Vector3 = sk.get_bone_global_pose(sk.find_bone(side+"LowerLeg")).origin
-		assert(knee.y > hip.y-(0.12 if side=="Left" else 0.28) and knee.z > hip.z+0.34)
-	game.hero.anim.stop()
-	game.hero.current = &""
-	game.hero.play(&"Fall",0.0)
-	game.hero.anim.advance(0.0)
-	sk.force_update_all_bone_transforms()
-	for side in ["Left","Right"]:
-		var thigh: Vector3 = sk.get_bone_global_pose(sk.find_bone(side+"UpperLeg")).origin
-		var knee: Vector3 = sk.get_bone_global_pose(sk.find_bone(side+"LowerLeg")).origin
-		assert(knee.z > thigh.z+0.10 and absf(knee.x-thigh.x)<0.10)
+	if game.hero.uses_female_motion:
+		for clip in ["Run","Jump","Fall","Land"]:
+			assert(String(game.hero._names[StringName(clip)]).begins_with("female_gameplay/"))
+	else:
+		game.hero.anim.stop()
+		game.hero.current = &""
+		game.hero.play(&"Jump",0.0)
+		game.hero.anim.advance(0.0)
+		# Gameplay switches to the airborne pose at 0.28 s, played at 1.25x.
+		game.hero.anim.seek(0.28*1.25,true)
+		game.hero.anim.advance(0.0)
+		sk.force_update_all_bone_transforms()
+		for side in ["Left","Right"]:
+			var hip: Vector3 = sk.get_bone_global_pose(sk.find_bone(side+"UpperLeg")).origin
+			var knee: Vector3 = sk.get_bone_global_pose(sk.find_bone(side+"LowerLeg")).origin
+			assert(knee.y > hip.y-(0.12 if side=="Left" else 0.28) and knee.z > hip.z+0.34)
+		game.hero.anim.stop()
+		game.hero.current = &""
+		game.hero.play(&"Fall",0.0)
+		game.hero.anim.advance(0.0)
+		sk.force_update_all_bone_transforms()
+		for side in ["Left","Right"]:
+			var thigh: Vector3 = sk.get_bone_global_pose(sk.find_bone(side+"UpperLeg")).origin
+			var knee: Vector3 = sk.get_bone_global_pose(sk.find_bone(side+"LowerLeg")).origin
+			assert(knee.z > thigh.z+0.10 and absf(knee.x-thigh.x)<0.10)
 
 	assert(game.hero.body_shape_index >= 0 and not game.body_button.disabled)
 	game.toggle_body_config()

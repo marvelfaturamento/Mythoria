@@ -1,5 +1,5 @@
 {
-  "order": ["dragonide", "anao", "orc", "lupareo", "kitsune", "minotauro", "driade", "golem", "vampiro", "corvo", "felino", "atlante", "humano"],
+  "order": ["dragonide", "anao", "orc", "lupareo", "kitsune", "minotauro", "driade", "golem", "vampiro", "corvo", "felino", "atlante", "humano", "elfa_noturna"],
   "races": {
     "dragonide": {"name": "Dragonídeo", "summary": "Humanoide dracônico com chifres, escamas e cauda.", "height": 1.90, "digitigrade": true, "tail": true},
     "anao": {"name": "Anão", "summary": "Baixo, resistente e musculoso.", "height": 1.40, "digitigrade": false, "tail": false},
@@ -13,6 +13,7 @@
     "corvo": {"name": "Corvino", "summary": "Humanoide com características de corvo.", "height": 1.90, "digitigrade": true, "tail": false},
     "felino": {"name": "Felino", "summary": "Ágil, com características de grandes felinos.", "height": 1.85, "digitigrade": true, "tail": true},
     "atlante": {"name": "Atlante", "summary": "Raça aquática com nadadeiras.", "height": 1.88, "digitigrade": false, "tail": false},
-    "humano": {"name": "Humano", "summary": "Linhagem humana versátil, sem cauda.", "height": 1.80, "digitigrade": false, "tail": false}
+    "humano": {"name": "Humano", "summary": "Linhagem humana versátil, sem cauda.", "height": 1.80, "digitigrade": false, "tail": false},
+    "elfa_noturna": {"name": "Elfa noturna", "summary": "Linhagem élfica de pele violeta e afinidade com a noite.", "height": 1.80, "digitigrade": false, "tail": false}
   }
 }

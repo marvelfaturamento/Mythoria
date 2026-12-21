@@ -29,6 +29,7 @@ var uses_marrow := false
 var uses_native_pack := false
 var female_profile := false
 var human_female := false
+var uses_female_motion := false
 var base_scene_y := 0.0
 var dance_support := -1
 var dance_anchor := Vector2.ZERO
@@ -69,6 +70,7 @@ func setup(race_id: String, sex: String) -> bool:
 	uses_fox = path == "res://assets/characters/kitsune/runtime_model/kitsune_M.gltf"
 	uses_shared_gait = false
 	uses_native_pack = false
+	uses_female_motion = false
 	female_profile = sex == "F"
 	human_female = female_profile and race_id == "humano" and uses_custom_art
 	foot_samples.clear()
@@ -128,7 +130,9 @@ func setup(race_id: String, sex: String) -> bool:
 	elif SHARED.compatible(skeleton):
 		uses_shared_gait = _install_retargeted_gameplay()
 	if uses_shared_gait:
-		if female_profile: _calibrate_female_motion()
+		if female_profile:
+			_calibrate_female_motion()
+			uses_female_motion = _install_female_motion()
 		_build_reverse_walk()
 		_build_strafe(&"TurnLeft", -1.0)
 		_build_strafe(&"TurnRight", 1.0)
@@ -225,6 +229,7 @@ func ref_speed(state: StringName) -> float:
 		return ref_speed(&"Run")
 	if state in [&"StrafeLeft", &"StrafeRight"]:
 		return 2.5
+	if state == &"Run" and uses_female_motion: return 5.7
 	if not SWING_DEG.has(state) or not has_clip(state):
 		return 1.0
 	var seconds := anim.get_animation(_names[state]).length
@@ -343,12 +348,152 @@ func _install_extra_gameplay(state: StringName) -> bool:
 	return true
 
 
+# The elf pack is the single reusable feminine animation source. If the asset
+# is not installed the existing Corvino fallback is left untouched.
+func _install_female_motion() -> bool:
+	var sprint := SHARED.female_retarget("Sprint",skeleton,anim)
+	var jump := SHARED.female_retarget("Jump forward",skeleton,anim)
+	var sequence := SHARED.female_retarget("Run, jump, stop, run",skeleton,anim)
+	if not sprint or not jump: return false
+	_center_hips(sprint)
+	_calibrate_sprint(sprint)
+	sprint.loop_mode = Animation.LOOP_LINEAR
+	# Authoring clip includes anticipation and recovery; physics controls height
+	# and movement. Match the game's takeoff, midair and landing durations.
+	var launch := _slice_female_clip(jump,0.90,1.23,0.35)
+	var air := _slice_female_clip(jump,1.23,1.67,0.46,1.60)
+	var land := _slice_female_clip(jump,1.67,2.20,0.375)
+	_flatten_support_feet(land,false)
+	if uses_custom_art:
+		for state in [&"Idle",&"Walk"]:
+			if _names.has(state): _flatten_support_feet(anim.get_animation(_names[state]),false)
+	var library := AnimationLibrary.new()
+	library.add_animation(&"Run",sprint)
+	library.add_animation(&"Jump",launch)
+	library.add_animation(&"Fall",air)
+	library.add_animation(&"Land",land)
+	var preview_jump := jump.duplicate(true) as Animation
+	_center_hips(preview_jump)
+	library.add_animation(&"Jump forward",preview_jump)
+	if sequence:
+		_center_hips(sequence)
+		library.add_animation(&"Run, jump, stop, run",sequence)
+	anim.add_animation_library(&"female_gameplay",library)
+	for state in [&"Run",&"Jump",&"Fall",&"Land"]:
+		_names[state] = StringName("female_gameplay/"+String(state))
+	_names[&"shared/Sprint"] = &"female_gameplay/Run"
+	_names[&"shared/Jump forward"] = &"female_gameplay/Jump forward"
+	if sequence: _names[&"shared/Run, jump, stop, run"] = &"female_gameplay/Run, jump, stop, run"
+	return true
+
+func _slice_female_clip(source: Animation, begin: float, end: float, duration: float, hold_until := 0.0) -> Animation:
+	var result := Animation.new()
+	result.length = maxf(duration,hold_until)
+	result.loop_mode = Animation.LOOP_NONE
+	var samples := maxi(2,ceili(duration*60.0))
+	for t in source.get_track_count():
+		var kind := source.track_get_type(t)
+		if kind not in [Animation.TYPE_POSITION_3D,Animation.TYPE_ROTATION_3D]: continue
+		var out := result.add_track(kind)
+		result.track_set_path(out,source.track_get_path(t))
+		for k in range(samples+1):
+			var phase := float(k)/samples
+			var src_time := lerpf(begin,end,phase)
+			var value: Variant
+			if kind==Animation.TYPE_ROTATION_3D: value = source.rotation_track_interpolate(t,src_time)
+			else: value = source.position_track_interpolate(t,src_time)
+			result.track_insert_key(out,phase*duration,value)
+		if hold_until>duration:
+			result.track_insert_key(out,hold_until,result.track_get_key_value(out,result.track_get_key_count(out)-1))
+	_center_hips(result,true)
+	return result
+
+# Evaluate animated transforms without playing/seeking the actual avatar.
+func _clip_pose(clip: Animation, time: float, rotations: Dictionary, positions: Dictionary) -> Array[Transform3D]:
+	var poses: Array[Transform3D] = []
+	for b in skeleton.get_bone_count():
+		var pose := skeleton.get_bone_rest(b)
+		if rotations.has(b): pose.basis = Basis(clip.rotation_track_interpolate(rotations[b],time))
+		if positions.has(b): pose.origin = clip.position_track_interpolate(positions[b],time)
+		var parent := skeleton.get_bone_parent(b)
+		poses.append(poses[parent]*pose if parent>=0 else pose)
+	return poses
+
+func _calibrate_sprint(clip: Animation) -> void:
+	var rotations := {}
+	var positions := {}
+	for t in clip.get_track_count():
+		var bone := skeleton.find_bone(String(clip.track_get_path(t)).get_slice(":",1))
+		if bone<0: continue
+		if clip.track_get_type(t)==Animation.TYPE_POSITION_3D:
+			positions[bone] = t
+			continue
+		if clip.track_get_type(t)!=Animation.TYPE_ROTATION_3D: continue
+		rotations[bone] = t
+		var anatomy := _gait_bone(skeleton.get_bone_name(bone))
+		var part := anatomy.get_slice(".",0)
+		var side := 1.0 if anatomy.ends_with(".L") else -1.0
+		var rest := skeleton.get_bone_rest(bone).basis.get_rotation_quaternion()
+		var frame := skeleton.get_bone_global_rest(bone).basis.get_rotation_quaternion()
+		for k in clip.track_get_key_count(t):
+			var q: Quaternion = clip.track_get_key_value(t,k)
+			var e := (frame*(rest.inverse()*q)*frame.inverse()).get_euler()*180.0/PI
+			match part:
+				"Shoulder": e *= Vector3(0.35,0.25,0.28)
+				"Chest","Spine": e = Vector3(e.x*0.80,e.y*0.65,e.z*0.60)
+				"UpperArm": e = Vector3(e.x,clampf(e.y,-15,15)*0.6,clampf(e.z*0.45-side*2.0,-12,12))
+				"LowerArm": e = Vector3(e.x,clampf(e.y,-18,18)*0.6,clampf(e.z,-14,14))
+				_: continue
+			clip.track_set_key_value(t,k,(rest*frame.inverse()*Quaternion.from_euler(e*PI/180.0)*frame).normalized())
+	_flatten_support_feet(clip,true)
+
+func _flatten_support_feet(clip: Animation, sprint: bool) -> void:
+	var rotations := {}
+	var positions := {}
+	for t in clip.get_track_count():
+		var bone := skeleton.find_bone(String(clip.track_get_path(t)).get_slice(":",1))
+		if bone<0: continue
+		if clip.track_get_type(t)==Animation.TYPE_POSITION_3D: positions[bone]=t
+		elif clip.track_get_type(t)==Animation.TYPE_ROTATION_3D: rotations[bone]=t
+	# Flatten the sole only in the low, weight-bearing portion of a stride.
+	# The airborne and toe-off portions retain the original sprint motion.
+	if dance_feet.size()!=2 or dance_toes.size()!=2: return
+	var corrections: Array = [[],[]]
+	for i in 2:
+		var foot := dance_feet[i]
+		var toe := dance_toes[i]
+		if foot<0 or toe<0 or not rotations.has(foot) or skeleton.get_bone_parent(toe)!=foot: continue
+		var track: int = rotations[foot]
+		var direction := skeleton.get_bone_rest(toe).origin.normalized()
+		var rest_axis := (skeleton.get_bone_global_rest(foot).basis*direction).normalized()
+		for k in clip.track_get_key_count(track):
+			var time := clip.track_get_key_time(track,k)
+			var poses := _clip_pose(clip,time,rotations,positions)
+			var other := dance_toes[1-i]
+			var height := poses[toe].origin.y
+			var gap := height-poses[other].origin.y if other>=0 else 0.0
+			var relative_height := height-skeleton.get_bone_global_rest(toe).origin.y
+			var weight := (1.0-smoothstep(0.015,0.11,gap))*(1.0-smoothstep(0.07,0.18,relative_height))
+			if not sprint: weight = (1.0-smoothstep(0.025,0.13,gap))*(1.0-smoothstep(0.09,0.20,relative_height))
+			var axis := (poses[foot].basis*direction).normalized()
+			var horizontal := Vector3(axis.x,0,axis.z).normalized()
+			var target_axis := horizontal*sqrt(maxf(0.0,1.0-rest_axis.y*rest_axis.y))+Vector3.UP*rest_axis.y
+			var turn := Quaternion(axis,target_axis.normalized())
+			var parent := skeleton.get_bone_parent(foot)
+			var desired := poses[parent].basis.inverse()*Basis(turn)*poses[foot].basis
+			var original: Quaternion = clip.track_get_key_value(track,k)
+			corrections[i].append(original.slerp(desired.get_rotation_quaternion(),weight*0.93).normalized())
+	for i in 2:
+		if corrections[i].is_empty(): continue
+		var track: int = rotations[dance_feet[i]]
+		for k in corrections[i].size(): clip.track_set_key_value(track,k,corrections[i][k])
+
 # Gentle profile-specific rotations, without changing the shared source model.
 func _calibrate_female_motion() -> void:
 	for state in [&"Idle",&"Walk",&"Run",&"Jump",&"Fall",&"Land"]:
 		if not _names.has(state): continue
 		var airborne: bool = state in [&"Jump",&"Fall",&"Land"]
-		if not airborne and not human_female: continue
+		if not airborne and not (human_female or (female_profile and uses_custom_art)): continue
 		var clip := anim.get_animation(_names[state])
 		for track in clip.get_track_count():
 			var bone_name := String(clip.track_get_path(track)).get_slice(":",1)
@@ -510,7 +655,7 @@ func _update_dance_contact(dt: float, social: bool) -> void:
 func _update_floor_contact(dt: float) -> void:
 	var social := String(current).begins_with("shared/") and String(current).trim_prefix("shared/") in GROUNDED_DANCES
 	_update_dance_contact(dt,social)
-	var human_ground := human_female and current in [&"Idle",&"Walk",&"Run",&"Backpedal",&"TurnLeft",&"TurnRight"]
+	var human_ground := (human_female or uses_female_motion) and current in [&"Idle",&"Walk",&"Run",&"Backpedal",&"TurnLeft",&"TurnRight",&"shared/Sprint"] or (uses_female_motion and current==&"Land")
 	var target := base_scene_y
 	if social or human_ground:
 		var lowest := _foot_height()
