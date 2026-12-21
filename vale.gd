@@ -432,6 +432,7 @@ func world():
 				part(self,p+Vector3.UP*6.68,Vector3(0.9,1.5,0.9),ICE,1)
 			if z!=-21: arch(z)
 	build_regional_settlement()
+	build_mining_gallery()
 	for p in [Vector3(0,0,-7),Vector3(2,0,-15),Vector3(-2,0,-18),Vector3(1,0,-26),Vector3(0,0,-30)]:
 		var big = p.z==-30
 		if forest:
@@ -479,6 +480,24 @@ func build_regional_encounters():
 			var kind: String = population[i%population.size()]
 			var names := {"forest-ranger":"Patrulheiro hostil","scout":"Batedor hostil","hooded-rogue":"Bandido","orc":"Orc","barbarian":"Bárbaro","orc-female":"Guerreira orc","skeleton-minion":"Esqueleto","skeleton-warrior":"Guerreiro esqueleto","skeleton-mage":"Mago esqueleto","skeleton-rogue":"Assassino esqueleto","imp":"Demônio menor"}
 			mobs.append({"node":a,"hp":60+12*(int(region["level"])-1),"big":false,"wait":0.5,"label":label,"home":p,"stun":0.0,"region":region["id"],"kind":kind,"display_name":names.get(kind,kind),"level":region["level"]})
+
+func build_mining_gallery():
+	var gallery_script = preload("res://scripts/maps/mining_gallery.gd")
+	var origin := Vector2(spawn_point.x,spawn_point.z)
+	var q := origin + Vector2(-55,-78)
+	if forest:
+		if not is_finite(forest.height(q.x,q.y)): return
+	else:
+		q.y = maxf(q.y,-60.0)
+	var gallery = gallery_script.new()
+	gallery.position = Vector3(q.x,land_height(q.x,q.y),q.y)
+	add_child(gallery)
+	var sign := Label3D.new()
+	sign.text = "Mina da Pedra Negra"
+	sign.font_size = 48
+	sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	sign.position = Vector3(0,4.8,1)
+	gallery.add_child(sign)
 
 func build_regional_settlement():
 	var regions = preload("res://scripts/maps/expansion_regions.gd")
