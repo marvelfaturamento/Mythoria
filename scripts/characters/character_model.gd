@@ -27,6 +27,14 @@ var _scene: Node3D
 var uses_custom_art := false
 var uses_marrow := false
 var uses_native_pack := false
+var female_profile := false
+var human_female := false
+var base_scene_y := 0.0
+var foot_samples: Array = []
+var contact_binds: Array = []
+var body_shape_index := -1
+var glute_value := 0.0
+const GROUNDED_DANCES := ["Dance","Freestyle dance","The twist","Lindy hop","Breakdance footwork","Ballet_ side arabesque_ turn step"]
 var uses_fox := false
 var uses_shared_gait := false
 var uses_reference_gait: bool:
@@ -53,6 +61,12 @@ func setup(race_id: String, sex: String) -> bool:
 	uses_fox = path == "res://assets/characters/kitsune/runtime_model/kitsune_M.gltf"
 	uses_shared_gait = false
 	uses_native_pack = false
+	female_profile = sex == "F"
+	human_female = female_profile and race_id == "humano" and uses_custom_art
+	foot_samples.clear()
+	contact_binds.clear()
+	body_shape_index = -1
+	glute_value = 0.0
 	skeleton = _scene.find_children("*", "Skeleton3D", true, false)[0]
 	model_mesh = skeleton.find_children("*", "MeshInstance3D", true, false)[0]
 	var players := _scene.find_children("*", "AnimationPlayer", true, false)
@@ -70,6 +84,7 @@ func setup(race_id: String, sex: String) -> bool:
 	var box := model_mesh.mesh.get_aabb()
 	_scene.rotation.y = PI
 	_scene.position.y = -box.position.y
+	base_scene_y = _scene.position.y
 	model_height = box.size.y
 	head_height = skeleton.get_bone_global_rest(skeleton.find_bone("Head")).origin.y + _scene.position.y
 	# A caixa estática da malha ainda fica na grade, longe do herói.
@@ -93,6 +108,7 @@ func setup(race_id: String, sex: String) -> bool:
 	elif SHARED.compatible(skeleton):
 		uses_shared_gait = _install_retargeted_gameplay()
 	if uses_shared_gait:
+		if female_profile: _calibrate_female_motion()
 		_build_reverse_walk()
 		_build_strafe(&"TurnLeft", -1.0)
 		_build_strafe(&"TurnRight", 1.0)
@@ -118,6 +134,8 @@ func setup(race_id: String, sex: String) -> bool:
 		_scene.free()
 		_scene = null
 		return false
+	_prepare_foot_samples()
+	if female_profile and uses_custom_art: _prepare_body_shape()
 	anim.animation_finished.connect(_on_finished)
 	play(&"Idle", 0.0)
 	anim.advance(0.0)
@@ -304,6 +322,272 @@ func _install_extra_gameplay(state: StringName) -> bool:
 	_names[state] = StringName("extra_gameplay/"+String(state))
 	return true
 
+
+# Gentle profile-specific rotations, without changing the shared source model.
+func _calibrate_female_motion() -> void:
+	for state in [&"Idle",&"Walk",&"Run",&"Jump",&"Fall",&"Land"]:
+		if not _names.has(state): continue
+		var airborne: bool = state in [&"Jump",&"Fall",&"Land"]
+		if not airborne and not human_female: continue
+		var clip := anim.get_animation(_names[state])
+		for track in clip.get_track_count():
+			var bone_name := String(clip.track_get_path(track)).get_slice(":",1)
+			var bone := skeleton.find_bone(bone_name)
+			if bone < 0: continue
+			var anatomy := _gait_bone(bone_name)
+			var part := anatomy.get_slice(".",0)
+			var side := 1.0 if anatomy.ends_with(".L") else -1.0
+			if clip.track_get_type(track) == Animation.TYPE_POSITION_3D and part == "Hips" and airborne:
+				var rest_pos := skeleton.get_bone_rest(bone).origin
+				for k in clip.track_get_key_count(track):
+					var v: Vector3 = clip.track_get_key_value(track,k)
+					v.y = clampf(v.y,rest_pos.y-0.10*model_height/1.8,rest_pos.y)
+					clip.track_set_key_value(track,k,v)
+			if clip.track_get_type(track) != Animation.TYPE_ROTATION_3D: continue
+			var rest := skeleton.get_bone_rest(bone).basis.get_rotation_quaternion()
+			var frame := skeleton.get_bone_global_rest(bone).basis.get_rotation_quaternion()
+			for k in clip.track_get_key_count(track):
+				var value: Quaternion = clip.track_get_key_value(track,k)
+				var delta := frame*(rest.inverse()*value)*frame.inverse()
+				var e := delta.get_euler()*180.0/PI
+				if airborne:
+					var t := clip.track_get_key_time(track,k)/maxf(0.001,clip.length)
+					var flex := 1.0
+					if state == &"Jump": flex = lerpf(0.25,1.0,smoothstep(0.0,0.65,t))
+					elif state == &"Land": flex = lerpf(0.75,0.1,smoothstep(0.0,0.85,t))
+					match part:
+						"Hips": e = Vector3(clampf(e.x,-8.0,8.0),clampf(e.y,-8.0,8.0),0.0)
+						"UpperLeg": e = Vector3(-38.0*flex+side*4.0,0.0,-side*1.0)
+						"LowerLeg": e = Vector3(57.0*flex,0.0,0.0)
+						"Foot": e = Vector3(-12.0*flex,0.0,0.0)
+						"Toes": e = Vector3.ZERO
+						"UpperArm":
+							if human_female: e = Vector3(clampf(e.x,-40.0,25.0),clampf(e.y,-12,12),clampf(e.z,-11,11))
+							else: continue
+						"LowerArm":
+							if human_female: e = Vector3(clampf(e.x,-55,15),clampf(e.y,-15,15),clampf(e.z,-12,12))
+							else: continue
+						_: continue
+				elif state == &"Idle":
+					match part:
+						"UpperArm": e *= Vector3(0.40,0.23,0.24); e.z -= side*4.5
+						"LowerArm": e *= Vector3(0.32,0.20,0.22)
+						"Shoulder": e *= 0.35
+						"Hand": e *= 0.35
+						"UpperLeg": e *= Vector3(0.20,0.12,0.12); e.z -= side*1.0
+						"LowerLeg": e *= Vector3(0.15,0.12,0.12)
+						"Hips": e *= 0.28
+						"Foot","Toes": e *= 0.12
+						_: continue
+				else:
+					match part:
+						"UpperArm": e = Vector3(e.x*0.85,clampf(e.y,-20,20)*0.5,clampf(e.z*0.55-side*3.0,-12,12))
+						"LowerArm": e = Vector3(e.x*0.80,clampf(e.y,-22,22)*0.55,clampf(e.z,-18,18))
+						"Shoulder": e *= 0.65
+						"UpperLeg": e.z *= 0.6
+						"LowerLeg": e.y *= 0.45; e.z *= 0.65
+						_: continue
+				clip.track_set_key_value(track,k,(rest*frame.inverse()*Quaternion.from_euler(e*PI/180.0)*frame).normalized())
+
+# Sample low vertices of the actual skinned mesh. Bind transforms keep the
+# floor correction valid for different foot sizes, even without extra markers.
+func _prepare_foot_samples() -> void:
+	if not model_mesh.skin or not model_mesh.mesh is ArrayMesh: return
+	var skin := model_mesh.skin
+	for binding in skin.get_bind_count():
+		var bone := skin.get_bind_bone(binding)
+		if bone < 0: bone = skeleton.find_bone(String(skin.get_bind_name(binding)))
+		contact_binds.append([bone,skin.get_bind_pose(binding)])
+	var lo := model_mesh.mesh.get_aabb().position.y
+	for surface in model_mesh.mesh.get_surface_count():
+		var a := model_mesh.mesh.surface_get_arrays(surface)
+		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		if a[Mesh.ARRAY_BONES] == null or a[Mesh.ARRAY_WEIGHTS] == null: continue
+		var joints: PackedInt32Array = a[Mesh.ARRAY_BONES]
+		var weights: PackedFloat32Array = a[Mesh.ARRAY_WEIGHTS]
+		var count := joints.size()/maxi(1,v.size())
+		var candidates := PackedInt32Array()
+		for i in v.size():
+			if v[i].y < lo+model_height*0.11: candidates.append(i)
+		var step := maxi(1,int(candidates.size()/400))
+		for j in range(0,candidates.size(),step):
+			var i := candidates[j]
+			var influences: Array = []
+			for k in count:
+				var bind := joints[i*count+k]
+				var weight := weights[i*count+k]
+				if weight > 0.0001 and bind >= 0 and bind < contact_binds.size() and contact_binds[bind][0] >= 0:
+					influences.append([bind,weight])
+			if not influences.is_empty(): foot_samples.append([v[i],influences])
+
+func _foot_height() -> float:
+	if foot_samples.is_empty(): return INF
+	skeleton.force_update_all_bone_transforms()
+	var transforms: Array[Transform3D] = []
+	for bind in contact_binds:
+		transforms.append(skeleton.get_bone_global_pose(bind[0])*bind[1] if bind[0] >= 0 else Transform3D.IDENTITY)
+	var relative := global_transform.affine_inverse()*skeleton.global_transform
+	var low := INF
+	for sample in foot_samples:
+		var pos := Vector3.ZERO
+		for influence in sample[1]:
+			pos += (transforms[influence[0]]*sample[0])*float(influence[1])
+		low = minf(low,(relative*pos).y)
+	return low
+
+func _update_floor_contact(dt: float) -> void:
+	var social := String(current).begins_with("shared/") and String(current).trim_prefix("shared/") in GROUNDED_DANCES
+	var human_ground := human_female and current in [&"Idle",&"Walk",&"Run",&"Backpedal",&"TurnLeft",&"TurnRight"]
+	var target := base_scene_y
+	if social or human_ground:
+		var lowest := _foot_height()
+		if is_finite(lowest):
+			target = clampf(_scene.position.y-lowest+0.004,base_scene_y-0.45,base_scene_y+0.26)
+	_scene.position.y = lerpf(_scene.position.y,target,1.0-exp(-dt*26.0))
+
+# Build a non-destructive morph in the rest mesh; texture, joint weights and
+# clothing move together. Rigs with an existing Gluteos shape use it directly.
+func _glute_mask(x: float,y: float,rear: float,width: float) -> float:
+	# Two smooth volumes, preserving the central contour and waist.
+	return smoothstep(0.08,0.48,absf(x))*(1.0-smoothstep(0.82,1.65,absf(x)))*(1.0-smoothstep(0.15,1.0,absf(y)))*smoothstep(width*0.12,width*0.75,rear)
+
+# Spread elbow bending across a broader region of the human mesh, instead
+# of concentrating it into a tiny ring. Preserve all unrelated weights.
+func _smooth_human_elbows(a: Array, centers: Dictionary) -> void:
+	if not human_female or a[Mesh.ARRAY_BONES] == null or a[Mesh.ARRAY_WEIGHTS] == null: return
+	var vertices: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var joints: PackedInt32Array = a[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = a[Mesh.ARRAY_WEIGHTS]
+	var slots := int(joints.size()/maxi(1,vertices.size()))
+	for side in ["Left","Right"]:
+		var upper_bone := skeleton.find_bone(side+"UpperArm")
+		var lower_bone := skeleton.find_bone(side+"LowerArm")
+		var upper := -1
+		var lower := -1
+		for i in contact_binds.size():
+			if contact_binds[i][0] == upper_bone: upper = i
+			if contact_binds[i][0] == lower_bone: lower = i
+		if upper < 0 or lower < 0 or not centers.has(lower_bone) or not centers.has(upper_bone): continue
+		var elbow: Vector3 = centers[lower_bone]
+		var axis: Vector3 = (centers[upper_bone]-elbow).normalized()
+		for i in vertices.size():
+			var q := vertices[i]-elbow
+			var height := q.dot(axis)
+			if absf(height)>0.055 or (q-axis*height).length()>0.095: continue
+			var u := -1
+			var l := -1
+			var free := -1
+			for k in slots:
+				var j := i*slots+k
+				if weights[j]<0.00001: free = j
+				elif joints[j]==upper: u = j
+				elif joints[j]==lower: l = j
+			var total := (weights[u] if u>=0 else 0.0)+(weights[l] if l>=0 else 0.0)
+			if total<0.75: continue
+			if u<0:
+				if free<0: continue
+				u=free
+				joints[u]=upper
+			elif l<0:
+				if free<0: continue
+				l=free
+				joints[l]=lower
+			if u<0 or l<0: continue
+			var new_upper := lerpf(weights[u],total*smoothstep(-0.055,0.055,height),0.65)
+			weights[u]=new_upper
+			weights[l]=total-new_upper
+	a[Mesh.ARRAY_BONES]=joints
+	a[Mesh.ARRAY_WEIGHTS]=weights
+
+func _prepare_body_shape() -> void:
+	var original := model_mesh.mesh as ArrayMesh
+	if original == null: return
+	for i in original.get_blend_shape_count():
+		if String(original.get_blend_shape_name(i)).to_lower() in ["gluteos","glúteos","glutes"]:
+			body_shape_index = i
+			return
+	if original.get_blend_shape_count() != 0 or contact_binds.is_empty(): return
+	var hip := skeleton.find_bone("Hips")
+	var left := -1
+	var right := -1
+	var foot := -1
+	var toes := -1
+	for b in skeleton.get_bone_count():
+		match SHARED.source_bone(skeleton.get_bone_name(b),skeleton):
+			"LeftUpperLeg": left = b
+			"RightUpperLeg": right = b
+			"LeftFoot": foot = b
+			"LeftToes": toes = b
+	if hip < 0 or left < 0 or right < 0 or foot < 0 or toes < 0: return
+	var centers := {}
+	for binding in contact_binds:
+		centers[binding[0]] = (binding[1] as Transform3D).affine_inverse().origin
+	for b in [hip,left,right,foot,toes]:
+		if not centers.has(b): return
+	var pelvis: Vector3 = centers[hip]
+	var lateral: Vector3 = (centers[left]-centers[right]).normalized()
+	var forward: Vector3 = centers[toes]-centers[foot]
+	forward.y = 0
+	if forward.length() < 0.01: return
+	forward = forward.normalized()
+	var half_width: float = maxf(0.05,Vector3(centers[left]-centers[right]).length()*0.5)
+	var changed := 0
+	var morphed := ArrayMesh.new()
+	morphed.blend_shape_mode = Mesh.BLEND_SHAPE_MODE_NORMALIZED
+	morphed.add_blend_shape(&"Gluteos")
+	for surface in original.get_surface_count():
+		var a := original.surface_get_arrays(surface)
+		_smooth_human_elbows(a,centers)
+		var vertices: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var shape := []
+		shape.resize(Mesh.ARRAY_MAX)
+		var displaced := vertices.duplicate()
+		var normals: PackedVector3Array = a[Mesh.ARRAY_NORMAL] if a[Mesh.ARRAY_NORMAL] != null else PackedVector3Array()
+		var tangents: PackedFloat32Array = a[Mesh.ARRAY_TANGENT] if a[Mesh.ARRAY_TANGENT] != null else PackedFloat32Array()
+		var new_normals := normals.duplicate()
+		var new_tangents := tangents.duplicate()
+		var y_scale := model_height*0.09
+		var epsilon := 0.001
+		for i in vertices.size():
+			var q := vertices[i]-pelvis
+			var x := q.dot(lateral)/half_width
+			var y := (q.y+model_height*0.030)/y_scale
+			var rear := -q.dot(forward)
+			var mask := _glute_mask(x,y,rear,half_width)
+			if mask < 0.001: continue
+			var direction := -forward*half_width*0.42+lateral*signf(x)*half_width*0.13
+			displaced[i] += direction*mask
+			# Update normals/tangents with the local deformation Jacobian so the
+			# material does not acquire stretched highlights from the morph.
+			var dx := (_glute_mask(x+epsilon,y,rear,half_width)-_glute_mask(x-epsilon,y,rear,half_width))/(2.0*epsilon*half_width)
+			var dy := (_glute_mask(x,y+epsilon,rear,half_width)-_glute_mask(x,y-epsilon,rear,half_width))/(2.0*epsilon*y_scale)
+			var dz := (_glute_mask(x,y,rear+epsilon,half_width)-_glute_mask(x,y,rear-epsilon,half_width))/(2.0*epsilon)
+			var gradient := lateral*dx+Vector3.UP*dy-forward*dz
+			if i < normals.size():
+				var normal := normals[i]
+				var divisor := 1.0+gradient.dot(direction)
+				if absf(divisor)>0.05: new_normals[i] = (normal-gradient*(direction.dot(normal)/divisor)).normalized()
+				if i*4+3 < tangents.size():
+					var tangent := Vector3(tangents[i*4],tangents[i*4+1],tangents[i*4+2])
+					tangent += direction*gradient.dot(tangent)
+					tangent = (tangent-new_normals[i]*new_normals[i].dot(tangent)).normalized()
+					new_tangents[i*4] = tangent.x
+					new_tangents[i*4+1] = tangent.y
+					new_tangents[i*4+2] = tangent.z
+			changed += 1
+		shape[Mesh.ARRAY_VERTEX] = displaced
+		shape[Mesh.ARRAY_NORMAL] = new_normals if not normals.is_empty() else null
+		shape[Mesh.ARRAY_TANGENT] = new_tangents if not tangents.is_empty() else null
+		morphed.add_surface_from_arrays(original.surface_get_primitive_type(surface),a,[shape])
+		morphed.surface_set_material(surface,original.surface_get_material(surface))
+	if changed == 0 or morphed.get_surface_count() != original.get_surface_count(): return
+	model_mesh.mesh = morphed
+	body_shape_index = 0
+
+func set_glutes(value: float) -> void:
+	if body_shape_index < 0: return
+	glute_value = clampf(value,-0.5,1.0)
+	model_mesh.set_blend_shape_value(body_shape_index,glute_value)
 
 func _center_hips(clip: Animation, keep_grounded := false) -> void:
 	var rest := skeleton.get_bone_rest(skeleton.find_bone("Hips")).origin
@@ -720,6 +1004,7 @@ func set_look_twist(angle: float) -> void:
 func _process(dt: float) -> void:
 	if not uses_reference_gait or not is_instance_valid(skeleton): return
 	if uses_fox: _update_tail(dt)
+	_update_floor_contact(dt)
 	var upper_chest := skeleton.find_bone("UpperChest") >= 0
 	for bone_name in (["Spine","Chest","UpperChest"] if upper_chest else ["Spine","Spine1","Chest"]):
 		var bone := skeleton.find_bone(bone_name)

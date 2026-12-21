@@ -23,13 +23,47 @@ func run():
 		game.hero.play(StringName(state),0.0)
 		assert(game.hero.current==StringName(state),state)
 		game.hero.anim.advance(0.05)
-	# Verify corrected native rotations survive the gameplay alias.
+	# The avatar has an independent profile with native timing preserved.
 	var corrected: Animation = game.hero.anim.get_animation("Idle")
 	var gameplay: Animation = game.hero.anim.get_animation("gameplay/Idle")
-	for i in corrected.get_track_count():
-		if corrected.track_get_type(i)==Animation.TYPE_ROTATION_3D:
-			for k in corrected.track_get_key_count(i):
-				assert(corrected.track_get_key_value(i,k).is_equal_approx(gameplay.track_get_key_value(i,k)))
+	assert(is_equal_approx(corrected.length,gameplay.length))
+	# Compare the unmodified clip against the calibrated resting stance.
+	var sk = game.hero.skeleton
+	game.hero.anim.play("Idle",0.0)
+	game.hero.anim.advance(0.0)
+	sk.force_update_all_bone_transforms()
+	var old_span: float = absf(sk.get_bone_global_pose(sk.find_bone("LeftHand")).origin.x-sk.get_bone_global_pose(sk.find_bone("RightHand")).origin.x)
+	game.hero.play(&"Idle",0.0)
+	game.hero.anim.advance(0.0)
+	sk.force_update_all_bone_transforms()
+	var new_span: float = absf(sk.get_bone_global_pose(sk.find_bone("LeftHand")).origin.x-sk.get_bone_global_pose(sk.find_bone("RightHand")).origin.x)
+	print("Arm stance: ",old_span," -> ",new_span)
+	assert(new_span < old_span)
+	game.hero.play(&"Fall",0.0)
+	game.hero.anim.advance(0.0)
+	sk.force_update_all_bone_transforms()
+	for side in ["Left","Right"]:
+		var thigh: Vector3 = sk.get_bone_global_pose(sk.find_bone(side+"UpperLeg")).origin
+		var knee: Vector3 = sk.get_bone_global_pose(sk.find_bone(side+"LowerLeg")).origin
+		assert(knee.z > thigh.z+0.10 and absf(knee.x-thigh.x)<0.10)
+
+	assert(game.hero.body_shape_index >= 0 and not game.body_button.disabled)
+	game.toggle_body_config()
+	assert(is_instance_valid(game.body_panel))
+	game.hero.set_glutes(0.8)
+	assert(is_equal_approx(game.hero.model_mesh.get_blend_shape_value(game.hero.body_shape_index),0.8))
+	game.close_body_config()
+	game.hero.play(&"Idle",0.0)
+	game.hero.anim.advance(0.0)
+	for i in 30: game.hero._update_floor_contact(0.016)
+	print("Idle sole residual: ",game.hero._foot_height())
+	assert(absf(game.hero._foot_height())<0.025)
+	game.hero.play(&"shared/Dance",0.0)
+	game.hero.anim.advance(0.0)
+	for phase in [0.0,0.25,0.5,0.75]:
+		game.hero.anim.seek(phase*game.hero.anim.current_animation_length,true)
+		for i in 25: game.hero._update_floor_contact(0.016)
+		assert(absf(game.hero._foot_height())<0.035)
 	game.play()
 	assert(not game.menu and game.hero.uses_custom_art)
 	await process_frame

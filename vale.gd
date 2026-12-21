@@ -21,6 +21,8 @@ var preview = 0
 var preview_buttons = []
 var animation_picker: OptionButton
 var shared_preview := false
+var body_button: Button
+var body_panel: Panel
 const SOCIAL_ACTIONS = [
 	["Dançar", "Dance", true], ["Dança livre", "Freestyle dance", true],
 	["Twist", "The twist", true], ["Lindy hop", "Lindy hop", true],
@@ -473,6 +475,7 @@ func btn(x,y,w,s,f):
 	return n
 
 func clear():
+	body_panel = null
 	for n in ui.get_children():
 		ui.remove_child(n)
 		n.queue_free()
@@ -694,11 +697,54 @@ func creation():
 	title = centered(342,622,596,"",23,GOLD,true)
 	stats = centered(342,17,596,"Arraste para girar o personagem",14,"c4d0dc")
 	for j in 5:
-		var b = btn(366+111*j,663,105,["Cabelo","Olhos","Rosto","Pele","Marcas"][j],func(): pass)
+		var b = btn(361+92*j,663,87,["Cabelo","Olhos","Rosto","Pele","Marcas"][j],func(): pass)
 		b.add_theme_font_size_override("font_size",14)
 		b.disabled = true
 		b.tooltip_text = "Aguardando modelos com componentes personalizáveis"
+	body_button = btn(821,663,101,"Corpo",toggle_body_config)
+	body_button.disabled = true
 	select(race)
+
+func close_body_config():
+	if is_instance_valid(body_panel):
+		body_panel.hide()
+		body_panel.queue_free()
+	body_panel = null
+
+func toggle_body_config():
+	if is_instance_valid(body_panel):
+		close_body_config()
+		return
+	if not hero or hero.body_shape_index < 0: return
+	body_panel = box(355,453,570,101)
+	var heading := Label.new()
+	body_panel.add_child(heading)
+	heading.position = Vector2(15,8)
+	heading.text = "Personalização corporal"
+	item_button(body_panel,"×",Vector2(526,5),Vector2(33,29),close_body_config)
+	var label := Label.new()
+	body_panel.add_child(label)
+	label.position = Vector2(15,49)
+	label.text = "Glúteos"
+	var slider := HSlider.new()
+	body_panel.add_child(slider)
+	slider.position = Vector2(115,50)
+	slider.size = Vector2(360,26)
+	slider.min_value = -0.5
+	slider.max_value = 1.0
+	slider.step = 0.05
+	slider.value = hero.glute_value
+	slider.tooltip_text = "Intensidade do ajuste de volume (não é uma medida corporal)"
+	var value_label := Label.new()
+	body_panel.add_child(value_label)
+	value_label.position = Vector2(487,49)
+	value_label.text = "%+d%%" % roundi(slider.value*100)
+	slider.value_changed.connect(func(value):
+		if not menu or not hero: return
+		hero.set_glutes(value)
+		value_label.text = "%+d%%" % roundi(value*100)
+		file.set_value("corpo",RaceDB.order[race]+"_"+sex+"_gluteos",value)
+	)
 
 func change_sex(value):
 	if sex == value: return
@@ -714,6 +760,8 @@ func change_color(value):
 
 func select(i):
 	if not menu: return
+	close_body_config()
+	if is_instance_valid(body_button): body_button.disabled = true
 	var id = RaceDB.order[i]
 	race = i
 	if not RaceDB.model_exists(id,sex):
@@ -741,6 +789,8 @@ func select(i):
 		return
 	if hero: hero.free()
 	hero = model
+	if is_instance_valid(body_button): body_button.disabled = hero.body_shape_index < 0
+	hero.set_glutes(float(file.get_value("corpo",id+"_"+sex+"_gluteos",0.0)))
 	race = i
 	GameState.selected_race = id
 	GameState.selected_sex = sex
@@ -922,7 +972,7 @@ func _notification(what):
 func _input(e):
 	if menu:
 		if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
-			dragging = e.pressed and Rect2(342,0,596,606).has_point(e.position)
+			dragging = e.pressed and Rect2(342,0,596,606).has_point(e.position) and not (is_instance_valid(body_panel) and body_panel.get_global_rect().has_point(e.position))
 		if e is InputEventMouseMotion and dragging and hero:
 			hero.rotation.y += e.relative.x * 0.012
 		return
