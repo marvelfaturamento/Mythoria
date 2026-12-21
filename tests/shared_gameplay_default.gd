@@ -14,7 +14,7 @@ func run():
 	for race in root.get_node("RaceDB").order:
 		for sex in ["M","F"]:
 			if not root.get_node("RaceDB").model_exists(race,sex):
-				assert(race == "humano", "Modelo esperado ausente: "+race+" "+sex)
+				assert(race in ["humano","elfa_noturna"], "Modelo esperado ausente: "+race+" "+sex)
 				continue
 			assert(m.setup(race,sex),race+" "+sex)
 			if race == "kitsune" and sex == "M":

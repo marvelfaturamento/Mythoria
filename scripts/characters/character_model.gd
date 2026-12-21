@@ -136,9 +136,9 @@ func setup(race_id: String, sex: String) -> bool:
 		dance_feet.append(foot if foot>=0 else skeleton.find_bone("Foot"+suffix))
 		dance_toes.append(toe if toe>=0 else skeleton.find_bone("Toes"+suffix))
 	_resolve_names()
-	# The female human pack contains the same Marrow motion library, with
-	# posture corrections baked into its native tracks. Do not overwrite them.
-	uses_native_pack = uses_marrow or (race_id == "humano" and sex == "F" and uses_custom_art)
+	# All custom females use the same Corvino transfer as the other races.
+	# Native Marrow tracks are reserved for the reference model itself.
+	uses_native_pack = uses_marrow
 	if uses_native_pack:
 		for source in SHARED.ALIASES.values():
 			if not anim.has_animation(source):
@@ -424,7 +424,7 @@ func _install_marrow_aliases() -> void:
 func _install_retargeted_gameplay() -> bool:
 	var library := AnimationLibrary.new()
 	for state in SHARED.ALIASES:
-		var clip := SHARED.retarget(SHARED.ALIASES[state],skeleton,anim)
+		var clip := SHARED.retarget(SHARED.ALIASES[state],skeleton,anim,false,female_profile and uses_custom_art)
 		if not clip:
 			push_warning("Biblioteca Corvino incompatível com " + String(state))
 			return false
@@ -443,7 +443,7 @@ func _install_extra_gameplay(state: StringName) -> bool:
 	if uses_native_pack and anim.has_animation(source):
 		clip = anim.get_animation(source).duplicate(true) as Animation
 	else:
-		clip = SHARED.retarget(source,skeleton,anim)
+		clip = SHARED.retarget(source,skeleton,anim,false,female_profile and uses_custom_art)
 	if not clip: return false
 	_center_hips(clip)
 	if state == &"CombatIdle":
@@ -487,6 +487,11 @@ func _install_female_motion() -> bool:
 	var land := _slice_female_clip(jump,1.67,2.20,0.375)
 	_flatten_support_feet(land,false)
 	if uses_custom_art:
+		_standardize_arm_tracks(sprint,"Jog")
+		_standardize_arm_tracks(launch,"Jump takeoff")
+		_standardize_arm_tracks(air,"Jump airborne",0.46)
+		_standardize_arm_tracks(land,"Ninja jump landing")
+	if uses_custom_art:
 		for state in [&"Idle",&"Walk"]:
 			if _names.has(state): _flatten_support_feet(anim.get_animation(_names[state]),false)
 	var library := AnimationLibrary.new()
@@ -507,6 +512,29 @@ func _install_female_motion() -> bool:
 	_names[&"shared/Jump forward"] = &"female_gameplay/Jump forward"
 	if sequence: _names[&"shared/Run, jump, stop, run"] = &"female_gameplay/Run, jump, stop, run"
 	return true
+
+# Preserve the female sprint / knee tuck / foot contacts. Only borrow
+# the validated Corvino arm chain, sampled at the destination clip's phase.
+func _standardize_arm_tracks(clip: Animation, source: String, active_duration := 0.0) -> void:
+	var reference := SHARED.retarget(source,skeleton,anim,false,true)
+	if not reference: return
+	var duration := active_duration if active_duration>0.0 else clip.length
+	for t in reference.get_track_count():
+		if reference.track_get_type(t)!=Animation.TYPE_ROTATION_3D: continue
+		var path := reference.track_get_path(t)
+		var part := _gait_bone(String(path).get_slice(":",1)).get_slice(".",0)
+		if part not in ["Shoulder","UpperArm","LowerArm","Hand"]: continue
+		var out := clip.find_track(path,Animation.TYPE_ROTATION_3D)
+		if out<0:
+			out=clip.add_track(Animation.TYPE_ROTATION_3D)
+			clip.track_set_path(out,path)
+		else:
+			for k in range(clip.track_get_key_count(out)-1,-1,-1): clip.track_remove_key(out,k)
+		var samples := maxi(2,ceili(clip.length*60.0))
+		for k in samples+1:
+			var time := clip.length*k/samples
+			var phase := clampf(time/maxf(0.001,duration),0.0,1.0)
+			clip.rotation_track_insert_key(out,time,reference.rotation_track_interpolate(t,phase*reference.length))
 
 func _slice_female_clip(source: Animation, begin: float, end: float, duration: float, hold_until := 0.0) -> Animation:
 	var result := Animation.new()
@@ -702,6 +730,7 @@ func _calibrate_female_motion() -> void:
 					v.y = clampf(v.y,rest_pos.y-0.10*model_height/1.8,rest_pos.y)
 					clip.track_set_key_value(track,k,v)
 			if clip.track_get_type(track) != Animation.TYPE_ROTATION_3D: continue
+			if uses_custom_art and part in ["Shoulder","UpperArm","LowerArm","Hand"]: continue
 			var rest := skeleton.get_bone_rest(bone).basis.get_rotation_quaternion()
 			var frame := skeleton.get_bone_global_rest(bone).basis.get_rotation_quaternion()
 			for k in clip.track_get_key_count(track):
@@ -1195,7 +1224,9 @@ func _calibrate_female_dance(clip: Animation) -> void:
 		if bone<0: continue
 		var part := _gait_bone(skeleton.get_bone_name(bone)).get_slice(".",0)
 		var amount := 1.0
-		if part=="Shoulder": amount = 0.48
+		if part=="Shoulder":
+			if uses_custom_art: continue
+			amount = 0.48
 		elif part in ["Chest","Spine1"]: amount = 0.65
 		elif part=="Spine": amount = 0.82
 		else: continue
@@ -1238,7 +1269,7 @@ func _install_shared_clip(state: StringName) -> bool:
 		clip = anim.get_animation(source).duplicate(true) as Animation
 		clip.loop_mode = Animation.LOOP_LINEAR if source in SHARED.LOOPS else Animation.LOOP_NONE
 	else:
-		clip = SHARED.retarget(source,skeleton,anim,source in GROUNDED_DANCES)
+		clip = SHARED.retarget(source,skeleton,anim,source in GROUNDED_DANCES,female_profile and uses_custom_art)
 	if not clip: return false
 	if source in GROUNDED_DANCES:
 		_dance_hips(clip)

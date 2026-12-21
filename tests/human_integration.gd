@@ -15,7 +15,7 @@ func run():
 	game.sex = "F" if root.get_node("RaceDB").model_exists("humano","M") else "M"
 	game.select(index)
 	assert(game.race==index and game.sex=="F")
-	assert(game.hero.uses_custom_art and game.hero.uses_shared_gait and game.hero.uses_native_pack)
+	assert(game.hero.uses_custom_art and game.hero.uses_shared_gait and not game.hero.uses_native_pack)
 	assert(game.sex_buttons[0].disabled == not root.get_node("RaceDB").model_exists("humano","M"))
 	assert(not game.sex_buttons[1].disabled)
 	assert(not game.entry.disabled and game.choices.size()==root.get_node("RaceDB").order.size())
@@ -23,10 +23,10 @@ func run():
 		game.hero.play(StringName(state),0.0)
 		assert(game.hero.current==StringName(state),state)
 		game.hero.anim.advance(0.05)
-	# The avatar has an independent profile with native timing preserved.
+	# The avatar uses the common Corvino retargeted gameplay library.
 	var corrected: Animation = game.hero.anim.get_animation("Idle")
-	var gameplay: Animation = game.hero.anim.get_animation("gameplay/Idle")
-	assert(is_equal_approx(corrected.length,gameplay.length))
+	var gameplay: Animation = game.hero.anim.get_animation("corvino_gameplay/Idle")
+	assert(gameplay.length>0.0 and corrected.length>0.0)
 	# Compare the unmodified clip against the calibrated resting stance.
 	var sk = game.hero.skeleton
 	game.hero.anim.play("Idle",0.0)

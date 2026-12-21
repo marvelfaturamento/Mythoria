@@ -88,11 +88,11 @@ static func compatible(rig: Skeleton3D) -> bool:
 
 ## Transfer rotation deltas between global rest axes, retaining target bone lengths.
 ## The game controls world movement, so only proportional vertical hips motion is copied.
-static func retarget(name: String, target: Skeleton3D, player: AnimationPlayer, preserve_horizontal := false) -> Animation:
+static func retarget(name: String, target: Skeleton3D, player: AnimationPlayer, preserve_horizontal := false, standard_arms := false) -> Animation:
 	if not _load_source() or not _player.has_animation(name): return null
-	return _retarget_from(name,target,player,_player,_rig,preserve_horizontal)
+	return _retarget_from(name,target,player,_player,_rig,preserve_horizontal,standard_arms)
 
-static func _retarget_from(name: String, target: Skeleton3D, player: AnimationPlayer, source_player: AnimationPlayer, source_rig: Skeleton3D, preserve_horizontal := false) -> Animation:
+static func _retarget_from(name: String, target: Skeleton3D, player: AnimationPlayer, source_player: AnimationPlayer, source_rig: Skeleton3D, preserve_horizontal := false, standard_arms := false) -> Animation:
 	var original := source_player.get_animation(name)
 	var clip := Animation.new()
 	clip.length = original.length
@@ -100,6 +100,7 @@ static func _retarget_from(name: String, target: Skeleton3D, player: AnimationPl
 	var root := player.get_node_or_null(player.root_node)
 	if not root: return null
 	var path := String(root.get_path_to(target))
+	var arm_alignment := _arm_alignment(target,source_rig) if standard_arms else {}
 	var src_tracks := {}
 	for i in original.get_track_count():
 		if original.track_get_type(i) == Animation.TYPE_ROTATION_3D:
@@ -123,7 +124,14 @@ static func _retarget_from(name: String, target: Skeleton3D, player: AnimationPl
 			# The older prototype rigs have no upper chest bone.
 			if source_name == "Chest" and target.find_bone("UpperChest") < 0 and target.find_bone("Spine1") < 0 and src_tracks.has("UpperChest"):
 				delta *= original.rotation_track_interpolate(src_tracks["UpperChest"],time)
-			clip.rotation_track_insert_key(out,time,(target_rest*axes*delta*axes.inverse()).normalized())
+			var q := target_rest*axes*delta*axes.inverse()
+			# Convert authored arm directions, not just rotations. Parent
+			# compensation prevents an elbow/wrist from inheriting the
+			# same rest-direction correction twice.
+			if arm_alignment.has(bone): q *= arm_alignment[bone] as Quaternion
+			var parent := target.get_bone_parent(bone)
+			if arm_alignment.has(parent): q = (arm_alignment[parent] as Quaternion).inverse()*q
+			clip.rotation_track_insert_key(out,time,q.normalized())
 	var hips := target.find_bone("Hips")
 	var src_hips := source_rig.find_bone("Hips")
 	if hips >= 0 and src_hips >= 0:
@@ -138,3 +146,25 @@ static func _retarget_from(name: String, target: Skeleton3D, player: AnimationPl
 				var v: Vector3 = original.track_get_key_value(i,k)
 				clip.position_track_insert_key(out,original.track_get_key_time(i,k),rest+(v-src_rest)*ratio if preserve_horizontal else rest+Vector3.UP*(v.y-src_rest.y)*ratio)
 	return clip if clip.get_track_count() > 0 else null
+
+# The male Corvino is the reference arm chain. Keep the target's own bone
+# lengths and skin binds, but account for A-pose and elbow-axis differences.
+static func _arm_alignment(target: Skeleton3D, source: Skeleton3D) -> Dictionary:
+	var result := {}
+	for side in ["Left","Right"]:
+		for pair in [["UpperArm","LowerArm"],["LowerArm","Hand"]]:
+			var b := target.find_bone(side+pair[0])
+			var child := target.find_bone(side+pair[1])
+			var sb := source.find_bone(side+pair[0])
+			var sc := source.find_bone(side+pair[1])
+			if mini(mini(b,child),mini(sb,sc))<0: continue
+			if target.get_bone_parent(child)!=b or source.get_bone_parent(sc)!=sb: continue
+			var a := target.get_bone_rest(child).origin.normalized()
+			var axes := target.get_bone_global_rest(b).basis.get_rotation_quaternion().inverse()*source.get_bone_global_rest(sb).basis.get_rotation_quaternion()
+			var d := axes*source.get_bone_rest(sc).origin.normalized()
+			if a.length_squared()<0.9 or d.length_squared()<0.9: continue
+			var correction := Quaternion(a,d)
+			# Guard malformed imports; never flip an arm to force a template.
+			if correction.get_angle()>deg_to_rad(35.0): continue
+			result[b]=correction
+	return result
