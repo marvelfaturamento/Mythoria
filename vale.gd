@@ -33,6 +33,12 @@ const SOCIAL_ACTIONS = [
 ]
 var social_panel: Panel
 var social_clip: StringName = &""
+var hud_elapsed := 0.0
+var last_clouds := -1.0
+var last_game_cursor := -1
+var performance_label: Label
+var performance_elapsed := 0.0
+var performance_peak := 0.0
 var social_button: Button
 var bag_buttons: Array[Button] = []
 var bag_icon: Texture2D
@@ -893,6 +899,13 @@ func play():
 	combat_target = null
 	combat_time = 0.0
 	if not menu or not hero or entry.disabled: return
+	# Retarget the social animations at the entrance, not in the middle of
+	# gameplay when the player clicks an emote for the first time.
+	if hero.uses_shared_gait:
+		for action in SOCIAL_ACTIONS: hero.prepare_clip(StringName("shared/"+action[1]))
+	hud_elapsed = 0.0
+	last_clouds = -1.0
+	last_game_cursor = -1
 	for node in [studio,dais,key_light,edge_light]: node.hide()
 	nick = namebox.text.strip_edges()
 	if nick.is_empty(): nick = "Auren"
@@ -1067,6 +1080,7 @@ func _input(e):
 			KEY_NUMLOCK, KEY_R: auto_run = not auto_run
 			KEY_F4:
 				if not e.alt_pressed: creation()
+			KEY_F8: toggle_performance()
 			KEY_T:
 				wet = not wet
 				rain.emitting = wet
@@ -1649,17 +1663,48 @@ func cast(i, charged := false, target = null):
 	notice.text = SKILL_NAMES[selected_class][i]
 	update_hud()
 
+func toggle_performance() -> void:
+	if is_instance_valid(performance_label):
+		performance_label.queue_free()
+		performance_label = null
+		return
+	performance_label = centered(435,12,410,"",15,"ffffff")
+	performance_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	performance_label.add_theme_color_override("font_shadow_color",Color.BLACK)
+	performance_label.add_theme_constant_override("shadow_offset_x",1)
+	performance_label.add_theme_constant_override("shadow_offset_y",1)
+	performance_elapsed = 0.0
+	performance_peak = 0.0
+
+func _tick_performance(dt: float) -> void:
+	if not is_instance_valid(performance_label): return
+	performance_elapsed += dt
+	performance_peak = maxf(performance_peak,dt*1000.0)
+	if performance_elapsed>=0.5:
+		performance_label.text = "%d FPS   |   pico %.1f ms (F8)" % [Engine.get_frames_per_second(),performance_peak]
+		performance_elapsed = 0.0
+		performance_peak = 0.0
+
+func _tick_hud(dt: float) -> void:
+	hud_elapsed += dt
+	if hud_elapsed>=0.05:
+		hud_elapsed = fmod(hud_elapsed,0.05)
+		update_hud()
+
 func _process(dt):
 	clock += dt
 	if menu or not hero: return
+	_tick_performance(dt)
 	if is_instance_valid(item_window): return
 	clouds = move_toward(clouds,1.0 if wet else 0.0,dt*0.5)
-	rain.position = hero.position+Vector3.UP*10
-	sun.light_energy = 0.66-clouds*0.49
-	var env = get_viewport().world_3d.environment
-	env.fog_density = 0.006+clouds*0.036
-	env.fog_light_color = Color("adceda").lerp(Color("536078"),clouds)
-	env.ambient_light_energy = 0.44-clouds*0.17
+	if rain.emitting: rain.position = hero.position+Vector3.UP*10
+	if not is_equal_approx(last_clouds,clouds):
+		last_clouds = clouds
+		sun.light_energy = 0.66-clouds*0.49
+		var env = get_viewport().world_3d.environment
+		env.fog_density = 0.006+clouds*0.036
+		env.fog_light_color = Color("adceda").lerp(Color("536078"),clouds)
+		env.ambient_light_energy = 0.44-clouds*0.17
 	for i in 4: cd[i]=maxf(0,cd[i]-dt)
 	fury_time = maxf(0,fury_time-dt)
 	ward_time = maxf(0,ward_time-dt)
@@ -1682,18 +1727,21 @@ func _process(dt):
 			for m in mobs: m.node.position = m.home
 			hero.play(&"Idle",0.1)
 			camera_follow(dt)
-		update_hud()
+		_tick_hud(dt)
 		return
 	combat_time = maxf(0.0,combat_time-dt)
 	if combat_target != null and (combat_target.hp <= 0 or combat_time <= 0): combat_target = null
 	if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE:
-		Input.set_default_cursor_shape(Input.CURSOR_CROSS if mob_at(get_viewport().get_mouse_position()) != null else Input.CURSOR_ARROW)
+		var cursor := Input.CURSOR_CROSS if mob_at(get_viewport().get_mouse_position()) != null else Input.CURSOR_ARROW
+		if cursor != last_game_cursor:
+			Input.set_default_cursor_shape(cursor)
+			last_game_cursor = cursor
 	if combat_target != null and hero.position.distance_to(combat_target.node.position) <= attack_range() and action_time <= 0 and melee_cd <= 0:
 		basic_attack()
 	move_hero(minf(dt,0.05))
 	camera_follow(dt)
 	enemies(dt)
-	update_hud()
+	_tick_hud(dt)
 
 func move_hero(dt):
 	var side = int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A))

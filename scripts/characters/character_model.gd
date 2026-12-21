@@ -43,6 +43,9 @@ var dance_feet: Array[int] = []
 var dance_toes: Array[int] = []
 var dance_previous: Array[Vector3] = []
 var foot_samples: Array = []
+var foot_sample_offsets := PackedInt32Array()
+var foot_sample_binds := PackedInt32Array()
+var foot_sample_vectors := PackedVector4Array()
 var contact_binds: Array = []
 var body_shape_index := -1
 var glute_value := 0.0
@@ -78,6 +81,9 @@ func setup(race_id: String, sex: String) -> bool:
 	human_female = female_profile and race_id == "humano" and uses_custom_art
 	heavy_gait = race_id == "minotauro" and sex == "M" and uses_custom_art
 	foot_samples.clear()
+	foot_sample_offsets.clear()
+	foot_sample_binds.clear()
+	foot_sample_vectors.clear()
 	contact_binds.clear()
 	dance_feet.clear()
 	dance_toes.clear()
@@ -247,13 +253,14 @@ func ref_speed(state: StringName) -> float:
 	return 4.0 * leg_length * sin(deg_to_rad(stride_angle)) / seconds
 
 
+func prepare_clip(state: StringName) -> bool:
+	if anim == null or not has_clip(state): return false
+	if _names.has(state): return true
+	if state in SHARED.EXTRA_GAMEPLAY: return _install_extra_gameplay(state)
+	return _install_shared_clip(state)
+
 func play(state: StringName, blend := 0.15, speed := 1.0, start := 0.0) -> void:
-	if anim == null or not has_clip(state):
-		return
-	if not _names.has(state):
-		if state in SHARED.EXTRA_GAMEPLAY:
-			if not _install_extra_gameplay(state): return
-		elif not _install_shared_clip(state): return
+	if not prepare_clip(state): return
 	# A taller silhouette covers more ground per step; use a slightly
 	# slower cadence without changing the controller's world velocity.
 	if heavy_gait and state in [&"Walk",&"Run",&"Backpedal",&"TurnLeft",&"TurnRight",&"StrafeLeft",&"StrafeRight",&"DiagonalLeft",&"DiagonalRight"]:
@@ -677,21 +684,35 @@ func _prepare_foot_samples() -> void:
 				var weight := weights[i*count+k]
 				if weight > 0.0001 and bind >= 0 and bind < contact_binds.size() and contact_binds[bind][0] >= 0:
 					influences.append([bind,weight])
-			if not influences.is_empty(): foot_samples.append([v[i],influences])
+			if not influences.is_empty():
+				foot_samples.append([v[i],influences])
+				foot_sample_offsets.append(foot_sample_binds.size())
+				for influence in influences:
+					var bind: int = influence[0]
+					var weight: float = influence[1]
+					foot_sample_binds.append(bind)
+					# Preweight coordinates once; only the Y projection of the
+					# skinned position is needed by the floor solver.
+					foot_sample_vectors.append(Vector4(v[i].x,v[i].y,v[i].z,1.0)*weight)
+	foot_sample_offsets.append(foot_sample_binds.size())
 
 func _foot_height() -> float:
 	if foot_samples.is_empty(): return INF
 	skeleton.force_update_all_bone_transforms()
-	var transforms: Array[Transform3D] = []
-	for bind in contact_binds:
-		transforms.append(skeleton.get_bone_global_pose(bind[0])*bind[1] if bind[0] >= 0 else Transform3D.IDENTITY)
 	var relative := global_transform.affine_inverse()*skeleton.global_transform
+	var rows := PackedVector4Array()
+	rows.resize(contact_binds.size())
+	for i in contact_binds.size():
+		var bind: Array = contact_binds[i]
+		if bind[0]<0: continue
+		var t := relative*skeleton.get_bone_global_pose(bind[0])*(bind[1] as Transform3D)
+		rows[i] = Vector4(t.basis.x.y,t.basis.y.y,t.basis.z.y,t.origin.y)
 	var low := INF
-	for sample in foot_samples:
-		var pos := Vector3.ZERO
-		for influence in sample[1]:
-			pos += (transforms[influence[0]]*sample[0])*float(influence[1])
-		low = minf(low,(relative*pos).y)
+	for i in range(foot_sample_offsets.size()-1):
+		var y := 0.0
+		for k in range(foot_sample_offsets[i],foot_sample_offsets[i+1]):
+			y += rows[foot_sample_binds[k]].dot(foot_sample_vectors[k])
+		low = minf(low,y)
 	return low
 
 func _dance_contact_point(i: int) -> Vector3:
