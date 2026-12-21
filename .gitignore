@@ -11,3 +11,6 @@
 /.godot/
 /.godot_backup/
 /$lib/
+
+# Modelos NPC instalados localmente; nao redistribuir os pacotes originais.
+/assets/npcs/

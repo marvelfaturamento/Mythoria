@@ -3,6 +3,8 @@ extends Node3D
 const Model = preload("res://scripts/characters/character_model.gd")
 const Spells = preload("res://scripts/spell_bar.gd")
 const Forest = preload("res://scripts/maps/forest_map.gd")
+const NPCVisual = preload("res://scripts/characters/npc_model.gd")
+var residents: Array[Node3D] = []
 var forest: Forest
 var spawn_point := Vector3.ZERO
 const STAGE_Y = 70.0
@@ -431,30 +433,65 @@ func world():
 				part(self,p+Vector3(0,4,0.75),Vector3(0.58,0.58,0.08),GOLD).rotation.z = PI/4
 				part(self,p+Vector3.UP*6.68,Vector3(0.9,1.5,0.9),ICE,1)
 			if z!=-21: arch(z)
+	var mob_index := 0
 	for p in [Vector3(0,0,-7),Vector3(2,0,-15),Vector3(-2,0,-18),Vector3(1,0,-26),Vector3(0,0,-30)]:
 		var big = p.z==-30
 		if forest:
 			p += spawn_point
 			p.y = land_height(p.x,p.z)
 		var a = pivot(self,p)
-		if big: a.scale = Vector3.ONE*1.75
-		for x in [-1,1]:
-			part(a,Vector3(0.24*x,0.38,0),Vector3(0.37,0.76,0.47),DARK)
-			part(a,Vector3(0.58*x,0.94,0),Vector3(0.5,0.91,0.51),"533e61",3)
-			part(a,Vector3(0.28*x,1.75,0),Vector3(0.26,0.76,0.24),"ff743e",1).rotation.z = -x*0.48
-		part(a,Vector3.UP,Vector3(1.25,1.14,0.84),"54314e" if big else "413b59",3)
-		part(a,Vector3.UP*1.52,Vector3(0.77,0.71,0.74),DARK,3)
-		part(a,Vector3(0,1.55,0.34),Vector3(0.44,0.1,0.08),"ff743e")
-		if big:
-			guardian(a)
-			a.scale = Vector3.ONE*2.27
+		var visual := _make_npc_visual(a,["orc","orc-female","skeleton-warrior","skeleton-mage","hooded-ranger"][mob_index])
+		mob_index += 1
+		if visual:
+			if big: a.scale = Vector3.ONE*1.4
+		else:
+			if big: a.scale = Vector3.ONE*1.75
+			for x in [-1,1]:
+				part(a,Vector3(0.24*x,0.38,0),Vector3(0.37,0.76,0.47),DARK)
+				part(a,Vector3(0.58*x,0.94,0),Vector3(0.5,0.91,0.51),"533e61",3)
+				part(a,Vector3(0.28*x,1.75,0),Vector3(0.26,0.76,0.24),"ff743e",1).rotation.z = -x*0.48
+			part(a,Vector3.UP,Vector3(1.25,1.14,0.84),"54314e" if big else "413b59",3)
+			part(a,Vector3.UP*1.52,Vector3(0.77,0.71,0.74),DARK,3)
+			part(a,Vector3(0,1.55,0.34),Vector3(0.44,0.1,0.08),"ff743e")
+			if big:
+				guardian(a)
+				a.scale = Vector3.ONE*2.27
 		var label = Label3D.new()
 		a.add_child(label)
 		label.position.y = 2.42
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		label.font_size = 40
 		label.modulate = Color("ffd8b1")
-		mobs.append({"node":a,"hp":240 if big else 60,"big":big,"wait":0.5,"label":label,"home":p,"stun":0.0})
+		mobs.append({"node":a,"hp":240 if big else 60,"big":big,"wait":0.5,"label":label,"home":p,"stun":0.0,"visual":visual,"death_wait":0.0,"action_wait":0.0})
+	# Neutral test residents remain separate from the enemies and the
+	# player-character selection. Final placements await the town kit.
+	if forest:
+		for entry in [["farmer","Agricultor",Vector3(5,0,6)],["miller","Moleiro",Vector3(-5,0,8)],["elf-ranger","Patrulheiro",Vector3(7,0,10)]]:
+			var at: Vector3 = spawn_point+entry[2]
+			at.y=land_height(at.x,at.z)
+			if not is_finite(at.y): continue
+			var home := pivot(self,at) as Node3D
+			var citizen := _make_npc_visual(home,entry[0])
+			if not citizen:
+				home.free()
+				continue
+			var nametag := Label3D.new()
+			nametag.text=entry[1]
+			nametag.position.y=2.1
+			nametag.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+			nametag.modulate=Color("c9f0bf")
+			home.add_child(nametag)
+			residents.append(home)
+
+func _make_npc_visual(parent: Node3D,id: String) -> NPCVisual:
+	var path := "res://assets/npcs/"+id+"/model.glb"
+	if not FileAccess.file_exists(path): return null
+	var visual := NPCVisual.new()
+	parent.add_child(visual)
+	if not visual.setup(path):
+		visual.free()
+		return null
+	return visual
 
 func box(x,y,w,h):
 	var n = Panel.new()
@@ -957,6 +994,9 @@ func play():
 		m.stun = 0
 		m.label.hide()
 		m.hp = 240 if m.big else 60
+		m.death_wait=0.0
+		m.action_wait=0.0
+		if is_instance_valid(m.visual): m.visual.play_clip("Idle",0.0,true)
 	box(18,18,306,133)
 	info = txt(37,30,"",17,GOLD)
 	life = bar(58,"42ba83")
@@ -1373,13 +1413,20 @@ func damage(m,amount):
 	pulse(m.node.position,ICE,1.1)
 	notice.text = "Impacto    ·    %d de dano"%dmg
 	if m.hp<=0:
-		m.node.hide()
+		if is_instance_valid(m.visual):
+			m.visual.play_clip("Death",0.1,true)
+			m.death_wait=m.visual.animation_player.current_animation_length
+			m.label.hide()
+		else: m.node.hide()
 		xp += 100 if m.big else 50
 		gear += 1
 		item_loot(m.big)
 		if m.big: boss = true
 		else: kills += 1
 		notice.text = "Itens e ouro recolhidos"
+	elif is_instance_valid(m.visual):
+		m.visual.play_clip("Hit_React",0.05,true)
+		m.action_wait=minf(0.5,m.visual.animation_player.current_animation_length)
 
 func face_enemy(m):
 	var delta = m.node.position-hero.position
@@ -1925,7 +1972,12 @@ func enemies(dt):
 	var p = hero.position
 	var fighting = false
 	for m in mobs:
-		if m.hp<=0: continue
+		if m.hp<=0:
+			if m.death_wait>0:
+				m.death_wait=maxf(0,m.death_wait-dt)
+				if m.death_wait<=0: m.node.hide()
+			continue
+		m.action_wait=maxf(0,m.action_wait-dt)
 		var a = m.node
 		var diff = (p-a.position)*Vector3(1,0,1)
 		var d = diff.length()
@@ -1943,13 +1995,19 @@ func enemies(dt):
 			a.rotation.y = atan2(diff.x,diff.z)
 			if d>1.65:
 				a.position += diff.normalized()*dt*2.25
-				a.position.y = (land_height(a.position.x,a.position.z) if forest else 0.0)+absf(sin(clock*8))*0.12
+				a.position.y = (land_height(a.position.x,a.position.z) if forest else 0.0)+(0.0 if is_instance_valid(m.visual) else absf(sin(clock*8))*0.12)
+				if is_instance_valid(m.visual) and m.action_wait<=0: m.visual.play_clip("Walk")
 			else:
 				m.wait -= dt
 				if m.wait<=0:
 					receive_enemy_attack(16 if m.big else 7)
 					m.wait = 1.55
+					if is_instance_valid(m.visual):
+						m.visual.play_clip("Attack_Punch",0.08,true)
+						m.action_wait=minf(1.4,m.visual.animation_player.current_animation_length)
 					pulse(a.position,"ff743e",2)
+				elif is_instance_valid(m.visual) and m.action_wait<=0: m.visual.play_clip("CombatIdle")
+		elif is_instance_valid(m.visual) and m.action_wait<=0: m.visual.play_clip("Idle")
 	if hp<=0:
 		_cancel_cast()
 		auto_run = false

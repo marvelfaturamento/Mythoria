@@ -69,7 +69,38 @@ static func female_retarget(name: String, target: Skeleton3D, player: AnimationP
 	if not _load_female() or not _female_player.has_animation(name): return null
 	return _retarget_from(name,target,player,_female_player,_female_rig)
 
+# Detailed humanoid rigs use a common pelvis/spine/clavicle naming scheme.
+# Their extra finger bones are preserved even though Corvino has no finger tracks.
+const DETAILED_BODY := {"pelvis":"Hips","spine_01":"Spine","spine_02":"Chest","spine_03":"UpperChest","neck_01":"Neck","head":"Head"}
+const DETAILED_LIMBS := {"clavicle":"Shoulder","upperarm":"UpperArm","lowerarm":"LowerArm","hand":"Hand","thigh":"UpperLeg","calf":"LowerLeg","foot":"Foot","ball":"Toes"}
+
+static func compact_rig(rig: Skeleton3D) -> bool:
+	return rig.find_bone("hips")>=0 and rig.find_bone("upperarml")>=0 and rig.find_bone("upperlegr")>=0
+
+static func detailed_rig(rig: Skeleton3D) -> bool:
+	return (rig.find_bone("pelvis")>=0 and rig.find_bone("spine_03")>=0 and rig.find_bone("upperarm_l")>=0) or compact_rig(rig)
+
+static func target_bone(rig: Skeleton3D, anatomical_name: String) -> int:
+	for i in rig.get_bone_count():
+		if source_bone(rig.get_bone_name(i),rig)==anatomical_name: return i
+	return -1
+
 static func source_bone(target: String, rig: Skeleton3D) -> String:
+	if compact_rig(rig):
+		var parts := {"hips":"Hips","spine":"Spine","chest":"Chest","head":"Head"}
+		if parts.has(target): return parts[target]
+		var limbs := {"upperarm":"UpperArm","lowerarm":"LowerArm","wrist":"Hand","upperleg":"UpperLeg","lowerleg":"LowerLeg","foot":"Foot","toes":"Toes"}
+		for side in ["l","r"]:
+			if target.ends_with(side):
+				var part := target.trim_suffix(side)
+				if limbs.has(part): return ("Left" if side=="l" else "Right")+limbs[part]
+	if detailed_rig(rig):
+		var lower := target.to_lower()
+		if DETAILED_BODY.has(lower): return DETAILED_BODY[lower]
+		for side in ["_l","_r"]:
+			if lower.ends_with(side):
+				var part := lower.trim_suffix(side)
+				if DETAILED_LIMBS.has(part): return ("Left" if side=="_l" else "Right")+DETAILED_LIMBS[part]
 	if target == "Spine1": return "Chest"
 	if target == "Chest" and rig.find_bone("Spine1") >= 0: return "UpperChest"
 	for side in [".L",".R"]:
@@ -78,12 +109,14 @@ static func source_bone(target: String, rig: Skeleton3D) -> String:
 	return target
 
 ## Required mapping for the reusable humanoid gameplay rig (fingers/tails optional).
-static func compatible(rig: Skeleton3D) -> bool:
+static func compatible(rig: Skeleton3D, allow_detailed := false) -> bool:
+	# Player controller still requires its original rig names. NPC adapter opts in.
+	if detailed_rig(rig) and not allow_detailed: return false
 	var names := {}
 	for bone in rig.get_bone_count():
 		names[source_bone(rig.get_bone_name(bone),rig)] = true
 	for required in ["Hips","Spine","Chest","Neck","Head","LeftUpperArm","LeftLowerArm","LeftHand","RightUpperArm","RightLowerArm","RightHand","LeftUpperLeg","LeftLowerLeg","LeftFoot","RightUpperLeg","RightLowerLeg","RightFoot"]:
-		if not names.has(required): return false
+		if not names.has(required) and not (compact_rig(rig) and required=="Neck"): return false
 	return true
 
 ## Transfer rotation deltas between global rest axes, retaining target bone lengths.
@@ -100,7 +133,8 @@ static func _retarget_from(name: String, target: Skeleton3D, player: AnimationPl
 	var root := player.get_node_or_null(player.root_node)
 	if not root: return null
 	var path := String(root.get_path_to(target))
-	var arm_alignment := _arm_alignment(target,source_rig) if standard_arms else {}
+	var detailed := detailed_rig(target)
+	var arm_alignment := _detailed_alignment(target,source_rig) if detailed else (_arm_alignment(target,source_rig) if standard_arms else {})
 	var src_tracks := {}
 	for i in original.get_track_count():
 		if original.track_get_type(i) == Animation.TYPE_ROTATION_3D:
@@ -122,7 +156,7 @@ static func _retarget_from(name: String, target: Skeleton3D, player: AnimationPl
 			var value: Quaternion = original.track_get_key_value(track,k)
 			var delta := source_rest.inverse()*value
 			# The older prototype rigs have no upper chest bone.
-			if source_name == "Chest" and target.find_bone("UpperChest") < 0 and target.find_bone("Spine1") < 0 and src_tracks.has("UpperChest"):
+			if source_name == "Chest" and (not detailed or compact_rig(target)) and target.find_bone("UpperChest") < 0 and target.find_bone("Spine1") < 0 and src_tracks.has("UpperChest"):
 				delta *= original.rotation_track_interpolate(src_tracks["UpperChest"],time)
 			var q := target_rest*axes*delta*axes.inverse()
 			# Convert authored arm directions, not just rotations. Parent
@@ -132,19 +166,29 @@ static func _retarget_from(name: String, target: Skeleton3D, player: AnimationPl
 			var parent := target.get_bone_parent(bone)
 			if arm_alignment.has(parent): q = (arm_alignment[parent] as Quaternion).inverse()*q
 			clip.rotation_track_insert_key(out,time,q.normalized())
-	var hips := target.find_bone("Hips")
+	var hips := target_bone(target,"Hips") if detailed else target.find_bone("Hips")
 	var src_hips := source_rig.find_bone("Hips")
 	if hips >= 0 and src_hips >= 0:
 		var rest := target.get_bone_rest(hips).origin
 		var src_rest := source_rig.get_bone_rest(src_hips).origin
 		var ratio := rest.y/maxf(0.01,src_rest.y)
+		var target_parent := Basis.IDENTITY
+		var source_parent := Basis.IDENTITY
+		if detailed:
+			ratio = target.get_bone_global_rest(hips).origin.y/maxf(0.01,source_rig.get_bone_global_rest(src_hips).origin.y)
+			var tp := target.get_bone_parent(hips)
+			var sp := source_rig.get_bone_parent(src_hips)
+			if tp>=0: target_parent = target.get_bone_global_rest(tp).basis
+			if sp>=0: source_parent = source_rig.get_bone_global_rest(sp).basis
 		for i in original.get_track_count():
 			if original.track_get_type(i) != Animation.TYPE_POSITION_3D or not String(original.track_get_path(i)).ends_with(":Hips"): continue
 			var out := clip.add_track(Animation.TYPE_POSITION_3D)
-			clip.track_set_path(out,NodePath(path+":Hips"))
+			clip.track_set_path(out,NodePath(path+":"+target.get_bone_name(hips)))
 			for k in original.track_get_key_count(i):
 				var v: Vector3 = original.track_get_key_value(i,k)
-				clip.position_track_insert_key(out,original.track_get_key_time(i,k),rest+(v-src_rest)*ratio if preserve_horizontal else rest+Vector3.UP*(v.y-src_rest.y)*ratio)
+				var movement := source_parent*(v-src_rest)
+				if not preserve_horizontal: movement = Vector3.UP*movement.y
+				clip.position_track_insert_key(out,original.track_get_key_time(i,k),rest+target_parent.inverse()*movement*ratio)
 	return clip if clip.get_track_count() > 0 else null
 
 # The male Corvino is the reference arm chain. Keep the target's own bone
@@ -167,4 +211,32 @@ static func _arm_alignment(target: Skeleton3D, source: Skeleton3D) -> Dictionary
 			# Guard malformed imports; never flip an arm to force a template.
 			if correction.get_angle()>deg_to_rad(35.0): continue
 			result[b]=correction
+	return result
+
+# For T-pose imports, compensate each linked limb in its own local axes.
+# The target mesh, all 65 bones and inverse binds remain unchanged.
+static func _detailed_alignment(target: Skeleton3D, source: Skeleton3D) -> Dictionary:
+	var result := {}
+	for side in ["Left","Right"]:
+		for pair in [["UpperArm","LowerArm"],["LowerArm","Hand"],["UpperLeg","LowerLeg"],["LowerLeg","Foot"],["Foot","Toes"]]:
+			var b := target_bone(target,side+pair[0])
+			var child := target_bone(target,side+pair[1])
+			var sb := source.find_bone(side+pair[0])
+			var sc := source.find_bone(side+pair[1])
+			if mini(mini(b,child),mini(sb,sc))<0: continue
+			if target.get_bone_parent(child)!=b or source.get_bone_parent(sc)!=sb: continue
+			var a := target.get_bone_rest(child).origin.normalized()
+			var axes := target.get_bone_global_rest(b).basis.get_rotation_quaternion().inverse()*source.get_bone_global_rest(sb).basis.get_rotation_quaternion()
+			var d := axes*source.get_bone_rest(sc).origin.normalized()
+			if a.length_squared()<0.9 or d.length_squared()<0.9: continue
+			var q := Quaternion(a,d)
+			if q.get_angle()<deg_to_rad(125.0): result[b]=q
+		# Carry the lower arm correction into the wrist and foot correction
+		# into the toes; unmapped finger bones continue following the hand.
+		for pair in [["LowerArm","Hand"],["Foot","Toes"]]:
+			var parent := target_bone(target,side+pair[0])
+			var child := target_bone(target,side+pair[1])
+			if not result.has(parent) or child<0 or target.get_bone_parent(child)!=parent: continue
+			var local := target.get_bone_rest(child).basis.get_rotation_quaternion()
+			result[child]=(local.inverse()*(result[parent] as Quaternion)*local).normalized()
 	return result
