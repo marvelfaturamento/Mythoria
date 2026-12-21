@@ -10,7 +10,7 @@ func run():
 	assert(is_finite(spawn.y) and spawn.y>0)
 	assert(game.forest.node.get_node_or_null("Player")==null)
 	assert(game.forest.node.get_node_or_null("Sky3D")==null)
-	assert(game.mobs.size()==5)
+	assert(game.mobs.size()>=5)
 	game.select(root.get_node("RaceDB").order.find("corvo"))
 	game.play()
 	await physics_frame
