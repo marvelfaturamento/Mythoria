@@ -118,7 +118,6 @@ var quest_station: Node3D
 var supply_quest_stage: int = 0
 var city_quest_stage: int = 0
 var city_quest_kills: int = 0
-var supply_quest_stage: int = 0
 var merchant_station: Node3D
 var forge_station: Node3D
 var herb_nodes: Array[Dictionary] = []
@@ -838,63 +837,6 @@ func near_forge() -> bool:
 	return is_instance_valid(forge_station) and is_instance_valid(hero) and hero.global_position.distance_to(forge_station.global_position)<=4.0
 
 func open_supply_quest():
-	if not near_forge():
-		notice.text = "Procure a ferraria de Âmbar"
-		return
-	close_items()
-	release_mouse()
-	auto_run = false
-	item_mode = "supply_quest"
-	item_window = box(370,145,540,390)
-	var heading := Label.new()
-	heading.position = Vector2(22,18)
-	heading.text = "Suprimentos para Âmbar"
-	heading.add_theme_font_size_override("font_size",24)
-	heading.add_theme_color_override("font_color",Color(GOLD))
-	item_window.add_child(heading)
-	item_button(item_window,"Fechar",Vector2(420,55),Vector2(100,32),close_items)
-	var desc := Label.new()
-	desc.position = Vector2(22,100)
-	desc.size = Vector2(490,120)
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc.text = "A ferraria precisa de metal para abastecer a guarda. Extraia cobre na mina e produza três barras na fundição."
-	if supply_quest_stage==2: desc.text = "Obrigado pelos suprimentos! A guarda está bem equipada."
-	item_window.add_child(desc)
-	var count := int(mining_materials.get("copper_bar",0))
-	var progress := Label.new()
-	progress.position = Vector2(22,235)
-	progress.text = "Barras de cobre: %d / 3"%mini(count,3) if supply_quest_stage!=2 else "Entrega concluída"
-	item_window.add_child(progress)
-	var reward := Label.new()
-	reward.position = Vector2(22,290)
-	reward.text = "Recompensa: 35 gold • 100 XP"
-	item_window.add_child(reward)
-	if supply_quest_stage==0:
-		item_button(item_window,"Aceitar missão",Vector2(22,340),Vector2(490,36),accept_supply_quest)
-	elif supply_quest_stage==1:
-		var claim = item_button(item_window,"Entregar 3 barras",Vector2(22,340),Vector2(490,36),claim_supply_quest)
-		claim.disabled = count<3
-	else:
-		item_button(item_window,"Concluir diálogo",Vector2(22,340),Vector2(490,36),close_items)
-
-func accept_supply_quest():
-	if not near_forge() or supply_quest_stage!=0: return
-	supply_quest_stage = 1
-	save_inventory()
-	close_items()
-	notice.text = "Missão aceita: Suprimentos para Âmbar"
-
-func claim_supply_quest():
-	if not near_forge() or supply_quest_stage!=1 or int(mining_materials.get("copper_bar",0))<3: return
-	mining_materials["copper_bar"] -= 3
-	supply_quest_stage = 2
-	coins += 35
-	xp += 100
-	save_mining()
-	refresh_bags()
-	open_supply_quest()
-
-func open_supply_quest():
 	if not is_instance_valid(forge_station) or not is_instance_valid(hero): return
 	if hero.global_position.distance_to(forge_station.global_position)>4.0:
 		notice.text = "Procure a ferraria de Âmbar para a missão de suprimentos"
@@ -1611,7 +1553,6 @@ func _input(e):
 			KEY_K: open_supply_quest()
 			KEY_H: open_merchant()
 			KEY_J: interact_city_quest()
-			KEY_K: open_supply_quest()
 			KEY_M: show_mining_materials()
 			KEY_C: toggle_items("equip")
 			KEY_B: toggle_items("bag")
@@ -1707,7 +1648,6 @@ func load_inventory():
 	supply_quest_stage = 0
 	city_quest_stage = 0
 	city_quest_kills = 0
-	supply_quest_stage = 0
 	inventory_save_path = "user://inventory_"+identity.sha256_text()+".cfg"
 	var cfg := ConfigFile.new()
 	if cfg.load(inventory_save_path)!=OK: return
@@ -1724,7 +1664,6 @@ func load_inventory():
 	supply_quest_stage = clampi(int(cfg.get_value("progress","supply_stage",0)),0,2)
 	city_quest_stage = clampi(int(cfg.get_value("progress","quest_stage",0)),0,2)
 	city_quest_kills = clampi(int(cfg.get_value("progress","quest_kills",0)),0,5)
-	supply_quest_stage = clampi(int(cfg.get_value("progress","supply_stage",0)),0,2)
 	var sizes = cfg.get_value("inventory","bags",[])
 	if sizes is Array and sizes.size()==5:
 		for i in range(1,5): bag_sizes[i] = 12 if int(sizes[i])>0 else 0
@@ -1740,7 +1679,6 @@ func save_inventory():
 	cfg.set_value("progress","quest_stage",city_quest_stage)
 	cfg.set_value("progress","supply_stage",supply_quest_stage)
 	cfg.set_value("progress","quest_kills",city_quest_kills)
-	cfg.set_value("progress","supply_stage",supply_quest_stage)
 	if cfg.save(inventory_save_path)!=OK: push_warning("Falha ao salvar inventário")
 
 func refresh_bags():
