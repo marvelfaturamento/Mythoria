@@ -114,6 +114,7 @@ var gear = 0
 var info
 var quest
 var notice
+var forge_station: Node3D
 var mining_gallery: Node3D
 var mining_materials: Dictionary = {}
 var mining_xp: int = 0
@@ -542,7 +543,7 @@ func load_mining():
 	mining_xp = maxi(0,int(cfg.get_value("mining","xp",0)))
 	var stored = cfg.get_value("mining","materials",{})
 	if stored is Dictionary:
-		for kind in ["copper","tin","iron"]:
+		for kind in ["copper","tin","iron","copper_bar","bronze_bar","iron_bar"]:
 			mining_materials[kind] = maxi(0,int(stored.get(kind,0)))
 
 func show_mining_materials():
@@ -588,12 +589,72 @@ func build_regional_settlement():
 		add_child(house)
 		for body in house.find_children("*","StaticBody3D",true,false):
 			body.collision_layer = 2
+	build_forge(center + Vector2(0,-8))
 	var label := Label3D.new()
 	label.text = "Cidade de Âmbar"
 	label.font_size = 64
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.position = Vector3(center.x,land_height(center.x,center.y)+5,center.y)
 	add_child(label)
+
+func build_forge(q: Vector2):
+	if forest and not is_finite(forest.height(q.x,q.y)): return
+	forge_station = Node3D.new()
+	add_child(forge_station)
+	forge_station.position = Vector3(q.x,land_height(q.x,q.y),q.y)
+	part(forge_station,Vector3(0,0.6,0),Vector3(2.2,1.2,1.6),"55504a")
+	part(forge_station,Vector3(0,1.25,0),Vector3(1.4,0.2,1.0),"e47735")
+	part(forge_station,Vector3(1.8,0.45,0),Vector3(0.55,0.9,0.55),"65513c")
+	part(forge_station,Vector3(1.8,1.0,0),Vector3(1.1,0.25,0.5),"343b42")
+	var light := OmniLight3D.new()
+	light.light_color = Color("#ff913f")
+	light.omni_range = 5.0
+	light.position.y = 1.5
+	forge_station.add_child(light)
+	var label := Label3D.new()
+	label.text = "Ferraria • G"
+	label.position.y = 2.6
+	label.font_size = 48
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	forge_station.add_child(label)
+
+func open_forge():
+	if not is_instance_valid(forge_station) or not is_instance_valid(hero): return
+	if hero.global_position.distance_to(forge_station.global_position)>4.0:
+		notice.text = "Aproxime-se da ferraria"
+		return
+	close_items()
+	release_mouse()
+	auto_run = false
+	item_mode = "forge"
+	item_window = box(420,170,440,350)
+	item_button(item_window,"Fechar",Vector2(325,10),Vector2(100,30),close_items)
+	item_button(item_window,"Fundir cobre (2 minérios)",Vector2(20,55),Vector2(400,42),func(): forge_recipe({"copper":2},"copper_bar",""))
+	item_button(item_window,"Fundir bronze (1 cobre + 1 estanho)",Vector2(20,105),Vector2(400,42),func(): forge_recipe({"copper":1,"tin":1},"bronze_bar",""))
+	item_button(item_window,"Fundir ferro (2 minérios)",Vector2(20,155),Vector2(400,42),func(): forge_recipe({"iron":2},"iron_bar",""))
+	item_button(item_window,"Arma de bronze (3 barras)",Vector2(20,205),Vector2(400,42),func(): forge_recipe({"bronze_bar":3},"","Arma principal"))
+	item_button(item_window,"Arma de ferro (3 barras)",Vector2(20,255),Vector2(400,42),func(): forge_recipe({"iron_bar":3},"","Arma principal"))
+
+func forge_recipe(cost: Dictionary, output: String, slot: String):
+	if not is_instance_valid(forge_station) or hero.global_position.distance_to(forge_station.global_position)>4.0: return
+	for kind in cost:
+		if int(mining_materials.get(kind,0))<int(cost[kind]):
+			notice.text = "Materiais insuficientes"
+			return
+	if not slot.is_empty() and bag_items.size()>=bag_capacity():
+		notice.text = "Bolsa cheia"
+		return
+	for kind in cost:
+		mining_materials[kind] -= cost[kind]
+	if not output.is_empty():
+		mining_materials[output] = int(mining_materials.get(output,0))+1
+		notice.text = "Barra produzida"
+	else:
+		var iron := cost.has("iron_bar")
+		bag_items.append({"name":("Arma de ferro" if iron else "Arma de bronze")+" • "+CLASSES[selected_class],"kind":"equip","slot":slot,"class":selected_class,"power":10 if iron else 6,"rarity":2 if iron else 1,"price":15 if iron else 10})
+		refresh_bags()
+		notice.text = "Equipamento fabricado"
+	save_mining()
 
 func box(x,y,w,h):
 	var n = Panel.new()
@@ -1211,6 +1272,7 @@ func _input(e):
 	if e is InputEventKey and e.pressed and not e.echo:
 		match e.keycode:
 			KEY_F: mine_nearby()
+			KEY_G: open_forge()
 			KEY_M: show_mining_materials()
 			KEY_C: toggle_items("equip")
 			KEY_B: toggle_items("bag")
