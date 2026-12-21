@@ -114,6 +114,8 @@ var gear = 0
 var info
 var quest
 var notice
+var mining_gallery: Node3D
+var mining_materials: Dictionary = {}
 var namebox
 var title
 var life
@@ -481,6 +483,43 @@ func build_regional_encounters():
 			var names := {"forest-ranger":"Patrulheiro hostil","scout":"Batedor hostil","hooded-rogue":"Bandido","orc":"Orc","barbarian":"Bárbaro","orc-female":"Guerreira orc","skeleton-minion":"Esqueleto","skeleton-warrior":"Guerreiro esqueleto","skeleton-mage":"Mago esqueleto","skeleton-rogue":"Assassino esqueleto","imp":"Demônio menor"}
 			mobs.append({"node":a,"hp":60+12*(int(region["level"])-1),"big":false,"wait":0.5,"label":label,"home":p,"stun":0.0,"region":region["id"],"kind":kind,"display_name":names.get(kind,kind),"level":region["level"]})
 
+func mine_nearby():
+	if not is_instance_valid(mining_gallery) or not is_instance_valid(hero) or is_instance_valid(item_window): return
+	var nearest: Dictionary = {}
+	var distance := 2.8
+	for deposit in mining_gallery.deposits:
+		if int(deposit["remaining"])<=0: continue
+		var d: float = hero.global_position.distance_to(deposit["node"].global_position)
+		if d<distance:
+			distance = d
+			nearest = deposit
+	if nearest.is_empty():
+		notice.text = "Aproxime-se de um depósito de minério"
+		return
+	if clock < float(nearest.get("next_hit",0.0)): return
+	nearest["next_hit"] = clock+1.5
+	var kind: String = nearest["kind"]
+	mining_materials[kind] = int(mining_materials.get(kind,0))+1
+	nearest["remaining"] -= 1
+	notice.text = "+1 minério de "+mineral_name(kind)
+	if nearest["remaining"]<=0:
+		nearest["node"].hide()
+		nearest["restore_at"] = clock+90.0
+
+func refresh_mining_deposits():
+	if not is_instance_valid(mining_gallery): return
+	for deposit in mining_gallery.deposits:
+		if int(deposit["remaining"])<=0 and clock>=float(deposit.get("restore_at",INF)):
+			deposit["remaining"] = 3
+			deposit["node"].show()
+
+func mineral_name(kind: String) -> String:
+	return str({"copper":"cobre","tin":"estanho","iron":"ferro"}.get(kind,kind))
+
+func show_mining_materials():
+	if not is_instance_valid(notice): return
+	notice.text = "Materiais: cobre %d | estanho %d | ferro %d" % [mining_materials.get("copper",0),mining_materials.get("tin",0),mining_materials.get("iron",0)]
+
 func build_mining_gallery():
 	var gallery_script = preload("res://scripts/maps/mining_gallery.gd")
 	var origin := Vector2(spawn_point.x,spawn_point.z)
@@ -490,6 +529,7 @@ func build_mining_gallery():
 	else:
 		q.y = maxf(q.y,-60.0)
 	var gallery = gallery_script.new()
+	mining_gallery = gallery
 	gallery.position = Vector3(q.x,land_height(q.x,q.y),q.y)
 	add_child(gallery)
 	var sign := Label3D.new()
@@ -1141,6 +1181,8 @@ func _input(e):
 					if corpse != null: open_corpse_loot(corpse)
 	if e is InputEventKey and e.pressed and not e.echo:
 		match e.keycode:
+			KEY_F: mine_nearby()
+			KEY_M: show_mining_materials()
 			KEY_C: toggle_items("equip")
 			KEY_B: toggle_items("bag")
 			KEY_ESCAPE:
@@ -1776,6 +1818,7 @@ func _process(dt):
 	clock += dt
 	if menu or not hero: return
 	_tick_performance(dt)
+	refresh_mining_deposits()
 	if is_instance_valid(item_window): return
 	clouds = move_toward(clouds,1.0 if wet else 0.0,dt*0.5)
 	if rain.emitting: rain.position = hero.position+Vector3.UP*10
