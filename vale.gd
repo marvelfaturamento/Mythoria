@@ -21,6 +21,20 @@ var preview = 0
 var preview_buttons = []
 var animation_picker: OptionButton
 var shared_preview := false
+const SOCIAL_ACTIONS = [
+	["Dançar", "Dance", true], ["Dança livre", "Freestyle dance", true],
+	["Twist", "The twist", true], ["Lindy hop", "Lindy hop", true],
+	["Breakdance", "Breakdance with flips", true], ["Passos de breakdance", "Breakdance footwork", true],
+	["Balé", "Ballet_ side arabesque_ turn step", true], ["Cruzar os braços", "Arms folded", true],
+	["Relaxar", "Relax on the ground", false], ["Sentar e levantar", "Sit down and get up", false],
+	["Negar com a cabeça", "Shaking head no", false], ["Beber", "Drink and take a break", false]
+]
+var social_panel: Panel
+var social_clip: StringName = &""
+var social_button: Button
+var bag_buttons: Array[Button] = []
+var bag_icon: Texture2D
+var empty_bag_icon: Texture2D
 var sex_buttons = []
 var thumbnails = []
 var atlas_texture: Texture2D
@@ -578,6 +592,8 @@ func load_portraits():
 			atlas_texture = ImageTexture.create_from_image(image)
 
 func creation():
+	close_social_menu()
+	stop_social()
 	close_items()
 	menu = true
 	if forest: forest.set_active(false)
@@ -857,9 +873,15 @@ func play():
 	bag_sizes = [16,0,0,0,0]
 	bag_page = 0
 	bag_status = txt(1000,580,"0/16   •   0 gold",14,GOLD)
+	bag_buttons.clear()
 	for i in range(5):
-		btn(1000+i*50,605,46,"B"+str(i+1),open_bag_slot.bind(i))
-	btn(1000,650,245,"C  •  Equipamentos",func(): toggle_items("equip"))
+		var bag: Button = btn(1000+i*50,605,46,"",open_bag_slot.bind(i))
+		bag.size = Vector2(46,42)
+		bag_buttons.append(bag)
+	refresh_bags()
+	social_button = btn(1000,650,105,"Emotes",toggle_social_menu)
+	social_button.tooltip_text = "Danças e ações sociais"
+	btn(1110,650,135,"C  •  Equipamentos",func(): toggle_items("equip"))
 	camera_follow(0.016)
 	update_hud()
 
@@ -881,7 +903,12 @@ func _input(e):
 		if e is InputEventMouseMotion and dragging and hero:
 			hero.rotation.y += e.relative.x * 0.012
 		return
-	if is_instance_valid(item_window) and e is InputEventMouseButton: return
+	if e is InputEventMouseButton:
+		if is_instance_valid(item_window): return
+		if is_instance_valid(social_panel):
+			if social_panel.get_global_rect().has_point(e.position): return
+			if e.pressed and not (get_viewport().gui_get_hovered_control() is Button):
+				close_social_menu()
 	if e is InputEventMouseMotion and (hold_left or hold_right):
 		yaw -= e.relative.x*0.004
 		moved += e.relative.length()
@@ -917,6 +944,8 @@ func _input(e):
 			KEY_C: toggle_items("equip")
 			KEY_B: toggle_items("bag")
 			KEY_ESCAPE:
+				close_social_menu()
+				stop_social()
 				close_items()
 				release_mouse()
 				auto_run = false
@@ -987,6 +1016,81 @@ func item_button(parent: Control,label: String,p: Vector2,extent: Vector2,action
 	b.focus_mode = Control.FOCUS_NONE
 	return b
 
+# Original leather satchel icon, with a muted outline for unequipped slots.
+func make_bag_icon(owned: bool) -> Texture2D:
+	var leather := "#ad713d" if owned else "#333b49"
+	var flap := "#e5b777" if owned else "#515a65"
+	var dark := "#4b2a1c" if owned else "#1e2530"
+	var buckle := "#ffe0a0" if owned else "#82909d"
+	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36"><path d="M12 9V6Q12 2 18 2Q24 2 24 6V9" fill="none" stroke="%s" stroke-width="3"/><path d="M7 10Q7 7 11 7H25Q29 7 29 10L32 29Q32 33 27 33H9Q4 33 4 29Z" fill="%s" stroke="%s" stroke-width="2"/><path d="M8 10H28L27 19Q18 24 9 19Z" fill="%s" stroke="%s" stroke-width="1.5"/><path d="M9 26H27" stroke="%s" stroke-width="1.2" stroke-dasharray="2 2"/><rect x="15" y="17" width="6" height="10" rx="1" fill="%s" stroke="%s" stroke-width="1.4"/><rect x="16.5" y="19" width="3" height="4" fill="%s"/></svg>' % [buckle,leather,dark,flap,dark,dark,buckle,dark,dark]
+	var img := Image.new()
+	if img.load_svg_from_string(svg) != OK: return null
+	return ImageTexture.create_from_image(img)
+
+func refresh_bags():
+	if bag_icon == null: bag_icon = make_bag_icon(true)
+	if empty_bag_icon == null: empty_bag_icon = make_bag_icon(false)
+	for i in range(bag_buttons.size()):
+		var b := bag_buttons[i]
+		if not is_instance_valid(b): continue
+		b.icon = bag_icon if bag_sizes[i] > 0 else empty_bag_icon
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.add_theme_constant_override("icon_max_width",32)
+		b.tooltip_text = ("Mochila principal" if i == 0 else "Bolsa %d" % (i+1)) + (" · %d espaços" % bag_sizes[i] if bag_sizes[i] > 0 else " · Espaço vazio — comprar bolsa: 30 gold")
+	if is_instance_valid(bag_status): bag_status.text = "%d/%d   •   %d gold" % [bag_items.size(),bag_capacity(),coins]
+
+func close_social_menu():
+	if is_instance_valid(social_panel):
+		social_panel.hide()
+		social_panel.queue_free()
+	social_panel = null
+
+func toggle_social_menu():
+	if is_instance_valid(social_panel):
+		close_social_menu()
+		return
+	close_items()
+	release_mouse()
+	auto_run = false
+	social_panel = box(902,228,343,300)
+	var heading := Label.new()
+	social_panel.add_child(heading)
+	heading.position = Vector2(12,10)
+	heading.text = "Danças e ações sociais"
+	heading.add_theme_color_override("font_color",Color(GOLD))
+	heading.add_theme_font_size_override("font_size",18)
+	item_button(social_panel,"×",Vector2(300,7),Vector2(32,28),close_social_menu)
+	for i in SOCIAL_ACTIONS.size():
+		var action: Array = SOCIAL_ACTIONS[i]
+		var b: Button = item_button(social_panel,action[0],Vector2(10+(i%2)*162,45+(i/2)*34),Vector2(157,30),start_social.bind(action[1],action[2]))
+		b.add_theme_font_size_override("font_size",13)
+		b.disabled = not hero.has_clip(StringName("shared/"+action[1]))
+	item_button(social_panel,"Parar ação",Vector2(10,253),Vector2(322,34),func(): stop_social(); close_social_menu())
+
+func start_social(clip: String, repeat: bool):
+	close_social_menu()
+	if menu or not hero or respawn_time > 0 or not grounded or action_time > 0 or combat_target != null:
+		notice.text = "Ações sociais disponíveis fora de combate, no chão."
+		return
+	auto_run = false
+	velocity = Vector3.ZERO
+	release_mouse()
+	var state := StringName("shared/"+clip)
+	hero.play(state,0.15)
+	if hero.current != state:
+		notice.text = "Ação indisponível para este personagem."
+		return
+	hero.anim.get_animation(hero.anim.current_animation).loop_mode = Animation.LOOP_LINEAR if repeat else Animation.LOOP_NONE
+	hero.anim.seek(0.0,true)
+	social_clip = state
+	notice.text = "Ação social • mova-se ou pressione Esc para parar."
+
+func stop_social():
+	if social_clip == &"": return
+	social_clip = &""
+	if is_instance_valid(hero) and hero.anim and String(hero.current).begins_with("shared/"):
+		hero.play(&"Idle",0.15)
+
 func close_items():
 	if is_instance_valid(item_window):
 		item_window.hide()
@@ -1001,6 +1105,8 @@ func toggle_items(mode: String):
 		show_items(mode)
 
 func show_items(mode: String):
+	close_social_menu()
+	stop_social()
 	close_items()
 	release_mouse()
 	auto_run = false
@@ -1028,7 +1134,10 @@ func show_items(mode: String):
 		item_button(item_window,"Vender: "+("SIM" if sell_mode else "NÃO"),Vector2(12,46),Vector2(155,32),toggle_sell)
 		item_button(item_window,"Comprar bolsa (30g)",Vector2(175,46),Vector2(200,32),buy_bag)
 		for i in range(5):
-			item_button(item_window,str(i+1)+" ("+str(bag_sizes[i])+")",Vector2(12+i*114,84),Vector2(108,32),select_bag.bind(i))
+			var slot_button: Button = item_button(item_window,str(bag_sizes[i])+" espaços" if bag_sizes[i]>0 else "Vazia",Vector2(12+i*114,84),Vector2(108,32),select_bag.bind(i),GOLD if i==bag_page else "ffffff")
+			slot_button.icon = bag_icon if bag_sizes[i]>0 else empty_bag_icon
+			slot_button.add_theme_constant_override("icon_max_width",23)
+			slot_button.add_theme_font_size_override("font_size",12)
 		var start = 0
 		for i in range(bag_page): start += bag_sizes[i]
 		for j in range(bag_sizes[bag_page]):
@@ -1059,6 +1168,7 @@ func buy_bag():
 	if index<0 or coins<30: return
 	coins -= 30
 	bag_sizes[index] = 12
+	refresh_bags()
 	bag_page = index
 	show_items("bag")
 
@@ -1103,6 +1213,8 @@ func pulse(pos,c,r):
 
 
 func animate_action(clip: StringName,duration: float,speed=1.0):
+	stop_social()
+	close_social_menu()
 	action_time = duration
 	if hero.current == clip: hero.anim.seek(0.0)
 	hero.play(clip,0.09,speed)
@@ -1373,6 +1485,11 @@ func move_hero(dt):
 			animate_action(&"Land",0.25,1.5)
 			return
 		var speed_now = dist_step/maxf(0.0001,dt)
+		if social_clip != &"":
+			if not grounded or combat_target != null or turn_input != 0 or side != 0 or forward != 0 or speed_now >= 0.1 or not hero.anim.is_playing() or hero.current != social_clip:
+				stop_social()
+			else:
+				return
 		if speed_now<0.1:
 			if hero.uses_reference_gait and turn_input != 0:
 				var turn_clip := turn_in_place_clip(turn_input)
@@ -1444,6 +1561,8 @@ func defense_result(roll: float) -> StringName:
 	return &"Hit"
 
 func receive_enemy_attack(amount: int, roll: float = -1.0) -> void:
+	stop_social()
+	close_social_menu()
 	# Active magical wards remain independent of the passive physical defense.
 	if ward_time > 0:
 		notice.text = "Ataque absorvido pela proteção"
