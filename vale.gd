@@ -121,6 +121,7 @@ var city_quest_kills: int = 0
 var supply_quest_stage: int = 0
 var merchant_station: Node3D
 var forge_station: Node3D
+var herb_nodes: Array[Dictionary] = []
 var mining_gallery: Node3D
 var mining_materials: Dictionary = {}
 var mining_xp: int = 0
@@ -444,6 +445,7 @@ func world():
 			if z!=-21: arch(z)
 	build_regional_settlement()
 	build_mining_gallery()
+	build_herbs()
 	for p in [Vector3(0,0,-7),Vector3(2,0,-15),Vector3(-2,0,-18),Vector3(1,0,-26),Vector3(0,0,-30)]:
 		var big = p.z==-30
 		if forest:
@@ -492,6 +494,53 @@ func build_regional_encounters():
 			var names := {"forest-ranger":"Patrulheiro hostil","scout":"Batedor hostil","hooded-rogue":"Bandido","orc":"Orc","barbarian":"Bárbaro","orc-female":"Guerreira orc","skeleton-minion":"Esqueleto","skeleton-warrior":"Guerreiro esqueleto","skeleton-mage":"Mago esqueleto","skeleton-rogue":"Assassino esqueleto","imp":"Demônio menor"}
 			mobs.append({"node":a,"hp":60+12*(int(region["level"])-1),"big":false,"wait":0.5,"label":label,"home":p,"stun":0.0,"region":region["id"],"kind":kind,"display_name":names.get(kind,kind),"level":region["level"]})
 
+func build_herbs():
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7123
+	for i in range(24):
+		var q := Vector2(spawn_point.x,spawn_point.z)+Vector2(rng.randf_range(-30,55),rng.randf_range(-35,35))
+		if forest and not is_finite(forest.height(q.x,q.y)): continue
+		if not forest and (absf(q.x)>85 or absf(q.y)>85): continue
+		var plant := Node3D.new()
+		add_child(plant)
+		plant.position = Vector3(q.x,land_height(q.x,q.y),q.y)
+		for j in range(5):
+			var angle := float(j)*TAU/5.0
+			var leaf = part(plant,Vector3(cos(angle)*0.18,0.24,sin(angle)*0.18),Vector3(0.18,0.4,0.12),"397d43",3)
+		part(plant,Vector3(0,0.43,0),Vector3(0.23,0.18,0.23),"e4c46d",3)
+		var label := Label3D.new()
+		label.text = "Erva-dourada • F"
+		label.position.y = 0.85
+		label.font_size = 28
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		plant.add_child(label)
+		herb_nodes.append({"node":plant,"ready_at":0.0})
+
+func gather_resource():
+	if not is_instance_valid(hero) or is_instance_valid(item_window): return
+	for herb in herb_nodes:
+		if clock>=float(herb["ready_at"]) and hero.global_position.distance_to(herb["node"].global_position)<=2.8:
+			mining_materials["herb"] = int(mining_materials.get("herb",0))+1
+			herb["ready_at"] = clock+60.0
+			herb["node"].hide()
+			save_mining()
+			notice.text = "+1 Erva-dourada"
+			return
+	mine_nearby()
+
+func brew_potion():
+	if not near_merchant():
+		notice.text = "Procure o mercador para preparar poções"
+		return
+	if int(mining_materials.get("herb",0))<2 or bag_items.size()>=bag_capacity():
+		notice.text = "Necessário: 2 ervas-douradas e espaço na bolsa"
+		return
+	mining_materials["herb"] -= 2
+	bag_items.append({"name":"Poção de vida artesanal","kind":"consume","power":45,"rarity":1,"price":4})
+	save_mining()
+	refresh_bags()
+	notice.text = "Poção de vida fabricada"
+
 func mine_nearby():
 	if not is_instance_valid(mining_gallery) or not is_instance_valid(hero) or is_instance_valid(item_window): return
 	var nearest: Dictionary = {}
@@ -524,6 +573,8 @@ func mine_nearby():
 		nearest["restore_at"] = clock+90.0
 
 func refresh_mining_deposits():
+	for herb in herb_nodes:
+		if clock>=float(herb["ready_at"]): herb["node"].show()
 	if not is_instance_valid(mining_gallery): return
 	for deposit in mining_gallery.deposits:
 		if int(deposit["remaining"])<=0 and clock>=float(deposit.get("restore_at",INF)):
@@ -549,7 +600,7 @@ func load_mining():
 	mining_xp = maxi(0,int(cfg.get_value("mining","xp",0)))
 	var stored = cfg.get_value("mining","materials",{})
 	if stored is Dictionary:
-		for kind in ["copper","tin","iron","copper_bar","bronze_bar","iron_bar"]:
+		for kind in ["copper","tin","iron","copper_bar","bronze_bar","iron_bar","herb"]:
 			mining_materials[kind] = maxi(0,int(stored.get(kind,0)))
 
 func show_mining_materials():
@@ -697,7 +748,7 @@ func build_merchant(q: Vector2):
 	var npc = pivot(merchant_station,Vector3(0,0,-1.1))
 	build_sentinel(npc)
 	var label := Label3D.new()
-	label.text = "Mercador de Âmbar • H"
+	label.text = "Mercador de Âmbar • H | Alquimia • L"
 	label.position.y = 3.6
 	label.font_size = 48
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -1554,7 +1605,8 @@ func _input(e):
 					if corpse != null: open_corpse_loot(corpse)
 	if e is InputEventKey and e.pressed and not e.echo:
 		match e.keycode:
-			KEY_F: mine_nearby()
+			KEY_F: gather_resource()
+			KEY_L: brew_potion()
 			KEY_G: open_forge()
 			KEY_K: open_supply_quest()
 			KEY_H: open_merchant()
