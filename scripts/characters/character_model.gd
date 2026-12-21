@@ -49,6 +49,8 @@ var foot_sample_vectors := PackedVector4Array()
 var contact_binds: Array = []
 var body_shape_index := -1
 var glute_value := 0.0
+var shoulder_rig_corrected := false
+var original_shoulder_width := 0.0
 const GROUNDED_DANCES := ["Dance","Freestyle dance","The twist","Lindy hop","Breakdance footwork","Ballet_ side arabesque_ turn step"]
 const STANDING_SOCIAL := ["Arms folded","Shaking head no","Drink and take a break"]
 var uses_fox := false
@@ -94,6 +96,8 @@ func setup(race_id: String, sex: String) -> bool:
 	dance_offset = Vector2.ZERO
 	body_shape_index = -1
 	glute_value = 0.0
+	shoulder_rig_corrected = false
+	original_shoulder_width = 0.0
 	skeleton = _scene.find_children("*", "Skeleton3D", true, false)[0]
 	model_mesh = skeleton.find_children("*", "MeshInstance3D", true, false)[0]
 	var players := _scene.find_children("*", "AnimationPlayer", true, false)
@@ -123,6 +127,7 @@ func setup(race_id: String, sex: String) -> bool:
 	model_mesh.custom_aabb = AABB(Vector3(-1.0, -0.35, -1.15) * model_height,
 		Vector3(2.0, 1.7, 2.3) * model_height)
 	add_child(_scene)
+	if female_profile and uses_custom_art: _correct_female_shoulder_rig()
 	_measure_leg()
 	for side in ["Left","Right"]:
 		var suffix := ".L" if side == "Left" else ".R"
@@ -180,6 +185,101 @@ func setup(race_id: String, sex: String) -> bool:
 	anim.advance(0.0)
 	return true
 
+
+# Marrow sometimes places the female clavicle pivot too low and the
+# upper-arm pivot outside the deltoid. Reposition the joints in the rest
+# skeleton, while updating inverse binds so the neutral mesh does not move.
+func _correct_female_shoulder_rig() -> void:
+	if not model_mesh.skin or not model_mesh.mesh is ArrayMesh: return
+	var neck := skeleton.find_bone("Neck")
+	var chest := skeleton.find_bone("UpperChest")
+	if neck<0 or chest<0: return
+	var old_globals: Array[Transform3D] = []
+	var new_globals: Array[Transform3D] = []
+	for bone in skeleton.get_bone_count():
+		var rest := skeleton.get_bone_global_rest(bone)
+		old_globals.append(rest)
+		new_globals.append(rest)
+	var center := old_globals[chest].origin
+	var neck_y := old_globals[neck].origin.y
+	var changed := false
+	for side in ["Left","Right"]:
+		var clavicle := skeleton.find_bone(side+"Shoulder")
+		var arm := skeleton.find_bone(side+"UpperArm")
+		if clavicle<0 or arm<0 or skeleton.get_bone_parent(arm)!=clavicle: continue
+		var joint := old_globals[arm].origin
+		var sign_side := signf(joint.x-center.x)
+		var width := absf(joint.x-center.x)
+		original_shoulder_width = maxf(original_shoulder_width,width)
+		var gap := neck_y-joint.y
+		# Only correct rigs with a clearly dropped shoulder; skip those
+		# that already have a normal collarbone height.
+		if gap<model_height*0.045 or gap>model_height*0.12 or width<0.05: continue
+		var height := joint.y+minf(gap*0.55,model_height*0.045)
+		var xs := PackedFloat32Array()
+		var zs := PackedFloat32Array()
+		for surface in model_mesh.mesh.get_surface_count():
+			var arrays := model_mesh.mesh.surface_get_arrays(surface)
+			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			for v in vertices:
+				var x := (v.x-center.x)*sign_side
+				if absf(v.y-height)>model_height*0.016 or x<width*0.55 or x>width*1.22: continue
+				if absf(v.z-joint.z)>model_height*0.09: continue
+				xs.append(x)
+				zs.append(v.z)
+		if xs.size()<12: continue
+		xs.sort()
+		zs.sort()
+		var new_width := clampf(xs[int((xs.size()-1)*0.90)]-model_height*0.014,width*0.72,width*0.95)
+		var depth := clampf(zs[int(zs.size()/2)],joint.z-model_height*0.025,joint.z+model_height*0.025)
+		new_globals[arm].origin = Vector3(center.x+sign_side*new_width,height,depth)
+		var collar := old_globals[clavicle].origin
+		collar.y = maxf(collar.y,height+model_height*0.004)
+		new_globals[clavicle].origin = collar
+		changed = true
+	if not changed: return
+	# Derive local rests from the desired global centers. The elbows,
+	# wrists and all other joints retain their original global rest.
+	var local_offsets := {}
+	for bone in skeleton.get_bone_count():
+		var parent := skeleton.get_bone_parent(bone)
+		var rest := new_globals[parent].affine_inverse()*new_globals[bone] if parent>=0 else new_globals[bone]
+		var previous := skeleton.get_bone_rest(bone)
+		if rest.origin.distance_to(previous.origin)<0.00001: continue
+		local_offsets[skeleton.get_bone_name(bone)] = rest.origin-previous.origin
+		skeleton.set_bone_rest(bone,rest)
+		skeleton.set_bone_pose_position(bone,rest.origin)
+	# The skin resource may be shared by multiple avatars. Never modify
+	# the imported resource; compensate each corrected inverse bind.
+	var skin := model_mesh.skin.duplicate(true) as Skin
+	for i in skin.get_bind_count():
+		var bone := skin.get_bind_bone(i)
+		if bone<0: bone = skeleton.find_bone(String(skin.get_bind_name(i)))
+		if bone<0: continue
+		if new_globals[bone].origin.distance_to(old_globals[bone].origin)>0.00001:
+			skin.set_bind_pose(i,new_globals[bone].affine_inverse()*old_globals[bone]*skin.get_bind_pose(i))
+	model_mesh.skin = skin
+	# Retargeted clips only animate rotations and hips translation. For
+	# native clips that explicitly key the changed joints, shift those
+	# translation keys too so they cannot undo the rest correction.
+	for library_name in anim.get_animation_library_list():
+		var library := anim.get_animation_library(library_name)
+		for clip_name in library.get_animation_list():
+			var source := library.get_animation(clip_name)
+			var clip: Animation
+			for track in source.get_track_count():
+				if source.track_get_type(track)!=Animation.TYPE_POSITION_3D: continue
+				var name := String(source.track_get_path(track)).get_slice(":",1)
+				if not local_offsets.has(name): continue
+				if not clip: clip = source.duplicate(true) as Animation
+				for k in clip.track_get_key_count(track):
+					var value: Vector3 = clip.track_get_key_value(track,k)
+					clip.track_set_key_value(track,k,value+local_offsets[name])
+			if clip:
+				library.remove_animation(clip_name)
+				library.add_animation(clip_name,clip)
+	skeleton.force_update_all_bone_transforms()
+	shoulder_rig_corrected = true
 
 func _load_model(path: String) -> Node3D:
 	var instance: Node3D
@@ -829,6 +929,57 @@ func _smooth_human_elbows(a: Array, centers: Dictionary) -> void:
 	a[Mesh.ARRAY_BONES]=joints
 	a[Mesh.ARRAY_WEIGHTS]=weights
 
+# Let the deltoid follow the corrected upper-arm pivot, rather than
+# holding the entire shoulder cap on the clavicle during arm elevation.
+func _reweight_female_shoulders(a: Array, centers: Dictionary, lateral: Vector3) -> void:
+	if not shoulder_rig_corrected or a[Mesh.ARRAY_BONES]==null or a[Mesh.ARRAY_WEIGHTS]==null: return
+	var chest := skeleton.find_bone("UpperChest")
+	if not centers.has(chest): return
+	var center: Vector3 = centers[chest]
+	var vertices: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var joints: PackedInt32Array = a[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = a[Mesh.ARRAY_WEIGHTS]
+	var slots := int(joints.size()/maxi(1,vertices.size()))
+	for side in ["Left","Right"]:
+		var arm := skeleton.find_bone(side+"UpperArm")
+		var clavicle := skeleton.find_bone(side+"Shoulder")
+		if not centers.has(arm) or not centers.has(clavicle): continue
+		var arm_bind := -1
+		var collar_bind := -1
+		for i in contact_binds.size():
+			if contact_binds[i][0]==arm: arm_bind=i
+			if contact_binds[i][0]==clavicle: collar_bind=i
+		if arm_bind<0 or collar_bind<0: continue
+		var pivot: Vector3 = centers[arm]
+		var x_pivot := (pivot-center).dot(lateral)
+		var width := absf(x_pivot)
+		var sign_side := signf(x_pivot)
+		for i in vertices.size():
+			var v := vertices[i]
+			var x := (v-center).dot(lateral)*sign_side
+			var y := v.y-pivot.y
+			var mask := smoothstep(width-model_height*0.023,width+model_height*0.005,x)
+			mask *= smoothstep(-model_height*0.10,-model_height*0.055,y)*(1.0-smoothstep(model_height*0.018,model_height*0.044,y))
+			if mask<0.01: continue
+			var collar_slot := -1
+			var arm_slot := -1
+			var empty := -1
+			for k in slots:
+				var j := i*slots+k
+				if weights[j]<0.00001: empty=j
+				elif joints[j]==collar_bind: collar_slot=j
+				elif joints[j]==arm_bind: arm_slot=j
+			if collar_slot<0: continue
+			if arm_slot<0:
+				if empty<0: continue
+				arm_slot=empty
+				joints[arm_slot]=arm_bind
+			var transfer := weights[collar_slot]*mask*0.78
+			weights[collar_slot]-=transfer
+			weights[arm_slot]+=transfer
+	a[Mesh.ARRAY_BONES]=joints
+	a[Mesh.ARRAY_WEIGHTS]=weights
+
 # Keep the rib cage's surface following the upper chest, not the arms.
 # A smooth anatomical falloff preserves the armpits, shoulders and waist.
 # Binding the core to one rigid bone also prevents mixed spine weights from
@@ -856,7 +1007,11 @@ func _stabilize_female_torso(a: Array, centers: Dictionary, lateral: Vector3, fo
 	if slots<2: return
 	for i in vertices.size():
 		var q := vertices[i]-center
-		var side_mask := 1.0-smoothstep(width*0.79,width*1.04,absf(q.dot(lateral)))
+		# The chest retains its original width after moving the pivot.
+		# Taper the mask near the raised shoulder so the deltoid is free.
+		var chest_width := maxf(width,original_shoulder_width)
+		var side_width := lerpf(chest_width,width,smoothstep(torso_length*0.40,torso_length*0.90,q.y))
+		var side_mask := 1.0-smoothstep(side_width*0.79,side_width*1.04,absf(q.dot(lateral)))
 		var height_mask := smoothstep(-torso_length*1.90,-torso_length*1.28,q.y)*(1.0-smoothstep(torso_length*0.65,torso_length*1.02,q.y))
 		var depth := q.dot(forward)
 		# Strong on the front of the rib cage, gentle on the back so
@@ -929,6 +1084,7 @@ func _prepare_body_shape() -> void:
 	for surface in original.get_surface_count():
 		var a := original.surface_get_arrays(surface)
 		_smooth_human_elbows(a,centers)
+		_reweight_female_shoulders(a,centers,lateral)
 		_stabilize_female_torso(a,centers,lateral,forward)
 		var vertices: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 		var shape := []

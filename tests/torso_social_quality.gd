@@ -1,5 +1,7 @@
 extends SceneTree
 func _initialize(): call_deferred("run")
+func hero_width(h) -> float:
+	return h.original_shoulder_width
 func run():
 	var game=load("res://vale.tscn").instantiate()
 	root.add_child(game)
@@ -13,7 +15,7 @@ func run():
 		var chest:=s.find_bone("UpperChest")
 		var arm:=s.find_bone("LeftUpperArm")
 		var center:=s.get_bone_global_rest(chest).origin
-		var width:=absf(s.get_bone_global_rest(arm).origin.x-center.x)
+		var width:=maxf(hero_width(h),absf(s.get_bone_global_rest(arm).origin.x-center.x))
 		var a=h.model_mesh.mesh.surface_get_arrays(0)
 		var vs:PackedVector3Array=a[Mesh.ARRAY_VERTEX]
 		var js:PackedInt32Array=a[Mesh.ARRAY_BONES]
