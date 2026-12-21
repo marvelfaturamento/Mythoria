@@ -353,13 +353,17 @@ func _calibrate_female_motion() -> void:
 				if airborne:
 					var t := clip.track_get_key_time(track,k)/maxf(0.001,clip.length)
 					var flex := 1.0
-					if state == &"Jump": flex = lerpf(0.25,1.0,smoothstep(0.0,0.65,t))
-					elif state == &"Land": flex = lerpf(0.75,0.1,smoothstep(0.0,0.85,t))
+					# The gameplay controller switches takeoff to air after 0.28 s.
+					# Reach full knee tuck within that brief takeoff, then extend
+					# progressively before landing instead of retaining a wide squat.
+					if state == &"Jump": flex = lerpf(0.22,1.0,smoothstep(0.0,0.23,t))
+					elif state == &"Fall": flex = lerpf(1.0,0.48,smoothstep(0.12,0.34,t))
+					elif state == &"Land": flex = lerpf(0.48,0.10,smoothstep(0.0,0.30,t))
 					match part:
 						"Hips": e = Vector3(clampf(e.x,-8.0,8.0),clampf(e.y,-8.0,8.0),0.0)
-						"UpperLeg": e = Vector3(-38.0*flex+side*4.0,0.0,-side*1.0)
-						"LowerLeg": e = Vector3(57.0*flex,0.0,0.0)
-						"Foot": e = Vector3(-12.0*flex,0.0,0.0)
+						"UpperLeg": e = Vector3(-73.0*flex+side*3.0,0.0,-side*2.0)
+						"LowerLeg": e = Vector3(101.0*flex,0.0,0.0)
+						"Foot": e = Vector3(-18.0*flex,0.0,0.0)
 						"Toes": e = Vector3.ZERO
 						"UpperArm":
 							if human_female: e = Vector3(clampf(e.x,-40.0,25.0),clampf(e.y,-12,12),clampf(e.z,-11,11))
@@ -384,8 +388,11 @@ func _calibrate_female_motion() -> void:
 						"UpperArm": e = Vector3(e.x*0.85,clampf(e.y,-20,20)*0.5,clampf(e.z*0.55-side*3.0,-12,12))
 						"LowerArm": e = Vector3(e.x*0.80,clampf(e.y,-22,22)*0.55,clampf(e.z,-18,18))
 						"Shoulder": e *= 0.65
-						"UpperLeg": e.z *= 0.6
-						"LowerLeg": e.y *= 0.45; e.z *= 0.65
+						"UpperLeg":
+							e.z = e.z*0.42-side*(4.0 if state == &"Walk" else 2.5)
+						"LowerLeg":
+							e.y *= 0.42 if state == &"Walk" else 0.36
+							e.z = e.z*0.40-side*(1.8 if state == &"Walk" else 1.0)
 						_: continue
 				clip.track_set_key_value(track,k,(rest*frame.inverse()*Quaternion.from_euler(e*PI/180.0)*frame).normalized())
 

@@ -39,6 +39,33 @@ func run():
 	var new_span: float = absf(sk.get_bone_global_pose(sk.find_bone("LeftHand")).origin.x-sk.get_bone_global_pose(sk.find_bone("RightHand")).origin.x)
 	print("Arm stance: ",old_span," -> ",new_span)
 	assert(new_span < old_span)
+	# Check the entire walk cycle, not just a single keyframe.
+	game.hero.anim.stop()
+	game.hero.current = &""
+	game.hero.play(&"Walk",0.0)
+	game.hero.anim.advance(0.0)
+	for sample in range(24):
+		game.hero.anim.seek(game.hero.anim.current_animation_length*sample/24.0,true)
+		game.hero.anim.advance(0.0)
+		sk.force_update_all_bone_transforms()
+		var left_foot: Vector3 = sk.get_bone_global_pose(sk.find_bone("LeftFoot")).origin
+		var right_foot: Vector3 = sk.get_bone_global_pose(sk.find_bone("RightFoot")).origin
+		var gap: float = left_foot.x-right_foot.x
+		assert(gap > 0.14 and gap < 0.24, "Largura da passada: "+str(gap))
+	game.hero.anim.stop()
+	game.hero.current = &""
+	game.hero.play(&"Jump",0.0)
+	game.hero.anim.advance(0.0)
+	# Gameplay switches to the airborne pose at 0.28 s, played at 1.25x.
+	game.hero.anim.seek(0.28*1.25,true)
+	game.hero.anim.advance(0.0)
+	sk.force_update_all_bone_transforms()
+	for side in ["Left","Right"]:
+		var hip: Vector3 = sk.get_bone_global_pose(sk.find_bone(side+"UpperLeg")).origin
+		var knee: Vector3 = sk.get_bone_global_pose(sk.find_bone(side+"LowerLeg")).origin
+		assert(knee.y > hip.y-0.15 and knee.z > hip.z+0.36)
+	game.hero.anim.stop()
+	game.hero.current = &""
 	game.hero.play(&"Fall",0.0)
 	game.hero.anim.advance(0.0)
 	sk.force_update_all_bone_transforms()
