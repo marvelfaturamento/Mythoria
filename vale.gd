@@ -116,6 +116,8 @@ var quest
 var notice
 var mining_gallery: Node3D
 var mining_materials: Dictionary = {}
+var mining_xp: int = 0
+const MINING_SAVE = "user://mining.cfg"
 var namebox
 var title
 var life
@@ -499,9 +501,17 @@ func mine_nearby():
 	if clock < float(nearest.get("next_hit",0.0)): return
 	nearest["next_hit"] = clock+1.5
 	var kind: String = nearest["kind"]
+	var required: int = int({"copper":1,"tin":2,"iron":3}.get(kind,1))
+	if mining_level()<required:
+		notice.text = "Mineração requer nível %d"%required
+		return
 	mining_materials[kind] = int(mining_materials.get(kind,0))+1
 	nearest["remaining"] -= 1
-	notice.text = "+1 minério de "+mineral_name(kind)
+	var old_level := mining_level()
+	mining_xp += 10
+	save_mining()
+	notice.text = "+1 minério de "+mineral_name(kind)+" | +10 XP"
+	if mining_level()>old_level: notice.text += " | Mineração nível %d"%mining_level()
 	if nearest["remaining"]<=0:
 		nearest["node"].hide()
 		nearest["restore_at"] = clock+90.0
@@ -516,9 +526,28 @@ func refresh_mining_deposits():
 func mineral_name(kind: String) -> String:
 	return str({"copper":"cobre","tin":"estanho","iron":"ferro"}.get(kind,kind))
 
+func mining_level() -> int:
+	return 1+int(mining_xp/30.0)
+
+func save_mining():
+	var cfg := ConfigFile.new()
+	cfg.set_value("mining","xp",mining_xp)
+	cfg.set_value("mining","materials",mining_materials)
+	if cfg.save(MINING_SAVE)!=OK:
+		push_warning("Não foi possível salvar a mineração.")
+
+func load_mining():
+	var cfg := ConfigFile.new()
+	if cfg.load(MINING_SAVE)!=OK: return
+	mining_xp = maxi(0,int(cfg.get_value("mining","xp",0)))
+	var stored = cfg.get_value("mining","materials",{})
+	if stored is Dictionary:
+		for kind in ["copper","tin","iron"]:
+			mining_materials[kind] = maxi(0,int(stored.get(kind,0)))
+
 func show_mining_materials():
 	if not is_instance_valid(notice): return
-	notice.text = "Materiais: cobre %d | estanho %d | ferro %d" % [mining_materials.get("copper",0),mining_materials.get("tin",0),mining_materials.get("iron",0)]
+	notice.text = "Mineração Nv. %d | XP %d | Cobre %d | Estanho %d | Ferro %d" % [mining_level(),mining_xp,mining_materials.get("copper",0),mining_materials.get("tin",0),mining_materials.get("iron",0)]
 
 func build_mining_gallery():
 	var gallery_script = preload("res://scripts/maps/mining_gallery.gd")
@@ -2107,6 +2136,7 @@ func _ready():
 	add_child(ui)
 	studio_setup()
 	world()
+	load_mining()
 	file.load("user://avatar.cfg")
 	nick = file.get_value("heroi","nome",nick)
 	race = maxi(0,RaceDB.order.find(file.get_value("heroi","race_id","dragonide")))
