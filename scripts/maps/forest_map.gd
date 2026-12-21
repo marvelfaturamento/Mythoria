@@ -4,6 +4,7 @@ const SCENE := "res://forest_world.tscn"
 const SPAWN := Vector3(116.5, 0, 97.25)
 const MIN_COORD := 4.0
 const MAX_COORD := 250.0
+var max_x: float = MAX_COORD
 var node: Node3D
 var terrain: Node3D
 
@@ -46,7 +47,7 @@ func height(x: float, z: float) -> float:
 	return float(data.call("get_height", Vector3(x,0,z)))
 
 func clamp_position(p: Vector3) -> Vector3:
-	p.x = clampf(p.x, MIN_COORD, MAX_COORD)
+	p.x = clampf(p.x, MIN_COORD, max_x)
 	p.z = clampf(p.z, MIN_COORD, MAX_COORD)
 	return p
 

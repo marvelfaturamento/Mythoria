@@ -6,6 +6,9 @@ const Forest = preload("res://scripts/maps/forest_map.gd")
 const ExpansionAssets = preload("res://scripts/maps/expansion_assets.gd")
 const NPCVisual = preload("res://scripts/characters/npc_model.gd")
 var forest: Forest
+var world_expansion: RefCounted
+var merchant_stations: Array[Node3D] = []
+var forge_stations: Array[Node3D] = []
 var spawn_point := Vector3.ZERO
 const STAGE_Y = 70.0
 const SEXES = ["M","F"]
@@ -445,6 +448,9 @@ func world():
 				part(self,p+Vector3.UP*6.68,Vector3(0.9,1.5,0.9),ICE,1)
 			if z!=-21: arch(z)
 	build_regional_settlement()
+	if forest:
+		world_expansion = preload("res://scripts/maps/world_expansion.gd").new()
+		if not world_expansion.setup(self,forest): world_expansion = null
 	build_mining_gallery()
 	build_herbs()
 	var initial_index := 0
@@ -759,6 +765,7 @@ func build_merchant(q: Vector2):
 	if forest and not is_finite(forest.height(q.x,q.y)): return
 	merchant_station = Node3D.new()
 	add_child(merchant_station)
+	merchant_stations.append(merchant_station)
 	merchant_station.position = Vector3(q.x,land_height(q.x,q.y),q.y)
 	if not ExpansionAssets.spawn(merchant_station,"props","Stall_Empty.gltf",Vector3.ZERO,2.8):
 		part(merchant_station,Vector3(0,0.6,0),Vector3(2.5,1.2,1.1),"775438")
@@ -777,7 +784,12 @@ func build_merchant(q: Vector2):
 	merchant_station.add_child(label)
 
 func near_merchant() -> bool:
-	return is_instance_valid(merchant_station) and is_instance_valid(hero) and hero.global_position.distance_to(merchant_station.global_position)<=4.0
+	if not is_instance_valid(hero): return false
+	for station in merchant_stations:
+		if is_instance_valid(station) and hero.global_position.distance_to(station.global_position)<=4.0:
+			merchant_station=station
+			return true
+	return false
 
 func open_merchant():
 	if not near_merchant():
@@ -839,6 +851,7 @@ func build_forge(q: Vector2):
 	if forest and not is_finite(forest.height(q.x,q.y)): return
 	forge_station = Node3D.new()
 	add_child(forge_station)
+	forge_stations.append(forge_station)
 	forge_station.position = Vector3(q.x,land_height(q.x,q.y),q.y)
 	part(forge_station,Vector3(0,0.6,0),Vector3(2.2,1.2,1.6),"55504a")
 	part(forge_station,Vector3(0,1.25,0),Vector3(1.4,0.2,1.0),"e47735")
@@ -862,11 +875,15 @@ func build_forge(q: Vector2):
 	forge_station.add_child(label)
 
 func near_forge() -> bool:
-	return is_instance_valid(forge_station) and is_instance_valid(hero) and hero.global_position.distance_to(forge_station.global_position)<=4.0
+	if not is_instance_valid(hero): return false
+	for station in forge_stations:
+		if is_instance_valid(station) and hero.global_position.distance_to(station.global_position)<=4.0:
+			forge_station=station
+			return true
+	return false
 
 func open_supply_quest():
-	if not is_instance_valid(forge_station) or not is_instance_valid(hero): return
-	if hero.global_position.distance_to(forge_station.global_position)>4.0:
+	if not near_forge():
 		notice.text = "Procure a ferraria de Âmbar para a missão de suprimentos"
 		return
 	close_items()
@@ -902,14 +919,14 @@ func open_supply_quest():
 	item_button(item_window,"Fechar",Vector2(20,305),Vector2(460,32),close_items)
 
 func accept_supply_quest():
-	if supply_quest_stage!=0 or not is_instance_valid(forge_station) or hero.global_position.distance_to(forge_station.global_position)>4.0: return
+	if supply_quest_stage!=0 or not near_forge(): return
 	supply_quest_stage = 1
 	save_inventory()
 	close_items()
 	notice.text = "Missão aceita: Suprimentos para Âmbar"
 
 func claim_supply_quest():
-	if supply_quest_stage!=1 or not is_instance_valid(forge_station) or hero.global_position.distance_to(forge_station.global_position)>4.0: return
+	if supply_quest_stage!=1 or not near_forge(): return
 	if int(mining_materials.get("copper_bar",0))<3: return
 	mining_materials["copper_bar"] -= 3
 	supply_quest_stage = 2
@@ -921,8 +938,7 @@ func claim_supply_quest():
 	open_supply_quest()
 
 func open_forge():
-	if not is_instance_valid(forge_station) or not is_instance_valid(hero): return
-	if hero.global_position.distance_to(forge_station.global_position)>4.0:
+	if not near_forge():
 		notice.text = "Aproxime-se da ferraria"
 		return
 	close_items()
@@ -938,7 +954,7 @@ func open_forge():
 	item_button(item_window,"Arma de ferro (3 barras)",Vector2(20,255),Vector2(400,42),func(): forge_recipe({"iron_bar":3},"","Arma principal"))
 
 func forge_recipe(cost: Dictionary, output: String, slot: String):
-	if not is_instance_valid(forge_station) or hero.global_position.distance_to(forge_station.global_position)>4.0: return
+	if not near_forge(): return
 	for kind in cost:
 		if int(mining_materials.get(kind,0))<int(cost[kind]):
 			notice.text = "Materiais insuficientes"
@@ -1490,7 +1506,7 @@ func play():
 	cast_progress.add_theme_stylebox_override("fill",fill)
 	cast_panel.add_child(cast_progress)
 	cast_panel.hide()
-	notice = centered(240,563,800,"Explore a floresta e derrote os sentinelas." if forest else "Siga a trilha até o portão.",18,"ffffff")
+	notice = centered(240,563,800,"Explore a floresta. Siga a estrada do leste para outras cidades." if forest else "Siga a trilha até o portão.",18,"ffffff")
 	txt(23,613,"Botão direito    Ataque básico",16,"ffdd99")
 	txt(23,645,"W/S   Mover     A/D   Girar     Q/E   Lado\nShift   Andar      R   Correr     Espaço   Pular",14)
 	var help = txt(830,535,"Defesa automática     T   Chuva\nEsc   Parar      F4   Trocar herói\nArraste com o mouse para girar",14)
