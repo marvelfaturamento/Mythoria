@@ -1066,6 +1066,9 @@ func _input(e):
 					face_enemy(picked)
 					if hero.position.distance_to(picked.node.position) <= attack_range(): basic_attack()
 					else: notice.text = "Alvo selecionado · aproxime-se"
+				else:
+					var corpse = corpse_at(pointer_origin)
+					if corpse != null: open_corpse_loot(corpse)
 	if e is InputEventKey and e.pressed and not e.echo:
 		match e.keycode:
 			KEY_C: toggle_items("equip")
@@ -1121,19 +1124,18 @@ func bag_capacity() -> int:
 	for count in bag_sizes: total += count
 	return total
 
-func item_loot(big: bool):
-	coins += 35 if big else randi_range(4,12)
+func item_loot(big: bool) -> Array:
+	var drops: Array = []
 	var rarity = 4 if big else (3 if randf()<0.15 else randi_range(1,2))
 	var slot = EQUIP_SLOTS.pick_random()
 	var cls = selected_class if randf()<0.7 else randi_range(0,7)
 	var item = {"name":slot+" de "+CLASSES[cls],"kind":"equip","slot":slot,"class":cls,"power":(rarity+1)*2,"rarity":rarity,"price":(rarity+1)*5}
 	if slot in ["Arma principal","Luvas","Munhequeiras"]: item["parry"] = float(rarity+1)*0.5
 	if slot in ["Arma secundária","Peitoral"] and cls in [0,1]: item["block"] = float(rarity+1)*0.75
-	if bag_items.size()<bag_capacity(): bag_items.append(item)
+	drops.append(item)
 	for extra in [{"name":"Poção de vida","kind":"consume","power":45,"rarity":1,"price":4},{"name":"Fragmento rúnico","kind":"material","power":0,"rarity":2,"price":6}]:
-		if bag_items.size()<bag_capacity(): bag_items.append(extra)
-	if is_instance_valid(bag_status): bag_status.text = "%d/%d   •   %d gold"%[bag_items.size(),bag_capacity(),coins]
-	if is_instance_valid(item_window): show_items(item_mode)
+		drops.append(extra)
+	return drops
 
 func item_button(parent: Control,label: String,p: Vector2,extent: Vector2,action: Callable,color="ffffff"):
 	var b = Button.new()
@@ -1373,13 +1375,22 @@ func damage(m,amount):
 	pulse(m.node.position,ICE,1.1)
 	notice.text = "Impacto    ·    %d de dano"%dmg
 	if m.hp<=0:
-		m.node.hide()
+		m["loot"] = item_loot(m.big)
+		m["loot_gold"] = 35 if m.big else randi_range(4,12)
+		m.node.rotation.x = -PI/2
+		m.label.hide()
+		var marker := Label3D.new()
+		m.node.add_child(marker)
+		marker.position = Vector3(0,0,0.8)
+		marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		marker.text = "◆"
+		marker.modulate = Color(GOLD)
+		m["loot_marker"] = marker
 		xp += 100 if m.big else 50
 		gear += 1
-		item_loot(m.big)
 		if m.big: boss = true
 		else: kills += 1
-		notice.text = "Itens e ouro recolhidos"
+		notice.text = "Criatura derrotada · clique direito para recolher"
 
 func face_enemy(m):
 	var delta = m.node.position-hero.position
@@ -1731,7 +1742,7 @@ func _process(dt):
 	combat_time = maxf(0.0,combat_time-dt)
 	if combat_target != null and (combat_target.hp <= 0 or combat_time <= 0): combat_target = null
 	if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE:
-		var cursor := Input.CURSOR_CROSS if mob_at(get_viewport().get_mouse_position()) != null else Input.CURSOR_ARROW
+		var cursor := Input.CURSOR_CROSS if mob_at(get_viewport().get_mouse_position()) != null else (Input.CURSOR_POINTING_HAND if corpse_at(get_viewport().get_mouse_position()) != null else Input.CURSOR_ARROW)
 		if cursor != last_game_cursor:
 			Input.set_default_cursor_shape(cursor)
 			last_game_cursor = cursor
@@ -2005,3 +2016,108 @@ func mob_at(pointer: Vector2):
 			best = m
 			nearest = along
 	return best
+
+# Manual corpse loot. Uncollected items remain on the creature.
+func corpse_at(pointer: Vector2):
+	if menu or not is_instance_valid(cam): return null
+	var origin := cam.project_ray_origin(pointer)
+	var ray := cam.project_ray_normal(pointer)
+	var best = null
+	var nearest := INF
+	for m in mobs:
+		if m.hp > 0 or not m.has("loot") or not is_instance_valid(m.node): continue
+		if m.loot.is_empty() and m.loot_gold <= 0: continue
+		var center: Vector3 = m.node.global_position + Vector3(0,0.35,0)
+		var along := (center-origin).dot(ray)
+		if along > 0 and along < nearest and (origin+ray*along).distance_to(center) < (2.5 if m.big else 1.4):
+			best = m
+			nearest = along
+	return best
+
+func open_corpse_loot(m):
+	if hero.position.distance_to(m.node.position) > 3.5:
+		notice.text = "Aproxime-se para recolher os espólios"
+		return
+	close_items()
+	release_mouse()
+	auto_run = false
+	item_mode = "loot"
+	var panel := PanelContainer.new()
+	item_window = panel
+	get_viewport().add_child(panel)
+	panel.position = Vector2(420,180)
+	panel.custom_minimum_size = Vector2(330,0)
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("17191e")
+	style.border_color = Color("9c8050")
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(8)
+	style.content_margin_left = 12
+	style.content_margin_right = 12
+	style.content_margin_top = 10
+	style.content_margin_bottom = 10
+	panel.add_theme_stylebox_override("panel",style)
+	var layout := VBoxContainer.new()
+	panel.add_child(layout)
+	var heading := Label.new()
+	heading.text = "ESPÓLIOS DA CRIATURA"
+	heading.modulate = Color(GOLD)
+	layout.add_child(heading)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(306,224)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	layout.add_child(scroll)
+	var rows := VBoxContainer.new()
+	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(rows)
+	for i in range(m.loot.size()):
+		var item: Dictionary = m.loot[i]
+		var button := Button.new()
+		button.custom_minimum_size.y = 52
+		button.text = item.name + "  ·  " + RARITY_NAMES[item.rarity]
+		button.add_theme_color_override("font_color",Color(RARITY_COLORS[item.rarity]))
+		button.pressed.connect(take_corpse_item.bind(m,i))
+		rows.add_child(button)
+	if m.loot_gold > 0:
+		var gold_button := Button.new()
+		gold_button.custom_minimum_size.y = 52
+		gold_button.text = "%d gold" % m.loot_gold
+		gold_button.pressed.connect(take_corpse_gold.bind(m))
+		rows.add_child(gold_button)
+	var all := Button.new()
+	all.text = "Recolher tudo"
+	all.pressed.connect(take_corpse_all.bind(m))
+	layout.add_child(all)
+	var close := Button.new()
+	close.text = "Fechar"
+	close.pressed.connect(close_items)
+	layout.add_child(close)
+
+func take_corpse_item(m,index: int):
+	if index >= m.loot.size(): return
+	if bag_items.size() >= bag_capacity():
+		notice.text = "Bolsa cheia · item preservado"
+		return
+	bag_items.append(m.loot.pop_at(index))
+	finish_corpse_loot(m)
+
+func take_corpse_gold(m):
+	coins += m.loot_gold
+	m.loot_gold = 0
+	finish_corpse_loot(m)
+
+func take_corpse_all(m):
+	while not m.loot.is_empty() and bag_items.size() < bag_capacity():
+		bag_items.append(m.loot.pop_front())
+	coins += m.loot_gold
+	m.loot_gold = 0
+	finish_corpse_loot(m)
+
+func finish_corpse_loot(m):
+	refresh_bags()
+	if m.loot.is_empty() and m.loot_gold == 0:
+		if is_instance_valid(m.get("loot_marker")): m.loot_marker.queue_free()
+		close_items()
+		notice.text = "Espólios recolhidos"
+	else:
+		open_corpse_loot(m)
