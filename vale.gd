@@ -114,18 +114,6 @@ var gear = 0
 var info
 var quest
 var notice
-var quest_station: Node3D
-var supply_quest_stage: int = 0
-var city_quest_stage: int = 0
-var city_quest_kills: int = 0
-var supply_quest_stage: int = 0
-var merchant_station: Node3D
-var forge_station: Node3D
-var herb_nodes: Array[Dictionary] = []
-var mining_gallery: Node3D
-var mining_materials: Dictionary = {}
-var mining_xp: int = 0
-const MINING_SAVE = "user://mining.cfg"
 var namebox
 var title
 var life
@@ -443,9 +431,6 @@ func world():
 				part(self,p+Vector3(0,4,0.75),Vector3(0.58,0.58,0.08),GOLD).rotation.z = PI/4
 				part(self,p+Vector3.UP*6.68,Vector3(0.9,1.5,0.9),ICE,1)
 			if z!=-21: arch(z)
-	build_regional_settlement()
-	build_mining_gallery()
-	build_herbs()
 	for p in [Vector3(0,0,-7),Vector3(2,0,-15),Vector3(-2,0,-18),Vector3(1,0,-26),Vector3(0,0,-30)]:
 		var big = p.z==-30
 		if forest:
@@ -453,7 +438,13 @@ func world():
 			p.y = land_height(p.x,p.z)
 		var a = pivot(self,p)
 		if big: a.scale = Vector3.ONE*1.75
-		if not big: build_sentinel(a)
+		for x in [-1,1]:
+			part(a,Vector3(0.24*x,0.38,0),Vector3(0.37,0.76,0.47),DARK)
+			part(a,Vector3(0.58*x,0.94,0),Vector3(0.5,0.91,0.51),"533e61",3)
+			part(a,Vector3(0.28*x,1.75,0),Vector3(0.26,0.76,0.24),"ff743e",1).rotation.z = -x*0.48
+		part(a,Vector3.UP,Vector3(1.25,1.14,0.84),"54314e" if big else "413b59",3)
+		part(a,Vector3.UP*1.52,Vector3(0.77,0.71,0.74),DARK,3)
+		part(a,Vector3(0,1.55,0.34),Vector3(0.44,0.1,0.08),"ff743e")
 		if big:
 			guardian(a)
 			a.scale = Vector3.ONE*2.27
@@ -464,529 +455,6 @@ func world():
 		label.font_size = 40
 		label.modulate = Color("ffd8b1")
 		mobs.append({"node":a,"hp":240 if big else 60,"big":big,"wait":0.5,"label":label,"home":p,"stun":0.0})
-
-	build_regional_encounters()
-
-func build_regional_encounters():
-	var regions = preload("res://scripts/maps/expansion_regions.gd")
-	var origin := Vector2(spawn_point.x,spawn_point.z)
-	for region in regions.REGIONS:
-		if not region["hostile"]: continue
-		var points: PackedVector2Array = regions.encounter_points(region,8,142+int(region["level"]))
-		var population: Array = region["population"]
-		for i in range(points.size()):
-			var q := origin + points[i]
-			if forest:
-				if q.x < Forest.MIN_COORD+3 or q.x > Forest.MAX_COORD-3 or q.y < Forest.MIN_COORD+3 or q.y > Forest.MAX_COORD-3: continue
-				if not is_finite(forest.height(q.x,q.y)): continue
-			elif absf(q.x)>85 or absf(q.y)>85: continue
-			var p := Vector3(q.x,land_height(q.x,q.y),q.y)
-			if p.distance_to(spawn_point)<20: continue
-			var a = pivot(self,p)
-			build_sentinel(a)
-			var label := Label3D.new()
-			a.add_child(label)
-			label.position.y = 2.42
-			label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-			label.font_size = 40
-			label.modulate = Color("ffd8b1")
-			var kind: String = population[i%population.size()]
-			var names := {"forest-ranger":"Patrulheiro hostil","scout":"Batedor hostil","hooded-rogue":"Bandido","orc":"Orc","barbarian":"Bárbaro","orc-female":"Guerreira orc","skeleton-minion":"Esqueleto","skeleton-warrior":"Guerreiro esqueleto","skeleton-mage":"Mago esqueleto","skeleton-rogue":"Assassino esqueleto","imp":"Demônio menor"}
-			mobs.append({"node":a,"hp":60+12*(int(region["level"])-1),"big":false,"wait":0.5,"label":label,"home":p,"stun":0.0,"region":region["id"],"kind":kind,"display_name":names.get(kind,kind),"level":region["level"]})
-
-func build_herbs():
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 7123
-	for i in range(24):
-		var q := Vector2(spawn_point.x,spawn_point.z)+Vector2(rng.randf_range(-30,55),rng.randf_range(-35,35))
-		if forest and not is_finite(forest.height(q.x,q.y)): continue
-		if not forest and (absf(q.x)>85 or absf(q.y)>85): continue
-		var plant := Node3D.new()
-		add_child(plant)
-		plant.position = Vector3(q.x,land_height(q.x,q.y),q.y)
-		for j in range(5):
-			var angle := float(j)*TAU/5.0
-			var leaf = part(plant,Vector3(cos(angle)*0.18,0.24,sin(angle)*0.18),Vector3(0.18,0.4,0.12),"397d43",3)
-		part(plant,Vector3(0,0.43,0),Vector3(0.23,0.18,0.23),"e4c46d",3)
-		var label := Label3D.new()
-		label.text = "Erva-dourada • F"
-		label.position.y = 0.85
-		label.font_size = 28
-		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		plant.add_child(label)
-		herb_nodes.append({"node":plant,"ready_at":0.0})
-
-func gather_resource():
-	if not is_instance_valid(hero) or is_instance_valid(item_window): return
-	for herb in herb_nodes:
-		if clock>=float(herb["ready_at"]) and hero.global_position.distance_to(herb["node"].global_position)<=2.8:
-			mining_materials["herb"] = int(mining_materials.get("herb",0))+1
-			herb["ready_at"] = clock+60.0
-			herb["node"].hide()
-			save_mining()
-			notice.text = "+1 Erva-dourada"
-			return
-	mine_nearby()
-
-func brew_potion():
-	if not near_merchant():
-		notice.text = "Procure o mercador para preparar poções"
-		return
-	if int(mining_materials.get("herb",0))<2 or bag_items.size()>=bag_capacity():
-		notice.text = "Necessário: 2 ervas-douradas e espaço na bolsa"
-		return
-	mining_materials["herb"] -= 2
-	bag_items.append({"name":"Poção de vida artesanal","kind":"consume","power":45,"rarity":1,"price":4})
-	save_mining()
-	refresh_bags()
-	notice.text = "Poção de vida fabricada"
-
-func mine_nearby():
-	if not is_instance_valid(mining_gallery) or not is_instance_valid(hero) or is_instance_valid(item_window): return
-	var nearest: Dictionary = {}
-	var distance := 2.8
-	for deposit in mining_gallery.deposits:
-		if int(deposit["remaining"])<=0: continue
-		var d: float = hero.global_position.distance_to(deposit["node"].global_position)
-		if d<distance:
-			distance = d
-			nearest = deposit
-	if nearest.is_empty():
-		notice.text = "Aproxime-se de um depósito de minério"
-		return
-	if clock < float(nearest.get("next_hit",0.0)): return
-	nearest["next_hit"] = clock+1.5
-	var kind: String = nearest["kind"]
-	var required: int = int({"copper":1,"tin":2,"iron":3}.get(kind,1))
-	if mining_level()<required:
-		notice.text = "Mineração requer nível %d"%required
-		return
-	mining_materials[kind] = int(mining_materials.get(kind,0))+1
-	nearest["remaining"] -= 1
-	var old_level := mining_level()
-	mining_xp += 10
-	save_mining()
-	notice.text = "+1 minério de "+mineral_name(kind)+" | +10 XP"
-	if mining_level()>old_level: notice.text += " | Mineração nível %d"%mining_level()
-	if nearest["remaining"]<=0:
-		nearest["node"].hide()
-		nearest["restore_at"] = clock+90.0
-
-func refresh_mining_deposits():
-	for herb in herb_nodes:
-		if clock>=float(herb["ready_at"]): herb["node"].show()
-	if not is_instance_valid(mining_gallery): return
-	for deposit in mining_gallery.deposits:
-		if int(deposit["remaining"])<=0 and clock>=float(deposit.get("restore_at",INF)):
-			deposit["remaining"] = 3
-			deposit["node"].show()
-
-func mineral_name(kind: String) -> String:
-	return str({"copper":"cobre","tin":"estanho","iron":"ferro"}.get(kind,kind))
-
-func mining_level() -> int:
-	return 1+int(mining_xp/30.0)
-
-func save_mining():
-	var cfg := ConfigFile.new()
-	cfg.set_value("mining","xp",mining_xp)
-	cfg.set_value("mining","materials",mining_materials)
-	if cfg.save(MINING_SAVE)!=OK:
-		push_warning("Não foi possível salvar a mineração.")
-
-func load_mining():
-	var cfg := ConfigFile.new()
-	if cfg.load(MINING_SAVE)!=OK: return
-	mining_xp = maxi(0,int(cfg.get_value("mining","xp",0)))
-	var stored = cfg.get_value("mining","materials",{})
-	if stored is Dictionary:
-		for kind in ["copper","tin","iron","copper_bar","bronze_bar","iron_bar","herb"]:
-			mining_materials[kind] = maxi(0,int(stored.get(kind,0)))
-
-func show_mining_materials():
-	if not is_instance_valid(notice): return
-	notice.text = "Mineração Nv. %d | XP %d | Cobre %d | Estanho %d | Ferro %d" % [mining_level(),mining_xp,mining_materials.get("copper",0),mining_materials.get("tin",0),mining_materials.get("iron",0)]
-
-func build_mining_gallery():
-	var gallery_script = preload("res://scripts/maps/mining_gallery.gd")
-	var origin := Vector2(spawn_point.x,spawn_point.z)
-	var q := origin + Vector2(-55,-78)
-	if forest:
-		if not is_finite(forest.height(q.x,q.y)): return
-	else:
-		q.y = maxf(q.y,-60.0)
-	var gallery = gallery_script.new()
-	mining_gallery = gallery
-	gallery.position = Vector3(q.x,land_height(q.x,q.y),q.y)
-	add_child(gallery)
-	var sign := Label3D.new()
-	sign.text = "Mina da Pedra Negra"
-	sign.font_size = 48
-	sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	sign.position = Vector3(0,4.8,1)
-	gallery.add_child(sign)
-
-func build_regional_settlement():
-	var regions = preload("res://scripts/maps/expansion_regions.gd")
-	var roads = preload("res://scripts/maps/region_roads.gd")
-	var house_script = preload("res://scripts/medieval_house.gd")
-	var origin := Vector2(spawn_point.x,spawn_point.z)
-	roads.build(self,origin,regions.ROUTES,func(x: float,z: float) -> float:
-		if forest: return forest.height(x,z)
-		return land_height(x,z)
-	)
-	var center := origin + Vector2(-48,24)
-	for offset in [Vector2(-9,-7),Vector2(9,-7),Vector2(-9,8),Vector2(9,8)]:
-		var p: Vector2 = center + offset
-		var h := land_height(p.x,p.y)
-		if forest and not is_finite(forest.height(p.x,p.y)): continue
-		var house = house_script.new()
-		house.position = Vector3(p.x,h,p.y)
-		house.rotation.y = PI if offset.y > 0 else 0.0
-		add_child(house)
-		for body in house.find_children("*","StaticBody3D",true,false):
-			body.collision_layer = 2
-	build_forge(center + Vector2(0,-8))
-	build_merchant(center + Vector2(0,8))
-	build_quest_guard(center + Vector2(0,0))
-	var label := Label3D.new()
-	label.text = "Cidade de Âmbar"
-	label.font_size = 64
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.position = Vector3(center.x,land_height(center.x,center.y)+5,center.y)
-	add_child(label)
-
-func build_quest_guard(q: Vector2):
-	if forest and not is_finite(forest.height(q.x,q.y)): return
-	quest_station = Node3D.new()
-	add_child(quest_station)
-	quest_station.position = Vector3(q.x,land_height(q.x,q.y),q.y)
-	build_sentinel(quest_station)
-	var label := Label3D.new()
-	label.text = "Capitão de Âmbar • J"
-	label.position.y = 2.8
-	label.font_size = 48
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	quest_station.add_child(label)
-
-func near_quest_guard() -> bool:
-	return is_instance_valid(quest_station) and is_instance_valid(hero) and hero.global_position.distance_to(quest_station.global_position)<=4.0
-
-func interact_city_quest():
-	if not near_quest_guard():
-		notice.text = "Patrulha de Âmbar: %d/5 | Procure o capitão"%city_quest_kills if city_quest_stage==1 else "Procure o capitão de Âmbar"
-		return
-	close_items()
-	release_mouse()
-	auto_run = false
-	item_mode = "quest"
-	item_window = box(370,145,540,390)
-	var heading := Label.new()
-	heading.text = "Capitão de Âmbar"
-	heading.position = Vector2(22,18)
-	heading.add_theme_font_size_override("font_size",24)
-	heading.add_theme_color_override("font_color",Color(GOLD))
-	item_window.add_child(heading)
-	item_button(item_window,"Fechar",Vector2(420,15),Vector2(100,32),close_items)
-	var description := Label.new()
-	description.position = Vector2(22,65)
-	description.size = Vector2(490,160)
-	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	description.text = "PATRULHA DE ÂMBAR\n\nAs criaturas ameaçam nossas estradas. Ajude a proteger os viajantes derrotando cinco criaturas comuns. Retorne a mim quando terminar."
-	if city_quest_stage==2: description.text = "MISSÃO CONCLUÍDA\n\nObrigado por proteger Âmbar, aventureiro!"
-	item_window.add_child(description)
-	var progress := Label.new()
-	progress.position = Vector2(22,235)
-	progress.text = "Criaturas derrotadas: %d / 5"%city_quest_kills
-	item_window.add_child(progress)
-	var bar_progress := ProgressBar.new()
-	bar_progress.position = Vector2(22,265)
-	bar_progress.size = Vector2(490,20)
-	bar_progress.max_value = 5
-	bar_progress.value = city_quest_kills
-	bar_progress.show_percentage = false
-	item_window.add_child(bar_progress)
-	var reward := Label.new()
-	reward.position = Vector2(22,300)
-	reward.text = "Recompensa: 50 gold  •  150 XP"
-	item_window.add_child(reward)
-	if city_quest_stage==0:
-		item_button(item_window,"Aceitar missão",Vector2(22,340),Vector2(490,36),accept_city_quest)
-	elif city_quest_stage==1:
-		var claim = item_button(item_window,"Entregar missão",Vector2(22,340),Vector2(490,36),claim_city_quest)
-		claim.disabled = city_quest_kills<5
-	else:
-		item_button(item_window,"Concluir diálogo",Vector2(22,340),Vector2(490,36),close_items)
-
-func accept_city_quest():
-	if not near_quest_guard() or city_quest_stage!=0: return
-	city_quest_stage = 1
-	city_quest_kills = 0
-	save_inventory()
-	notice.text = "Missão aceita: Patrulha de Âmbar"
-	close_items()
-
-func claim_city_quest():
-	if not near_quest_guard() or city_quest_stage!=1 or city_quest_kills<5: return
-	city_quest_stage = 2
-	coins += 50
-	xp += 150
-	refresh_bags()
-	save_inventory()
-	notice.text = "Missão concluída! +50 gold | +150 XP"
-	interact_city_quest()
-
-func build_merchant(q: Vector2):
-	if forest and not is_finite(forest.height(q.x,q.y)): return
-	merchant_station = Node3D.new()
-	add_child(merchant_station)
-	merchant_station.position = Vector3(q.x,land_height(q.x,q.y),q.y)
-	part(merchant_station,Vector3(0,0.6,0),Vector3(2.5,1.2,1.1),"775438")
-	for x in [-1.15,1.15]:
-		part(merchant_station,Vector3(x,1.5,0),Vector3(0.14,3,0.14),"59402e")
-	part(merchant_station,Vector3(0,3,0),Vector3(2.8,0.18,1.8),"a65342")
-	var npc = pivot(merchant_station,Vector3(0,0,-1.1))
-	build_sentinel(npc)
-	var label := Label3D.new()
-	label.text = "Mercador de Âmbar • H | Alquimia • L"
-	label.position.y = 3.6
-	label.font_size = 48
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	merchant_station.add_child(label)
-
-func near_merchant() -> bool:
-	return is_instance_valid(merchant_station) and is_instance_valid(hero) and hero.global_position.distance_to(merchant_station.global_position)<=4.0
-
-func open_merchant():
-	if not near_merchant():
-		notice.text = "Aproxime-se do mercador"
-		return
-	close_items()
-	release_mouse()
-	auto_run = false
-	item_mode = "merchant"
-	item_window = box(390,130,500,420)
-	item_button(item_window,"Fechar",Vector2(385,10),Vector2(100,32),close_items)
-	var heading := Label.new()
-	heading.text = "Mercador de Âmbar | %d gold"%coins
-	heading.position = Vector2(20,15)
-	item_window.add_child(heading)
-	item_button(item_window,"Comprar poção de vida • 8 gold",Vector2(20,65),Vector2(460,45),func(): merchant_buy({"name":"Poção de vida","kind":"consume","power":45,"rarity":1,"price":4},8))
-	item_button(item_window,"Comprar bolsa • 30 gold",Vector2(20,120),Vector2(460,45),merchant_bag)
-	var scroll := ScrollContainer.new()
-	scroll.position = Vector2(20,180)
-	scroll.size = Vector2(460,220)
-	item_window.add_child(scroll)
-	var rows := VBoxContainer.new()
-	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(rows)
-	for i in range(bag_items.size()):
-		var item: Dictionary = bag_items[i]
-		var b := Button.new()
-		b.text = "Vender %s • %d gold"%[item.get("name","Item"),item.get("price",0)]
-		rows.add_child(b)
-		b.pressed.connect(merchant_sell.bind(i))
-
-func merchant_buy(item: Dictionary, price: int):
-	if not near_merchant(): return
-	if coins<price or bag_items.size()>=bag_capacity():
-		notice.text = "Ouro insuficiente ou bolsa cheia"
-		return
-	coins -= price
-	bag_items.append(item.duplicate(true))
-	refresh_bags()
-	open_merchant()
-
-func merchant_bag():
-	if not near_merchant(): return
-	var index = bag_sizes.find(0)
-	if index<0 or coins<30: return
-	coins -= 30
-	bag_sizes[index] = 12
-	refresh_bags()
-	open_merchant()
-
-func merchant_sell(index: int):
-	if not near_merchant() or index<0 or index>=bag_items.size(): return
-	coins += maxi(0,int(bag_items[index].get("price",0)))
-	bag_items.remove_at(index)
-	refresh_bags()
-	open_merchant()
-
-func build_forge(q: Vector2):
-	if forest and not is_finite(forest.height(q.x,q.y)): return
-	forge_station = Node3D.new()
-	add_child(forge_station)
-	forge_station.position = Vector3(q.x,land_height(q.x,q.y),q.y)
-	part(forge_station,Vector3(0,0.6,0),Vector3(2.2,1.2,1.6),"55504a")
-	part(forge_station,Vector3(0,1.25,0),Vector3(1.4,0.2,1.0),"e47735")
-	part(forge_station,Vector3(1.8,0.45,0),Vector3(0.55,0.9,0.55),"65513c")
-	part(forge_station,Vector3(1.8,1.0,0),Vector3(1.1,0.25,0.5),"343b42")
-	var light := OmniLight3D.new()
-	light.light_color = Color("#ff913f")
-	light.omni_range = 5.0
-	light.position.y = 1.5
-	forge_station.add_child(light)
-	var label := Label3D.new()
-	label.text = "Ferraria • G | Missão • K"
-	label.position.y = 2.6
-	label.font_size = 48
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	forge_station.add_child(label)
-
-func near_forge() -> bool:
-	return is_instance_valid(forge_station) and is_instance_valid(hero) and hero.global_position.distance_to(forge_station.global_position)<=4.0
-
-func open_supply_quest():
-	if not near_forge():
-		notice.text = "Procure a ferraria de Âmbar"
-		return
-	close_items()
-	release_mouse()
-	auto_run = false
-	item_mode = "supply_quest"
-	item_window = box(370,145,540,390)
-	var heading := Label.new()
-	heading.position = Vector2(22,18)
-	heading.text = "Suprimentos para Âmbar"
-	heading.add_theme_font_size_override("font_size",24)
-	heading.add_theme_color_override("font_color",Color(GOLD))
-	item_window.add_child(heading)
-	item_button(item_window,"Fechar",Vector2(420,55),Vector2(100,32),close_items)
-	var desc := Label.new()
-	desc.position = Vector2(22,100)
-	desc.size = Vector2(490,120)
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc.text = "A ferraria precisa de metal para abastecer a guarda. Extraia cobre na mina e produza três barras na fundição."
-	if supply_quest_stage==2: desc.text = "Obrigado pelos suprimentos! A guarda está bem equipada."
-	item_window.add_child(desc)
-	var count := int(mining_materials.get("copper_bar",0))
-	var progress := Label.new()
-	progress.position = Vector2(22,235)
-	progress.text = "Barras de cobre: %d / 3"%mini(count,3) if supply_quest_stage!=2 else "Entrega concluída"
-	item_window.add_child(progress)
-	var reward := Label.new()
-	reward.position = Vector2(22,290)
-	reward.text = "Recompensa: 35 gold • 100 XP"
-	item_window.add_child(reward)
-	if supply_quest_stage==0:
-		item_button(item_window,"Aceitar missão",Vector2(22,340),Vector2(490,36),accept_supply_quest)
-	elif supply_quest_stage==1:
-		var claim = item_button(item_window,"Entregar 3 barras",Vector2(22,340),Vector2(490,36),claim_supply_quest)
-		claim.disabled = count<3
-	else:
-		item_button(item_window,"Concluir diálogo",Vector2(22,340),Vector2(490,36),close_items)
-
-func accept_supply_quest():
-	if not near_forge() or supply_quest_stage!=0: return
-	supply_quest_stage = 1
-	save_inventory()
-	close_items()
-	notice.text = "Missão aceita: Suprimentos para Âmbar"
-
-func claim_supply_quest():
-	if not near_forge() or supply_quest_stage!=1 or int(mining_materials.get("copper_bar",0))<3: return
-	mining_materials["copper_bar"] -= 3
-	supply_quest_stage = 2
-	coins += 35
-	xp += 100
-	save_mining()
-	refresh_bags()
-	open_supply_quest()
-
-func open_supply_quest():
-	if not is_instance_valid(forge_station) or not is_instance_valid(hero): return
-	if hero.global_position.distance_to(forge_station.global_position)>4.0:
-		notice.text = "Procure a ferraria de Âmbar para a missão de suprimentos"
-		return
-	close_items()
-	release_mouse()
-	auto_run = false
-	item_mode = "supply_quest"
-	item_window = box(390,150,500,350)
-	var heading := Label.new()
-	heading.position = Vector2(20,18)
-	heading.text = "Suprimentos para Âmbar"
-	heading.add_theme_font_size_override("font_size",22)
-	item_window.add_child(heading)
-	var description := Label.new()
-	description.position = Vector2(20,65)
-	description.size = Vector2(460,110)
-	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	description.text = "A ferraria precisa de cobre para abastecer os guardas. Entregue 3 barras de cobre."
-	if supply_quest_stage==2: description.text = "Obrigado! Os guardas já receberam os suprimentos."
-	item_window.add_child(description)
-	var progress := Label.new()
-	progress.position = Vector2(20,185)
-	progress.text = "Barras disponíveis: %d / 3"%int(mining_materials.get("copper_bar",0))
-	item_window.add_child(progress)
-	var reward := Label.new()
-	reward.position = Vector2(20,220)
-	reward.text = "Recompensa: 40 gold e 100 XP"
-	item_window.add_child(reward)
-	if supply_quest_stage==0:
-		item_button(item_window,"Aceitar missão",Vector2(20,260),Vector2(460,36),accept_supply_quest)
-	elif supply_quest_stage==1:
-		var claim = item_button(item_window,"Entregar 3 barras",Vector2(20,260),Vector2(460,36),claim_supply_quest)
-		claim.disabled = int(mining_materials.get("copper_bar",0))<3
-	item_button(item_window,"Fechar",Vector2(20,305),Vector2(460,32),close_items)
-
-func accept_supply_quest():
-	if supply_quest_stage!=0 or not is_instance_valid(forge_station) or hero.global_position.distance_to(forge_station.global_position)>4.0: return
-	supply_quest_stage = 1
-	save_inventory()
-	close_items()
-	notice.text = "Missão aceita: Suprimentos para Âmbar"
-
-func claim_supply_quest():
-	if supply_quest_stage!=1 or not is_instance_valid(forge_station) or hero.global_position.distance_to(forge_station.global_position)>4.0: return
-	if int(mining_materials.get("copper_bar",0))<3: return
-	mining_materials["copper_bar"] -= 3
-	supply_quest_stage = 2
-	coins += 40
-	xp += 100
-	save_mining()
-	refresh_bags()
-	save_inventory()
-	open_supply_quest()
-
-func open_forge():
-	if not is_instance_valid(forge_station) or not is_instance_valid(hero): return
-	if hero.global_position.distance_to(forge_station.global_position)>4.0:
-		notice.text = "Aproxime-se da ferraria"
-		return
-	close_items()
-	release_mouse()
-	auto_run = false
-	item_mode = "forge"
-	item_window = box(420,170,440,350)
-	item_button(item_window,"Fechar",Vector2(325,10),Vector2(100,30),close_items)
-	item_button(item_window,"Fundir cobre (2 minérios)",Vector2(20,55),Vector2(400,42),func(): forge_recipe({"copper":2},"copper_bar",""))
-	item_button(item_window,"Fundir bronze (1 cobre + 1 estanho)",Vector2(20,105),Vector2(400,42),func(): forge_recipe({"copper":1,"tin":1},"bronze_bar",""))
-	item_button(item_window,"Fundir ferro (2 minérios)",Vector2(20,155),Vector2(400,42),func(): forge_recipe({"iron":2},"iron_bar",""))
-	item_button(item_window,"Arma de bronze (3 barras)",Vector2(20,205),Vector2(400,42),func(): forge_recipe({"bronze_bar":3},"","Arma principal"))
-	item_button(item_window,"Arma de ferro (3 barras)",Vector2(20,255),Vector2(400,42),func(): forge_recipe({"iron_bar":3},"","Arma principal"))
-
-func forge_recipe(cost: Dictionary, output: String, slot: String):
-	if not is_instance_valid(forge_station) or hero.global_position.distance_to(forge_station.global_position)>4.0: return
-	for kind in cost:
-		if int(mining_materials.get(kind,0))<int(cost[kind]):
-			notice.text = "Materiais insuficientes"
-			return
-	if not slot.is_empty() and bag_items.size()>=bag_capacity():
-		notice.text = "Bolsa cheia"
-		return
-	for kind in cost:
-		mining_materials[kind] -= cost[kind]
-	if not output.is_empty():
-		mining_materials[output] = int(mining_materials.get(output,0))+1
-		notice.text = "Barra produzida"
-	else:
-		var iron := cost.has("iron_bar")
-		bag_items.append({"name":("Arma de ferro" if iron else "Arma de bronze")+" • "+CLASSES[selected_class],"kind":"equip","slot":slot,"class":selected_class,"power":10 if iron else 6,"rarity":2 if iron else 1,"price":15 if iron else 10})
-		refresh_bags()
-		notice.text = "Equipamento fabricado"
-	save_mining()
 
 func box(x,y,w,h):
 	var n = Panel.new()
@@ -1488,7 +956,7 @@ func play():
 		m.wait = 0.65
 		m.stun = 0
 		m.label.hide()
-		reset_enemy(m)
+		m.hp = 240 if m.big else 60
 	box(18,18,306,133)
 	info = txt(37,30,"",17,GOLD)
 	life = bar(58,"42ba83")
@@ -1531,8 +999,6 @@ func play():
 	coins = 0
 	bag_sizes = [16,0,0,0,0]
 	bag_page = 0
-	sell_mode = false
-	load_inventory()
 	bag_status = txt(1000,580,"0/16   •   0 gold",14,GOLD)
 	bag_buttons.clear()
 	for i in range(5):
@@ -1600,19 +1066,8 @@ func _input(e):
 					face_enemy(picked)
 					if hero.position.distance_to(picked.node.position) <= attack_range(): basic_attack()
 					else: notice.text = "Alvo selecionado · aproxime-se"
-				else:
-					var corpse = corpse_at(pointer_origin)
-					if corpse != null: open_corpse_loot(corpse)
 	if e is InputEventKey and e.pressed and not e.echo:
 		match e.keycode:
-			KEY_F: gather_resource()
-			KEY_L: brew_potion()
-			KEY_G: open_forge()
-			KEY_K: open_supply_quest()
-			KEY_H: open_merchant()
-			KEY_J: interact_city_quest()
-			KEY_K: open_supply_quest()
-			KEY_M: show_mining_materials()
 			KEY_C: toggle_items("equip")
 			KEY_B: toggle_items("bag")
 			KEY_ESCAPE:
@@ -1654,7 +1109,6 @@ var item_window: Control
 var bag_status: Label
 var item_mode = ""
 var sell_mode = false
-var inventory_save_path: String = ""
 
 func item_power() -> int:
 	var power = 0
@@ -1667,18 +1121,19 @@ func bag_capacity() -> int:
 	for count in bag_sizes: total += count
 	return total
 
-func item_loot(big: bool) -> Array:
-	var drops: Array = []
+func item_loot(big: bool):
+	coins += 35 if big else randi_range(4,12)
 	var rarity = 4 if big else (3 if randf()<0.15 else randi_range(1,2))
 	var slot = EQUIP_SLOTS.pick_random()
 	var cls = selected_class if randf()<0.7 else randi_range(0,7)
 	var item = {"name":slot+" de "+CLASSES[cls],"kind":"equip","slot":slot,"class":cls,"power":(rarity+1)*2,"rarity":rarity,"price":(rarity+1)*5}
 	if slot in ["Arma principal","Luvas","Munhequeiras"]: item["parry"] = float(rarity+1)*0.5
 	if slot in ["Arma secundária","Peitoral"] and cls in [0,1]: item["block"] = float(rarity+1)*0.75
-	drops.append(item)
+	if bag_items.size()<bag_capacity(): bag_items.append(item)
 	for extra in [{"name":"Poção de vida","kind":"consume","power":45,"rarity":1,"price":4},{"name":"Fragmento rúnico","kind":"material","power":0,"rarity":2,"price":6}]:
-		drops.append(extra)
-	return drops
+		if bag_items.size()<bag_capacity(): bag_items.append(extra)
+	if is_instance_valid(bag_status): bag_status.text = "%d/%d   •   %d gold"%[bag_items.size(),bag_capacity(),coins]
+	if is_instance_valid(item_window): show_items(item_mode)
 
 func item_button(parent: Control,label: String,p: Vector2,extent: Vector2,action: Callable,color="ffffff"):
 	var b = Button.new()
@@ -1702,49 +1157,7 @@ func make_bag_icon(owned: bool) -> Texture2D:
 	if img.load_svg_from_string(svg) != OK: return null
 	return ImageTexture.create_from_image(img)
 
-func load_inventory():
-	var identity := "%s|%s|%s|%s"%[str(nick).strip_edges().to_lower(),race,sex,selected_class]
-	supply_quest_stage = 0
-	city_quest_stage = 0
-	city_quest_kills = 0
-	supply_quest_stage = 0
-	inventory_save_path = "user://inventory_"+identity.sha256_text()+".cfg"
-	var cfg := ConfigFile.new()
-	if cfg.load(inventory_save_path)!=OK: return
-	var stored = cfg.get_value("inventory","items",[])
-	if stored is Array:
-		for item in stored:
-			if item is Dictionary and item.has("name") and item.has("kind"): bag_items.append(item)
-	var gear = cfg.get_value("inventory","equipped",{})
-	if gear is Dictionary:
-		for slot in gear:
-			if slot in EQUIP_SLOTS and gear[slot] is Dictionary: equipped_items[slot] = gear[slot]
-	coins = maxi(0,int(cfg.get_value("inventory","coins",0)))
-	xp = maxi(0,int(cfg.get_value("progress","xp",0)))
-	supply_quest_stage = clampi(int(cfg.get_value("progress","supply_stage",0)),0,2)
-	city_quest_stage = clampi(int(cfg.get_value("progress","quest_stage",0)),0,2)
-	city_quest_kills = clampi(int(cfg.get_value("progress","quest_kills",0)),0,5)
-	supply_quest_stage = clampi(int(cfg.get_value("progress","supply_stage",0)),0,2)
-	var sizes = cfg.get_value("inventory","bags",[])
-	if sizes is Array and sizes.size()==5:
-		for i in range(1,5): bag_sizes[i] = 12 if int(sizes[i])>0 else 0
-
-func save_inventory():
-	if inventory_save_path.is_empty() or menu: return
-	var cfg := ConfigFile.new()
-	cfg.set_value("inventory","items",bag_items)
-	cfg.set_value("inventory","equipped",equipped_items)
-	cfg.set_value("inventory","coins",coins)
-	cfg.set_value("inventory","bags",bag_sizes)
-	cfg.set_value("progress","xp",xp)
-	cfg.set_value("progress","quest_stage",city_quest_stage)
-	cfg.set_value("progress","supply_stage",supply_quest_stage)
-	cfg.set_value("progress","quest_kills",city_quest_kills)
-	cfg.set_value("progress","supply_stage",supply_quest_stage)
-	if cfg.save(inventory_save_path)!=OK: push_warning("Falha ao salvar inventário")
-
 func refresh_bags():
-	save_inventory()
 	if bag_icon == null: bag_icon = make_bag_icon(true)
 	if empty_bag_icon == null: empty_bag_icon = make_bag_icon(false)
 	for i in range(bag_buttons.size()):
@@ -1878,17 +1291,10 @@ func select_bag(index: int):
 	show_items("bag")
 
 func toggle_sell():
-	if not near_merchant():
-		sell_mode = false
-		notice.text = "Procure um comerciante para vender"
-		return
 	sell_mode = not sell_mode
 	show_items("bag")
 
 func buy_bag():
-	if not near_merchant():
-		notice.text = "Procure um comerciante para comprar bolsas"
-		return
 	var index = bag_sizes.find(0)
 	if index<0 or coins<30: return
 	coins -= 30
@@ -1901,16 +1307,12 @@ func unequip_item(slot: String):
 	if not equipped_items.has(slot) or bag_items.size()>=bag_capacity(): return
 	bag_items.append(equipped_items[slot])
 	equipped_items.erase(slot)
-	save_inventory()
 	show_items("equip")
 
 func use_item(index: int):
 	if index>=bag_items.size(): return
 	var item = bag_items[index]
 	if sell_mode:
-		if not near_merchant():
-			sell_mode = false
-			return
 		coins += item.price
 		bag_items.remove_at(index)
 	elif item.kind=="consume":
@@ -1923,7 +1325,6 @@ func use_item(index: int):
 		bag_items.remove_at(index)
 		if equipped_items.has(item.slot): bag_items.append(equipped_items[item.slot])
 		equipped_items[item.slot] = item
-	save_inventory()
 	show_items("bag")
 	if is_instance_valid(bag_status): bag_status.text = "%d/%d   •   %d gold"%[bag_items.size(),bag_capacity(),coins]
 
@@ -1972,27 +1373,13 @@ func damage(m,amount):
 	pulse(m.node.position,ICE,1.1)
 	notice.text = "Impacto    ·    %d de dano"%dmg
 	if m.hp<=0:
-		m["respawn_at"] = clock + (180.0 if m.big else 75.0)
-		m["loot"] = item_loot(m.big)
-		m["loot_gold"] = 35 if m.big else randi_range(4,12)
-		m.node.rotation.x = -PI/2
-		m.label.hide()
-		var marker := Label3D.new()
-		m.node.add_child(marker)
-		marker.position = Vector3(0,0,0.8)
-		marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		marker.text = "◆"
-		marker.modulate = Color(GOLD)
-		m["loot_marker"] = marker
+		m.node.hide()
 		xp += 100 if m.big else 50
 		gear += 1
+		item_loot(m.big)
 		if m.big: boss = true
 		else: kills += 1
-		notice.text = "Criatura derrotada · clique direito para recolher"
-		if city_quest_stage == 1 and not m.big:
-			city_quest_kills = mini(5,city_quest_kills+1)
-			notice.text += " | Patrulha %d/5"%city_quest_kills
-		save_inventory()
+		notice.text = "Itens e ouro recolhidos"
 
 func face_enemy(m):
 	var delta = m.node.position-hero.position
@@ -2307,7 +1694,6 @@ func _process(dt):
 	clock += dt
 	if menu or not hero: return
 	_tick_performance(dt)
-	refresh_mining_deposits()
 	if is_instance_valid(item_window): return
 	clouds = move_toward(clouds,1.0 if wet else 0.0,dt*0.5)
 	if rain.emitting: rain.position = hero.position+Vector3.UP*10
@@ -2345,7 +1731,7 @@ func _process(dt):
 	combat_time = maxf(0.0,combat_time-dt)
 	if combat_target != null and (combat_target.hp <= 0 or combat_time <= 0): combat_target = null
 	if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE:
-		var cursor := Input.CURSOR_CROSS if mob_at(get_viewport().get_mouse_position()) != null else (Input.CURSOR_POINTING_HAND if corpse_at(get_viewport().get_mouse_position()) != null else Input.CURSOR_ARROW)
+		var cursor := Input.CURSOR_CROSS if mob_at(get_viewport().get_mouse_position()) != null else Input.CURSOR_ARROW
 		if cursor != last_game_cursor:
 			Input.set_default_cursor_shape(cursor)
 			last_game_cursor = cursor
@@ -2385,7 +1771,7 @@ func move_hero(dt):
 	for b in blocks:
 		var diff = Vector3(p.x,0,p.z)-b
 		if diff.length()<1.14: p+=diff.normalized()*(1.14-diff.length())
-	if is_inside_tree():
+	if forest:
 		var start := hero.position + Vector3.UP*0.65
 		var finish := Vector3(p.x,start.y,p.z)
 		if start.distance_to(finish)>0.001:
@@ -2539,14 +1925,11 @@ func enemies(dt):
 	var p = hero.position
 	var fighting = false
 	for m in mobs:
-		if m.hp<=0:
-			if clock >= float(m.get("respawn_at",INF)) and hero.position.distance_to(m.home)>8.0:
-				reset_enemy(m)
-			else: continue
+		if m.hp<=0: continue
 		var a = m.node
 		var diff = (p-a.position)*Vector3(1,0,1)
 		var d = diff.length()
-		m.label.text = ("Guardião das Raízes  ★  " if m.big else str(m.get("display_name","Sentinela"))+"  ")+str(m.hp)
+		m.label.text = ("Guardião das Raízes  ★  " if m.big else "Sentinela  ")+str(m.hp)
 		m.label.visible = d<17 and not cam.is_position_behind(a.position) and cam.position.distance_to(a.position)>3.1
 		if m.stun>0:
 			m.stun = maxf(0,m.stun-dt)
@@ -2555,7 +1938,7 @@ func enemies(dt):
 			fighting = true
 			continue
 		m.label.modulate = Color("ffd8b1")
-		if stealth_time<=0 and (d<6.25 or (d<15 and m.hp<enemy_max_hp(m))):
+		if stealth_time<=0 and (d<6.25 or (d<15 and m.hp<(240 if m.big else 60))):
 			fighting = true
 			a.rotation.y = atan2(diff.x,diff.z)
 			if d>1.65:
@@ -2564,7 +1947,7 @@ func enemies(dt):
 			else:
 				m.wait -= dt
 				if m.wait<=0:
-					receive_enemy_attack(16 if m.big else 7 + maxi(0,int(m.get("level",1))-1))
+					receive_enemy_attack(16 if m.big else 7)
 					m.wait = 1.55
 					pulse(a.position,"ff743e",2)
 	if hp<=0:
@@ -2596,7 +1979,6 @@ func _ready():
 	add_child(ui)
 	studio_setup()
 	world()
-	load_mining()
 	file.load("user://avatar.cfg")
 	nick = file.get_value("heroi","nome",nick)
 	race = maxi(0,RaceDB.order.find(file.get_value("heroi","race_id","dragonide")))
@@ -2623,160 +2005,3 @@ func mob_at(pointer: Vector2):
 			best = m
 			nearest = along
 	return best
-
-# Manual corpse loot. Uncollected items remain on the creature.
-func corpse_at(pointer: Vector2):
-	if menu or not is_instance_valid(cam): return null
-	var origin := cam.project_ray_origin(pointer)
-	var ray := cam.project_ray_normal(pointer)
-	var best = null
-	var nearest := INF
-	for m in mobs:
-		if m.hp > 0 or not m.has("loot") or not is_instance_valid(m.node): continue
-		if m.loot.is_empty() and m.loot_gold <= 0: continue
-		var center: Vector3 = m.node.global_position + Vector3(0,0.35,0)
-		var along := (center-origin).dot(ray)
-		if along > 0 and along < nearest and (origin+ray*along).distance_to(center) < (2.5 if m.big else 1.4):
-			best = m
-			nearest = along
-	return best
-
-func open_corpse_loot(m):
-	if hero.position.distance_to(m.node.position) > 3.5:
-		notice.text = "Aproxime-se para recolher os espólios"
-		return
-	close_items()
-	release_mouse()
-	auto_run = false
-	item_mode = "loot"
-	var panel := PanelContainer.new()
-	item_window = panel
-	get_viewport().add_child(panel)
-	panel.position = Vector2(420,180)
-	panel.custom_minimum_size = Vector2(330,0)
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color("17191e")
-	style.border_color = Color("9c8050")
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(8)
-	style.content_margin_left = 12
-	style.content_margin_right = 12
-	style.content_margin_top = 10
-	style.content_margin_bottom = 10
-	panel.add_theme_stylebox_override("panel",style)
-	var layout := VBoxContainer.new()
-	panel.add_child(layout)
-	var heading := Label.new()
-	heading.text = "ESPÓLIOS DA CRIATURA"
-	heading.modulate = Color(GOLD)
-	layout.add_child(heading)
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(306,224)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	layout.add_child(scroll)
-	var rows := VBoxContainer.new()
-	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(rows)
-	for i in range(m.loot.size()):
-		var item: Dictionary = m.loot[i]
-		var button := Button.new()
-		button.custom_minimum_size.y = 52
-		button.text = item.name + "  ·  " + RARITY_NAMES[item.rarity]
-		button.add_theme_color_override("font_color",Color(RARITY_COLORS[item.rarity]))
-		button.pressed.connect(take_corpse_item.bind(m,i))
-		rows.add_child(button)
-	if m.loot_gold > 0:
-		var gold_button := Button.new()
-		gold_button.custom_minimum_size.y = 52
-		gold_button.text = "%d gold" % m.loot_gold
-		gold_button.pressed.connect(take_corpse_gold.bind(m))
-		rows.add_child(gold_button)
-	var all := Button.new()
-	all.text = "Recolher tudo"
-	all.pressed.connect(take_corpse_all.bind(m))
-	layout.add_child(all)
-	var close := Button.new()
-	close.text = "Fechar"
-	close.pressed.connect(close_items)
-	layout.add_child(close)
-
-func take_corpse_item(m,index: int):
-	if index >= m.loot.size(): return
-	if bag_items.size() >= bag_capacity():
-		notice.text = "Bolsa cheia · item preservado"
-		return
-	bag_items.append(m.loot.pop_at(index))
-	finish_corpse_loot(m)
-
-func take_corpse_gold(m):
-	coins += m.loot_gold
-	m.loot_gold = 0
-	finish_corpse_loot(m)
-
-func take_corpse_all(m):
-	while not m.loot.is_empty() and bag_items.size() < bag_capacity():
-		bag_items.append(m.loot.pop_front())
-	coins += m.loot_gold
-	m.loot_gold = 0
-	finish_corpse_loot(m)
-
-func enemy_max_hp(m) -> int:
-	return 240 if m.big else 60+12*maxi(0,int(m.get("level",1))-1)
-
-func reset_enemy(m):
-	if is_instance_valid(m.get("loot_marker")):
-		m.loot_marker.queue_free()
-	for key in ["loot","loot_gold","loot_marker","respawn_at"]:
-		m.erase(key)
-	m.hp = enemy_max_hp(m)
-	m.node.position = m.home
-	m.node.rotation.x = 0.0
-	m.node.show()
-	m.label.hide()
-	m.wait = 0.65
-	m.stun = 0.0
-
-func finish_corpse_loot(m):
-	refresh_bags()
-	if m.loot.is_empty() and m.loot_gold == 0:
-		if is_instance_valid(m.get("loot_marker")): m.loot_marker.queue_free()
-		m.node.hide()
-		close_items()
-		notice.text = "Espólios recolhidos"
-	else:
-		open_corpse_loot(m)
-
-# Articulated procedural humanoid silhouette, without external assets.
-func build_sentinel(a: Node3D):
-	var skin := "746d65"
-	var armor := "41464e"
-	var trim := "82715a"
-	var cloth := "49353b"
-	oval(a,0,1.02,0,0.65,0.42,0.43,cloth)
-	oval(a,0,1.35,0,0.91,0.68,0.49,armor)
-	oval(a,0,1.12,0.22,0.64,0.16,0.10,trim)
-	oval(a,0,1.78,0.03,0.43,0.53,0.40,skin)
-	oval(a,0,1.95,-0.035,0.48,0.29,0.45,armor)
-	oval(a,0,1.73,0.20,0.23,0.12,0.13,skin)
-	for side in [-1,1]:
-		oval(a,side*0.105,1.82,0.218,0.08,0.045,0.035,"ff743e")
-		var shoulder = pivot(a,Vector3(side*0.48,1.53,0))
-		shoulder.rotation.z = side*0.16
-		oval(shoulder,0,0,0,0.43,0.33,0.46,armor)
-		oval(shoulder,0,-0.23,0,0.25,0.44,0.27,skin)
-		var elbow = pivot(shoulder,Vector3(0,-0.43,0))
-		oval(elbow,0,-0.16,0.02,0.24,0.35,0.26,armor)
-		oval(elbow,0,-0.37,0.03,0.23,0.22,0.22,skin)
-		var hip = pivot(a,Vector3(side*0.22,0.95,0))
-		oval(hip,0,-0.22,0,0.33,0.49,0.34,cloth)
-		var knee = pivot(hip,Vector3(0,-0.43,0))
-		oval(knee,0,0,0.08,0.31,0.25,0.28,armor)
-		oval(knee,0,-0.22,0,0.27,0.44,0.30,armor)
-		oval(knee,0,-0.43,0.12,0.32,0.18,0.47,armor)
-		part(a,Vector3(side*0.24,1.39,0.255),Vector3(0.09,0.36,0.045),trim).rotation.z = side*0.35
-		var horn = part(a,Vector3(side*0.22,2.05,-0.02),Vector3(0.15,0.39,0.16),trim,1)
-		horn.rotation.z = -side*0.45
-		if side == 1:
-			part(elbow,Vector3(0,-0.40,0.17),Vector3(0.10,0.12,0.30),trim)
-			part(elbow,Vector3(0,-0.40,0.40),Vector3(0.22,0.08,0.08),armor)
-			part(elbow,Vector3(0,-0.40,0.75),Vector3(0.10,0.06,0.65),trim)
