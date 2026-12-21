@@ -30,6 +30,8 @@ var uses_native_pack := false
 var female_profile := false
 var human_female := false
 var uses_female_motion := false
+var heavy_gait := false
+const HEAVY_GAIT_RATE := 0.90
 var base_scene_y := 0.0
 var dance_support := -1
 var dance_anchor := Vector2.ZERO
@@ -73,6 +75,7 @@ func setup(race_id: String, sex: String) -> bool:
 	uses_female_motion = false
 	female_profile = sex == "F"
 	human_female = female_profile and race_id == "humano" and uses_custom_art
+	heavy_gait = race_id == "minotauro" and sex == "M" and uses_custom_art
 	foot_samples.clear()
 	contact_binds.clear()
 	dance_feet.clear()
@@ -99,10 +102,14 @@ func setup(race_id: String, sex: String) -> bool:
 	rig.position = Vector3.ZERO
 	var box := model_mesh.mesh.get_aabb()
 	_scene.rotation.y = PI
-	_scene.position.y = -box.position.y
+	# Marrow normalizes the character to 1.8 m; restore the Minotauro
+	# lineage's intended 2.2 m stature without changing any movement speed.
+	var size_factor := 2.20/maxf(0.01,box.size.y) if heavy_gait else 1.0
+	_scene.scale *= size_factor
+	_scene.position.y = -box.position.y*size_factor
 	base_scene_y = _scene.position.y
-	model_height = box.size.y
-	head_height = skeleton.get_bone_global_rest(skeleton.find_bone("Head")).origin.y + _scene.position.y
+	model_height = box.size.y*size_factor
+	head_height = skeleton.get_bone_global_rest(skeleton.find_bone("Head")).origin.y*size_factor + _scene.position.y
 	# A caixa estática da malha ainda fica na grade, longe do herói.
 	# Inclui o volume da cauda, a corrida e a queda durante a morte.
 	model_mesh.custom_aabb = AABB(Vector3(-1.0, -0.35, -1.15) * model_height,
@@ -246,6 +253,10 @@ func play(state: StringName, blend := 0.15, speed := 1.0, start := 0.0) -> void:
 		if state in SHARED.EXTRA_GAMEPLAY:
 			if not _install_extra_gameplay(state): return
 		elif not _install_shared_clip(state): return
+	# A taller silhouette covers more ground per step; use a slightly
+	# slower cadence without changing the controller's world velocity.
+	if heavy_gait and state in [&"Walk",&"Run",&"Backpedal",&"TurnLeft",&"TurnRight",&"StrafeLeft",&"StrafeRight",&"DiagonalLeft",&"DiagonalRight"]:
+		speed *= HEAVY_GAIT_RATE
 	anim.speed_scale = speed
 	if current == state and anim.is_playing():
 		return
@@ -570,7 +581,8 @@ func _prepare_foot_samples() -> void:
 		var bone := skin.get_bind_bone(binding)
 		if bone < 0: bone = skeleton.find_bone(String(skin.get_bind_name(binding)))
 		contact_binds.append([bone,skin.get_bind_pose(binding)])
-	var lo := model_mesh.mesh.get_aabb().position.y
+	var bounds := model_mesh.mesh.get_aabb()
+	var lo := bounds.position.y
 	for surface in model_mesh.mesh.get_surface_count():
 		var a := model_mesh.mesh.surface_get_arrays(surface)
 		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
@@ -580,7 +592,7 @@ func _prepare_foot_samples() -> void:
 		var count := joints.size()/maxi(1,v.size())
 		var candidates := PackedInt32Array()
 		for i in v.size():
-			if v[i].y < lo+model_height*0.11: candidates.append(i)
+			if v[i].y < lo+bounds.size.y*0.11: candidates.append(i)
 		var step := maxi(1,int(candidates.size()/400))
 		for j in range(0,candidates.size(),step):
 			var i := candidates[j]
@@ -655,7 +667,7 @@ func _update_dance_contact(dt: float, social: bool) -> void:
 func _update_floor_contact(dt: float) -> void:
 	var social := String(current).begins_with("shared/") and String(current).trim_prefix("shared/") in GROUNDED_DANCES
 	_update_dance_contact(dt,social)
-	var human_ground := (human_female or uses_female_motion) and current in [&"Idle",&"Walk",&"Run",&"Backpedal",&"TurnLeft",&"TurnRight",&"shared/Sprint"] or (uses_female_motion and current==&"Land")
+	var human_ground := (human_female or uses_female_motion or heavy_gait) and current in [&"Idle",&"Walk",&"Run",&"Backpedal",&"TurnLeft",&"TurnRight",&"shared/Sprint"] or (uses_female_motion and current==&"Land")
 	var target := base_scene_y
 	if social or human_ground:
 		var lowest := _foot_height()
@@ -900,7 +912,7 @@ func _measure_leg() -> void:
 	if hip >= 0 and toes >= 0:
 		var a := skeleton.get_bone_global_rest(hip).origin
 		var b := skeleton.get_bone_global_rest(toes).origin
-		leg_length = maxf(0.3, a.y - b.y)
+		leg_length = maxf(0.3, (a.y - b.y)*(_scene.scale.y if heavy_gait else 1.0))
 
 
 # Normalize Marrow and the existing Mythoria rig names to the same gait anatomy.

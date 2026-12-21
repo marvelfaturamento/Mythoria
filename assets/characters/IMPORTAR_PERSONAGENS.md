@@ -39,5 +39,6 @@ com a opção de testar os três clipes do pacote no menu. A remoção desse GLB
 O padrão Corvino também permanece no Kitsune
 masculino personalizado. O sistema independente da cauda do Kitsune não é
 substituído pela biblioteca de movimentação.
+O Minotauro masculino personalizado em `assets/characters/minotauro/minotauro_M_rigged.glb` usa a biblioteca Corvino, altura de 2,20 m e cadência 10% menor, sem reduzir a velocidade de deslocamento. Preserve os créditos do Marrow.
 Uma raça totalmente nova ainda precisa ser registrada em `data/races/races.json`
 e sua apresentação no menu deve ser validada.
