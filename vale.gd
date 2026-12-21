@@ -114,6 +114,7 @@ var gear = 0
 var info
 var quest
 var notice
+var merchant_station: Node3D
 var forge_station: Node3D
 var mining_gallery: Node3D
 var mining_materials: Dictionary = {}
@@ -590,12 +591,90 @@ func build_regional_settlement():
 		for body in house.find_children("*","StaticBody3D",true,false):
 			body.collision_layer = 2
 	build_forge(center + Vector2(0,-8))
+	build_merchant(center + Vector2(0,8))
 	var label := Label3D.new()
 	label.text = "Cidade de Âmbar"
 	label.font_size = 64
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.position = Vector3(center.x,land_height(center.x,center.y)+5,center.y)
 	add_child(label)
+
+func build_merchant(q: Vector2):
+	if forest and not is_finite(forest.height(q.x,q.y)): return
+	merchant_station = Node3D.new()
+	add_child(merchant_station)
+	merchant_station.position = Vector3(q.x,land_height(q.x,q.y),q.y)
+	part(merchant_station,Vector3(0,0.6,0),Vector3(2.5,1.2,1.1),"775438")
+	for x in [-1.15,1.15]:
+		part(merchant_station,Vector3(x,1.5,0),Vector3(0.14,3,0.14),"59402e")
+	part(merchant_station,Vector3(0,3,0),Vector3(2.8,0.18,1.8),"a65342")
+	var npc = pivot(merchant_station,Vector3(0,0,-1.1))
+	build_sentinel(npc)
+	var label := Label3D.new()
+	label.text = "Mercador de Âmbar • H"
+	label.position.y = 3.6
+	label.font_size = 48
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	merchant_station.add_child(label)
+
+func near_merchant() -> bool:
+	return is_instance_valid(merchant_station) and is_instance_valid(hero) and hero.global_position.distance_to(merchant_station.global_position)<=4.0
+
+func open_merchant():
+	if not near_merchant():
+		notice.text = "Aproxime-se do mercador"
+		return
+	close_items()
+	release_mouse()
+	auto_run = false
+	item_mode = "merchant"
+	item_window = box(390,130,500,420)
+	item_button(item_window,"Fechar",Vector2(385,10),Vector2(100,32),close_items)
+	var heading := Label.new()
+	heading.text = "Mercador de Âmbar | %d gold"%coins
+	heading.position = Vector2(20,15)
+	item_window.add_child(heading)
+	item_button(item_window,"Comprar poção de vida • 8 gold",Vector2(20,65),Vector2(460,45),func(): merchant_buy({"name":"Poção de vida","kind":"consume","power":45,"rarity":1,"price":4},8))
+	item_button(item_window,"Comprar bolsa • 30 gold",Vector2(20,120),Vector2(460,45),merchant_bag)
+	var scroll := ScrollContainer.new()
+	scroll.position = Vector2(20,180)
+	scroll.size = Vector2(460,220)
+	item_window.add_child(scroll)
+	var rows := VBoxContainer.new()
+	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(rows)
+	for i in range(bag_items.size()):
+		var item: Dictionary = bag_items[i]
+		var b := Button.new()
+		b.text = "Vender %s • %d gold"%[item.get("name","Item"),item.get("price",0)]
+		rows.add_child(b)
+		b.pressed.connect(merchant_sell.bind(i))
+
+func merchant_buy(item: Dictionary, price: int):
+	if not near_merchant(): return
+	if coins<price or bag_items.size()>=bag_capacity():
+		notice.text = "Ouro insuficiente ou bolsa cheia"
+		return
+	coins -= price
+	bag_items.append(item.duplicate(true))
+	refresh_bags()
+	open_merchant()
+
+func merchant_bag():
+	if not near_merchant(): return
+	var index = bag_sizes.find(0)
+	if index<0 or coins<30: return
+	coins -= 30
+	bag_sizes[index] = 12
+	refresh_bags()
+	open_merchant()
+
+func merchant_sell(index: int):
+	if not near_merchant() or index<0 or index>=bag_items.size(): return
+	coins += maxi(0,int(bag_items[index].get("price",0)))
+	bag_items.remove_at(index)
+	refresh_bags()
+	open_merchant()
 
 func build_forge(q: Vector2):
 	if forest and not is_finite(forest.height(q.x,q.y)): return
@@ -1273,6 +1352,7 @@ func _input(e):
 		match e.keycode:
 			KEY_F: mine_nearby()
 			KEY_G: open_forge()
+			KEY_H: open_merchant()
 			KEY_M: show_mining_materials()
 			KEY_C: toggle_items("equip")
 			KEY_B: toggle_items("bag")
