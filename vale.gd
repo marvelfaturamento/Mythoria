@@ -1206,12 +1206,11 @@ func start_social(clip: String, repeat: bool):
 	velocity = Vector3.ZERO
 	release_mouse()
 	var state := StringName("shared/"+clip)
-	hero.play(state,0.15)
+	hero.play(state,0.24 if hero.female_profile else 0.15)
 	if hero.current != state:
 		notice.text = "Ação indisponível para este personagem."
 		return
 	hero.anim.get_animation(hero.anim.current_animation).loop_mode = Animation.LOOP_LINEAR if repeat else Animation.LOOP_NONE
-	hero.anim.seek(0.0,true)
 	social_clip = state
 	notice.text = "Ação social • mova-se ou pressione Esc para parar."
 

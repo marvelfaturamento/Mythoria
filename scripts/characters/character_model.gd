@@ -50,6 +50,7 @@ var contact_binds: Array = []
 var body_shape_index := -1
 var glute_value := 0.0
 const GROUNDED_DANCES := ["Dance","Freestyle dance","The twist","Lindy hop","Breakdance footwork","Ballet_ side arabesque_ turn step"]
+const STANDING_SOCIAL := ["Arms folded","Shaking head no","Drink and take a break"]
 var uses_fox := false
 var uses_shared_gait := false
 var uses_reference_gait: bool:
@@ -757,15 +758,18 @@ func _update_dance_contact(dt: float, social: bool) -> void:
 		var correction := (dance_anchor-raw).limit_length(model_height*0.15)
 		dance_offset = dance_offset.lerp(correction,1.0-exp(-dt*45.0))
 		dance_previous = points
+		dance_phase = phase
 	_scene.position.x = dance_offset.x
 	_scene.position.z = dance_offset.y
 
 func _update_floor_contact(dt: float) -> void:
-	var social := String(current).begins_with("shared/") and String(current).trim_prefix("shared/") in GROUNDED_DANCES
+	var source := String(current).trim_prefix("shared/")
+	var social := String(current).begins_with("shared/") and source in GROUNDED_DANCES
+	var standing := String(current).begins_with("shared/") and source in STANDING_SOCIAL
 	_update_dance_contact(dt,social)
 	var human_ground := (human_female or uses_female_motion or heavy_gait) and current in [&"Idle",&"Walk",&"Run",&"Backpedal",&"TurnLeft",&"TurnRight",&"shared/Sprint"] or (uses_female_motion and current==&"Land")
 	var target := base_scene_y
-	if social or human_ground:
+	if social or standing or human_ground:
 		var lowest := _foot_height()
 		if is_finite(lowest):
 			target = clampf(_scene.position.y-lowest+0.004,base_scene_y-0.45,base_scene_y+0.26)
@@ -780,7 +784,7 @@ func _glute_mask(x: float,y: float,rear: float,width: float) -> float:
 # Spread elbow bending across a broader region of the human mesh, instead
 # of concentrating it into a tiny ring. Preserve all unrelated weights.
 func _smooth_human_elbows(a: Array, centers: Dictionary) -> void:
-	if not human_female or a[Mesh.ARRAY_BONES] == null or a[Mesh.ARRAY_WEIGHTS] == null: return
+	if not female_profile or a[Mesh.ARRAY_BONES] == null or a[Mesh.ARRAY_WEIGHTS] == null: return
 	var vertices: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 	var joints: PackedInt32Array = a[Mesh.ARRAY_BONES]
 	var weights: PackedFloat32Array = a[Mesh.ARRAY_WEIGHTS]
@@ -825,8 +829,10 @@ func _smooth_human_elbows(a: Array, centers: Dictionary) -> void:
 	a[Mesh.ARRAY_BONES]=joints
 	a[Mesh.ARRAY_WEIGHTS]=weights
 
-# Prevent arm/shoulder tracks from stretching the front torso. Preserve
-# weights at the shoulder joint and armpit, and keep each vertex normalized.
+# Keep the rib cage's surface following the upper chest, not the arms.
+# A smooth anatomical falloff preserves the armpits, shoulders and waist.
+# Binding the core to one rigid bone also prevents mixed spine weights from
+# changing the apparent chest volume when the shoulders rotate.
 func _stabilize_female_torso(a: Array, centers: Dictionary, lateral: Vector3, forward: Vector3) -> void:
 	if not female_profile or a[Mesh.ARRAY_BONES] == null or a[Mesh.ARRAY_WEIGHTS] == null: return
 	var upper_chest := skeleton.find_bone("UpperChest")
@@ -839,34 +845,49 @@ func _stabilize_female_torso(a: Array, centers: Dictionary, lateral: Vector3, fo
 	var width := absf((centers[shoulder]-center).dot(lateral))
 	var torso_length := maxf(model_height*0.06,absf(center.y-centers[chest].y))
 	if width<0.05: return
+	var chest_bind := -1
+	for i in contact_binds.size():
+		if contact_binds[i][0]==upper_chest: chest_bind=i; break
+	if chest_bind<0: return
 	var vertices: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 	var joints: PackedInt32Array = a[Mesh.ARRAY_BONES]
 	var weights: PackedFloat32Array = a[Mesh.ARRAY_WEIGHTS]
 	var slots := int(joints.size()/maxi(1,vertices.size()))
-	var torso_binds := {}
-	var arm_binds := {}
-	for i in contact_binds.size():
-		var b: int = contact_binds[i][0]
-		if b<0: continue
-		var part := _gait_bone(skeleton.get_bone_name(b)).get_slice(".",0)
-		if part in ["Chest","Spine","Spine1"]: torso_binds[i]=true
-		elif part in ["Shoulder","UpperArm","LowerArm","Hand"]: arm_binds[i]=true
+	if slots<2: return
 	for i in vertices.size():
 		var q := vertices[i]-center
-		var mask := (1.0-smoothstep(width*0.62,width*0.94,absf(q.dot(lateral)))) * smoothstep(width*0.12,width*0.45,q.dot(forward))
-		mask *= smoothstep(-torso_length*2.2,-torso_length*1.2,q.y)*(1.0-smoothstep(torso_length*0.15,torso_length*0.65,q.y))
+		var side_mask := 1.0-smoothstep(width*0.79,width*1.04,absf(q.dot(lateral)))
+		var height_mask := smoothstep(-torso_length*1.90,-torso_length*1.28,q.y)*(1.0-smoothstep(torso_length*0.65,torso_length*1.02,q.y))
+		var depth := q.dot(forward)
+		# Strong on the front of the rib cage, gentle on the back so
+		# normal spinal articulation and hair remain intact.
+		var front_mask := smoothstep(width*0.04,width*0.20,depth)
+		var back_mask := smoothstep(width*0.04,width*0.35,-depth)*0.65
+		var mask := side_mask*height_mask*maxf(front_mask,back_mask)
 		if mask<0.01: continue
-		var torso_slot := -1
+		var target := -1
+		var smallest := i*slots
+		var largest := i*slots
 		for k in slots:
 			var j := i*slots+k
-			if torso_binds.has(joints[j]) and weights[j]>0.00001 and (torso_slot<0 or weights[j]>weights[torso_slot]): torso_slot=j
-		if torso_slot<0: continue
+			if joints[j]==chest_bind and weights[j]>0.00001: target=j
+			if weights[j]<weights[smallest]: smallest=j
+			if weights[j]>weights[largest]: largest=j
+		if target<0:
+			# If all slots are occupied, merge the least influence into
+			# the largest existing one before introducing the chest bind.
+			if smallest==largest: continue
+			weights[largest]+=weights[smallest]
+			weights[smallest]=0.0
+			joints[smallest]=chest_bind
+			target=smallest
 		for k in slots:
 			var j := i*slots+k
-			if not arm_binds.has(joints[j]): continue
-			var transfer := weights[j]*mask*0.94
+			if j==target: continue
+			var transfer := weights[j]*mask
 			weights[j]-=transfer
-			weights[torso_slot]+=transfer
+			weights[target]+=transfer
+	a[Mesh.ARRAY_BONES]=joints
 	a[Mesh.ARRAY_WEIGHTS]=weights
 
 func _prepare_body_shape() -> void:
@@ -1018,13 +1039,41 @@ func _calibrate_female_dance(clip: Animation) -> void:
 		if bone<0: continue
 		var part := _gait_bone(skeleton.get_bone_name(bone)).get_slice(".",0)
 		var amount := 1.0
-		if part=="Shoulder": amount = 0.72
-		elif part in ["Chest","Spine1"]: amount = 0.90
+		if part=="Shoulder": amount = 0.48
+		elif part in ["Chest","Spine1"]: amount = 0.65
+		elif part=="Spine": amount = 0.82
 		else: continue
 		var rest := skeleton.get_bone_rest(bone).basis.get_rotation_quaternion()
 		for k in clip.track_get_key_count(track):
 			var original: Quaternion = clip.track_get_key_value(track,k)
 			clip.track_set_key_value(track,k,rest.slerp(original,amount).normalized())
+
+# Social clips sometimes have different start/end poses even when the UI
+# repeats them. Blend the tail into the first pose to remove the hard reset.
+func _smooth_social_loop(clip: Animation) -> void:
+	if clip.length<0.30: return
+	var end := clip.length
+	var start := end-minf(0.24,end*0.10)
+	for track in clip.get_track_count():
+		var kind := clip.track_get_type(track)
+		if kind not in [Animation.TYPE_ROTATION_3D,Animation.TYPE_POSITION_3D]: continue
+		if clip.track_get_key_count(track)<2: continue
+		var first: Variant = clip.track_get_key_value(track,0)
+		var boundary: Variant
+		if kind==Animation.TYPE_ROTATION_3D: boundary = clip.rotation_track_interpolate(track,start)
+		else: boundary = clip.position_track_interpolate(track,start)
+		clip.track_insert_key(track,start,boundary)
+		for k in clip.track_get_key_count(track):
+			var time := clip.track_get_key_time(track,k)
+			if time<=start: continue
+			var t := smoothstep(start,end,time)
+			if kind==Animation.TYPE_ROTATION_3D:
+				var q: Quaternion = clip.track_get_key_value(track,k)
+				clip.track_set_key_value(track,k,q.slerp(first,t).normalized())
+			else:
+				var v: Vector3 = clip.track_get_key_value(track,k)
+				clip.track_set_key_value(track,k,v.lerp(first,t))
+		clip.track_insert_key(track,end,first)
 
 func _install_shared_clip(state: StringName) -> bool:
 	var source := String(state).trim_prefix("shared/")
@@ -1037,8 +1086,9 @@ func _install_shared_clip(state: StringName) -> bool:
 	if not clip: return false
 	if source in GROUNDED_DANCES:
 		_dance_hips(clip)
-		if female_profile: _calibrate_female_dance(clip)
 	else: _center_hips(clip)
+	if female_profile and (source in GROUNDED_DANCES or source in STANDING_SOCIAL): _calibrate_female_dance(clip)
+	if source in GROUNDED_DANCES or source=="Arms folded": _smooth_social_loop(clip)
 	if not anim.has_animation_library(&"shared"):
 		anim.add_animation_library(&"shared",AnimationLibrary.new())
 	anim.get_animation_library(&"shared").add_animation(source,clip)
