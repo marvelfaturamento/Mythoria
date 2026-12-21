@@ -438,13 +438,7 @@ func world():
 			p.y = land_height(p.x,p.z)
 		var a = pivot(self,p)
 		if big: a.scale = Vector3.ONE*1.75
-		for x in [-1,1]:
-			part(a,Vector3(0.24*x,0.38,0),Vector3(0.37,0.76,0.47),DARK)
-			part(a,Vector3(0.58*x,0.94,0),Vector3(0.5,0.91,0.51),"533e61",3)
-			part(a,Vector3(0.28*x,1.75,0),Vector3(0.26,0.76,0.24),"ff743e",1).rotation.z = -x*0.48
-		part(a,Vector3.UP,Vector3(1.25,1.14,0.84),"54314e" if big else "413b59",3)
-		part(a,Vector3.UP*1.52,Vector3(0.77,0.71,0.74),DARK,3)
-		part(a,Vector3(0,1.55,0.34),Vector3(0.44,0.1,0.08),"ff743e")
+		if not big: build_sentinel(a)
 		if big:
 			guardian(a)
 			a.scale = Vector3.ONE*2.27
@@ -2121,3 +2115,38 @@ func finish_corpse_loot(m):
 		notice.text = "Espólios recolhidos"
 	else:
 		open_corpse_loot(m)
+
+# Articulated procedural humanoid silhouette, without external assets.
+func build_sentinel(a: Node3D):
+	var skin := "746d65"
+	var armor := "41464e"
+	var trim := "82715a"
+	var cloth := "49353b"
+	oval(a,0,1.02,0,0.65,0.42,0.43,cloth)
+	oval(a,0,1.35,0,0.91,0.68,0.49,armor)
+	oval(a,0,1.12,0.22,0.64,0.16,0.10,trim)
+	oval(a,0,1.78,0.03,0.43,0.53,0.40,skin)
+	oval(a,0,1.95,-0.035,0.48,0.29,0.45,armor)
+	oval(a,0,1.73,0.20,0.23,0.12,0.13,skin)
+	for side in [-1,1]:
+		oval(a,side*0.105,1.82,0.218,0.08,0.045,0.035,"ff743e")
+		var shoulder = pivot(a,Vector3(side*0.48,1.53,0))
+		shoulder.rotation.z = side*0.16
+		oval(shoulder,0,0,0,0.43,0.33,0.46,armor)
+		oval(shoulder,0,-0.23,0,0.25,0.44,0.27,skin)
+		var elbow = pivot(shoulder,Vector3(0,-0.43,0))
+		oval(elbow,0,-0.16,0.02,0.24,0.35,0.26,armor)
+		oval(elbow,0,-0.37,0.03,0.23,0.22,0.22,skin)
+		var hip = pivot(a,Vector3(side*0.22,0.95,0))
+		oval(hip,0,-0.22,0,0.33,0.49,0.34,cloth)
+		var knee = pivot(hip,Vector3(0,-0.43,0))
+		oval(knee,0,0,0.08,0.31,0.25,0.28,armor)
+		oval(knee,0,-0.22,0,0.27,0.44,0.30,armor)
+		oval(knee,0,-0.43,0.12,0.32,0.18,0.47,armor)
+		part(a,Vector3(side*0.24,1.39,0.255),Vector3(0.09,0.36,0.045),trim).rotation.z = side*0.35
+		var horn = part(a,Vector3(side*0.22,2.05,-0.02),Vector3(0.15,0.39,0.16),trim,1)
+		horn.rotation.z = -side*0.45
+		if side == 1:
+			part(elbow,Vector3(0,-0.40,0.17),Vector3(0.10,0.12,0.30),trim)
+			part(elbow,Vector3(0,-0.40,0.40),Vector3(0.22,0.08,0.08),armor)
+			part(elbow,Vector3(0,-0.40,0.75),Vector3(0.10,0.06,0.65),trim)
