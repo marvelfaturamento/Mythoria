@@ -616,28 +616,72 @@ func build_quest_guard(q: Vector2):
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	quest_station.add_child(label)
 
+func near_quest_guard() -> bool:
+	return is_instance_valid(quest_station) and is_instance_valid(hero) and hero.global_position.distance_to(quest_station.global_position)<=4.0
+
 func interact_city_quest():
-	if not is_instance_valid(quest_station) or not is_instance_valid(hero): return
-	if hero.global_position.distance_to(quest_station.global_position)>4.0:
+	if not near_quest_guard():
 		notice.text = "Patrulha de Âmbar: %d/5 | Procure o capitão"%city_quest_kills if city_quest_stage==1 else "Procure o capitão de Âmbar"
 		return
-	match city_quest_stage:
-		0:
-			city_quest_stage = 1
-			city_quest_kills = 0
-			notice.text = "Missão aceita: Patrulha de Âmbar. Derrote 5 criaturas comuns."
-		1:
-			if city_quest_kills<5:
-				notice.text = "Patrulha de Âmbar: %d/5 criaturas"%city_quest_kills
-				return
-			city_quest_stage = 2
-			coins += 50
-			xp += 150
-			notice.text = "Missão concluída! +50 gold | +150 XP"
-			refresh_bags()
-		2:
-			notice.text = "Capitão: obrigado por proteger Âmbar!"
+	close_items()
+	release_mouse()
+	auto_run = false
+	item_mode = "quest"
+	item_window = box(370,145,540,390)
+	var heading := Label.new()
+	heading.text = "Capitão de Âmbar"
+	heading.position = Vector2(22,18)
+	heading.add_theme_font_size_override("font_size",24)
+	heading.add_theme_color_override("font_color",Color(GOLD))
+	item_window.add_child(heading)
+	item_button(item_window,"Fechar",Vector2(420,15),Vector2(100,32),close_items)
+	var description := Label.new()
+	description.position = Vector2(22,65)
+	description.size = Vector2(490,160)
+	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	description.text = "PATRULHA DE ÂMBAR\n\nAs criaturas ameaçam nossas estradas. Ajude a proteger os viajantes derrotando cinco criaturas comuns. Retorne a mim quando terminar."
+	if city_quest_stage==2: description.text = "MISSÃO CONCLUÍDA\n\nObrigado por proteger Âmbar, aventureiro!"
+	item_window.add_child(description)
+	var progress := Label.new()
+	progress.position = Vector2(22,235)
+	progress.text = "Criaturas derrotadas: %d / 5"%city_quest_kills
+	item_window.add_child(progress)
+	var bar_progress := ProgressBar.new()
+	bar_progress.position = Vector2(22,265)
+	bar_progress.size = Vector2(490,20)
+	bar_progress.max_value = 5
+	bar_progress.value = city_quest_kills
+	bar_progress.show_percentage = false
+	item_window.add_child(bar_progress)
+	var reward := Label.new()
+	reward.position = Vector2(22,300)
+	reward.text = "Recompensa: 50 gold  •  150 XP"
+	item_window.add_child(reward)
+	if city_quest_stage==0:
+		item_button(item_window,"Aceitar missão",Vector2(22,340),Vector2(490,36),accept_city_quest)
+	elif city_quest_stage==1:
+		var claim = item_button(item_window,"Entregar missão",Vector2(22,340),Vector2(490,36),claim_city_quest)
+		claim.disabled = city_quest_kills<5
+	else:
+		item_button(item_window,"Concluir diálogo",Vector2(22,340),Vector2(490,36),close_items)
+
+func accept_city_quest():
+	if not near_quest_guard() or city_quest_stage!=0: return
+	city_quest_stage = 1
+	city_quest_kills = 0
 	save_inventory()
+	notice.text = "Missão aceita: Patrulha de Âmbar"
+	close_items()
+
+func claim_city_quest():
+	if not near_quest_guard() or city_quest_stage!=1 or city_quest_kills<5: return
+	city_quest_stage = 2
+	coins += 50
+	xp += 150
+	refresh_bags()
+	save_inventory()
+	notice.text = "Missão concluída! +50 gold | +150 XP"
+	interact_city_quest()
 
 func build_merchant(q: Vector2):
 	if forest and not is_finite(forest.height(q.x,q.y)): return
