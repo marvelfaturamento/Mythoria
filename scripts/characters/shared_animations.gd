@@ -64,7 +64,7 @@ static func compatible(rig: Skeleton3D) -> bool:
 
 ## Transfer rotation deltas between global rest axes, retaining target bone lengths.
 ## The game controls world movement, so only proportional vertical hips motion is copied.
-static func retarget(name: String, target: Skeleton3D, player: AnimationPlayer) -> Animation:
+static func retarget(name: String, target: Skeleton3D, player: AnimationPlayer, preserve_horizontal := false) -> Animation:
 	if not _load_source() or not _player.has_animation(name): return null
 	var original := _player.get_animation(name)
 	var clip := Animation.new()
@@ -109,5 +109,5 @@ static func retarget(name: String, target: Skeleton3D, player: AnimationPlayer) 
 			clip.track_set_path(out,NodePath(path+":Hips"))
 			for k in original.track_get_key_count(i):
 				var v: Vector3 = original.track_get_key_value(i,k)
-				clip.position_track_insert_key(out,original.track_get_key_time(i,k),rest+Vector3.UP*(v.y-src_rest.y)*ratio)
+				clip.position_track_insert_key(out,original.track_get_key_time(i,k),rest+(v-src_rest)*ratio if preserve_horizontal else rest+Vector3.UP*(v.y-src_rest.y)*ratio)
 	return clip if clip.get_track_count() > 0 else null

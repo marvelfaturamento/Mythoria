@@ -1197,6 +1197,7 @@ func start_social(clip: String, repeat: bool):
 func stop_social():
 	if social_clip == &"": return
 	social_clip = &""
+	if is_instance_valid(notice) and notice.text.begins_with("Ação social"): notice.text = ""
 	if is_instance_valid(hero) and hero.anim and String(hero.current).begins_with("shared/"):
 		hero.play(&"Idle",0.15)
 
@@ -1759,12 +1760,12 @@ func move_hero(dt):
 	hero.rotation.y = lerp_angle(hero.rotation.y,body_face,1-exp(-dt*14))
 	if hero.uses_reference_gait:
 		hero.set_look_twist(wrapf(face-hero.rotation.y,-PI,PI))
+	if hero.uses_shared_gait and landed:
+		animate_action(&"Land",0.25,1.5)
+		return
 	if action_time<=0:
 		if hero.uses_shared_gait and not grounded and hero.has_clip(&"Fall"):
 			hero.play(&"Fall",0.1)
-			return
-		if hero.uses_shared_gait and landed:
-			animate_action(&"Land",0.25,1.5)
 			return
 		var speed_now = dist_step/maxf(0.0001,dt)
 		if social_clip != &"":

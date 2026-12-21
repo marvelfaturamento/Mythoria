@@ -30,6 +30,14 @@ var uses_native_pack := false
 var female_profile := false
 var human_female := false
 var base_scene_y := 0.0
+var dance_support := -1
+var dance_anchor := Vector2.ZERO
+var dance_offset := Vector2.ZERO
+var dance_state: StringName = &""
+var dance_phase := -1.0
+var dance_feet: Array[int] = []
+var dance_toes: Array[int] = []
+var dance_previous: Array[Vector3] = []
 var foot_samples: Array = []
 var contact_binds: Array = []
 var body_shape_index := -1
@@ -65,6 +73,12 @@ func setup(race_id: String, sex: String) -> bool:
 	human_female = female_profile and race_id == "humano" and uses_custom_art
 	foot_samples.clear()
 	contact_binds.clear()
+	dance_feet.clear()
+	dance_toes.clear()
+	dance_previous.clear()
+	dance_state = &""
+	dance_support = -1
+	dance_offset = Vector2.ZERO
 	body_shape_index = -1
 	glute_value = 0.0
 	skeleton = _scene.find_children("*", "Skeleton3D", true, false)[0]
@@ -93,6 +107,12 @@ func setup(race_id: String, sex: String) -> bool:
 		Vector3(2.0, 1.7, 2.3) * model_height)
 	add_child(_scene)
 	_measure_leg()
+	for side in ["Left","Right"]:
+		var suffix := ".L" if side == "Left" else ".R"
+		var foot := skeleton.find_bone(side+"Foot")
+		var toe := skeleton.find_bone(side+"Toes")
+		dance_feet.append(foot if foot>=0 else skeleton.find_bone("Foot"+suffix))
+		dance_toes.append(toe if toe>=0 else skeleton.find_bone("Toes"+suffix))
 	_resolve_names()
 	# The female human pack contains the same Marrow motion library, with
 	# posture corrections baked into its native tracks. Do not overwrite them.
@@ -357,18 +377,20 @@ func _calibrate_female_motion() -> void:
 					# Reach full knee tuck within that brief takeoff, then extend
 					# progressively before landing instead of retaining a wide squat.
 					if state == &"Jump": flex = lerpf(0.22,1.0,smoothstep(0.0,0.23,t))
-					elif state == &"Fall": flex = lerpf(1.0,0.48,smoothstep(0.12,0.34,t))
-					elif state == &"Land": flex = lerpf(0.48,0.10,smoothstep(0.0,0.30,t))
+					elif state == &"Fall": flex = lerpf(1.0,0.21,smoothstep(0.025,0.19,t))
+					elif state == &"Land": flex = lerpf(0.21,0.08,smoothstep(0.0,0.40,t))
 					match part:
 						"Hips": e = Vector3(clampf(e.x,-8.0,8.0),clampf(e.y,-8.0,8.0),0.0)
-						"UpperLeg": e = Vector3(-76.0*flex+side*4.0,0.0,-side*1.0)
-						"LowerLeg": e = Vector3((101.0+side*4.0)*flex,0.0,0.0)
-						"Foot": e = Vector3(-15.0*flex,0.0,0.0)
+						"UpperLeg": e = Vector3(-(68.0+side*12.0)*flex,0.0,-side*1.0)
+						"LowerLeg": e = Vector3((94.0+side*12.0)*flex,0.0,0.0)
+						"Foot": e = Vector3(-7.0*flex,0.0,0.0)
 						"Toes": e = Vector3.ZERO
+						"Spine","Chest":
+							e = Vector3(clampf(e.x,-8,12),clampf(e.y,-10,10),clampf(e.z,-6,6))
 						"UpperArm":
-							e = Vector3(clampf(e.x,-40.0,25.0),clampf(e.y,-12,12),clampf(e.z,-14,14))
+							e = Vector3(lerpf(clampf(e.x,-40.0,25.0),-18.0,flex),clampf(e.y,-12,12),clampf(e.z,-14,14))
 						"LowerArm":
-							e = Vector3(clampf(e.x,-55,15),clampf(e.y,-15,15),clampf(e.z,-12,12))
+							e = Vector3(lerpf(clampf(e.x,-55,15),-32.0,flex),clampf(e.y,-15,15),clampf(e.z,-12,12))
 						_: continue
 				elif state == &"Idle":
 					match part:
@@ -440,8 +462,54 @@ func _foot_height() -> float:
 		low = minf(low,(relative*pos).y)
 	return low
 
+func _dance_contact_point(i: int) -> Vector3:
+	var foot := dance_feet[i]
+	var toe := dance_toes[i]
+	var point := skeleton.get_bone_global_pose(foot).origin
+	if toe>=0:
+		var toe_pose := skeleton.get_bone_global_pose(toe).origin
+		# Anchor the ball of the foot when pivoting, rather than the ankle.
+		point = point.lerp(toe_pose,0.65)
+	return to_local(skeleton.to_global(point))-Vector3(_scene.position.x,0,_scene.position.z)
+
+func _update_dance_contact(dt: float, social: bool) -> void:
+	if not social or dance_feet.size()!=2 or dance_feet[0]<0 or dance_feet[1]<0:
+		dance_support = -1
+		dance_state = &""
+		dance_previous.clear()
+		dance_offset = dance_offset.lerp(Vector2.ZERO,1.0-exp(-dt*30.0))
+	else:
+		skeleton.force_update_all_bone_transforms()
+		var points: Array[Vector3] = [_dance_contact_point(0),_dance_contact_point(1)]
+		var phase := anim.current_animation_position
+		if dance_state!=current or phase<dance_phase-0.05 or dance_previous.size()!=2:
+			dance_support = -1
+			dance_previous = points.duplicate()
+			dance_state = current
+		dance_phase = phase
+		var height_gap := points[0].y-points[1].y
+		var low := 0 if height_gap<=0 else 1
+		# On equally low feet prefer the slower one. Hysteresis keeps the
+		# planted foot stable while the other pivots or swings.
+		var choice := low
+		var speed0 := Vector2(points[0].x-dance_previous[0].x,points[0].z-dance_previous[0].z).length()/maxf(dt,0.001)
+		var speed1 := Vector2(points[1].x-dance_previous[1].x,points[1].z-dance_previous[1].z).length()/maxf(dt,0.001)
+		if absf(height_gap)<model_height*0.025:
+			choice = 0 if speed0<speed1 else 1
+			if dance_support>=0 and absf(speed0-speed1)<0.25: choice = dance_support
+		if choice!=dance_support:
+			dance_support = choice
+			dance_anchor = Vector2(points[choice].x,points[choice].z)+dance_offset
+		var raw := Vector2(points[choice].x,points[choice].z)
+		var correction := (dance_anchor-raw).limit_length(model_height*0.15)
+		dance_offset = dance_offset.lerp(correction,1.0-exp(-dt*45.0))
+		dance_previous = points
+	_scene.position.x = dance_offset.x
+	_scene.position.z = dance_offset.y
+
 func _update_floor_contact(dt: float) -> void:
 	var social := String(current).begins_with("shared/") and String(current).trim_prefix("shared/") in GROUNDED_DANCES
+	_update_dance_contact(dt,social)
 	var human_ground := human_female and current in [&"Idle",&"Walk",&"Run",&"Backpedal",&"TurnLeft",&"TurnRight"]
 	var target := base_scene_y
 	if social or human_ground:
@@ -618,6 +686,32 @@ func _align_fox_contact() -> void:
 				value.y -= FOX_CONTACT_OFFSETS[state]
 				clip.track_set_key_value(track,k,value)
 
+# Keep the local sway/weight transfer of a dance, removing only the net
+# displacement over its cycle. Other gameplay animations stay in-place.
+func _dance_hips(clip: Animation) -> void:
+	var rest := skeleton.get_bone_rest(skeleton.find_bone("Hips")).origin
+	for t in clip.get_track_count():
+		if clip.track_get_type(t)!=Animation.TYPE_POSITION_3D or not String(clip.track_get_path(t)).ends_with(":Hips"): continue
+		var count := clip.track_get_key_count(t)
+		if count<2: continue
+		var first: Vector3 = clip.track_get_key_value(t,0)
+		var last: Vector3 = clip.track_get_key_value(t,count-1)
+		var peak := 0.0
+		var offsets: Array[Vector2] = []
+		for k in count:
+			var value: Vector3 = clip.track_get_key_value(t,k)
+			var phase := clip.track_get_key_time(t,k)/maxf(0.001,clip.length)
+			var baseline := first.lerp(last,phase)
+			var offset := Vector2(value.x-baseline.x,value.z-baseline.z)
+			offsets.append(offset)
+			peak = maxf(peak,offset.length())
+		var factor := minf(1.0,model_height*0.37/maxf(0.001,peak))
+		for k in count:
+			var value: Vector3 = clip.track_get_key_value(t,k)
+			value.x = rest.x+offsets[k].x*factor
+			value.z = rest.z+offsets[k].y*factor
+			clip.track_set_key_value(t,k,value)
+
 func _install_shared_clip(state: StringName) -> bool:
 	var source := String(state).trim_prefix("shared/")
 	var clip: Animation
@@ -625,9 +719,10 @@ func _install_shared_clip(state: StringName) -> bool:
 		clip = anim.get_animation(source).duplicate(true) as Animation
 		clip.loop_mode = Animation.LOOP_LINEAR if source in SHARED.LOOPS else Animation.LOOP_NONE
 	else:
-		clip = SHARED.retarget(source,skeleton,anim)
+		clip = SHARED.retarget(source,skeleton,anim,source in GROUNDED_DANCES)
 	if not clip: return false
-	_center_hips(clip)
+	if source in GROUNDED_DANCES: _dance_hips(clip)
+	else: _center_hips(clip)
 	if not anim.has_animation_library(&"shared"):
 		anim.add_animation_library(&"shared",AnimationLibrary.new())
 	anim.get_animation_library(&"shared").add_animation(source,clip)

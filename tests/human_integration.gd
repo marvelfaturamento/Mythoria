@@ -63,7 +63,7 @@ func run():
 	for side in ["Left","Right"]:
 		var hip: Vector3 = sk.get_bone_global_pose(sk.find_bone(side+"UpperLeg")).origin
 		var knee: Vector3 = sk.get_bone_global_pose(sk.find_bone(side+"LowerLeg")).origin
-		assert(knee.y > hip.y-0.15 and knee.z > hip.z+0.36)
+		assert(knee.y > hip.y-(0.12 if side=="Left" else 0.28) and knee.z > hip.z+0.34)
 	game.hero.anim.stop()
 	game.hero.current = &""
 	game.hero.play(&"Fall",0.0)
