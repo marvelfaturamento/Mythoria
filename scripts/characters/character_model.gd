@@ -32,6 +32,7 @@ var human_female := false
 var uses_female_motion := false
 var heavy_gait := false
 const HEAVY_GAIT_RATE := 0.90
+const FEMALE_RUN_RATE := 0.94
 var base_scene_y := 0.0
 var dance_support := -1
 var dance_anchor := Vector2.ZERO
@@ -257,6 +258,8 @@ func play(state: StringName, blend := 0.15, speed := 1.0, start := 0.0) -> void:
 	# slower cadence without changing the controller's world velocity.
 	if heavy_gait and state in [&"Walk",&"Run",&"Backpedal",&"TurnLeft",&"TurnRight",&"StrafeLeft",&"StrafeRight",&"DiagonalLeft",&"DiagonalRight"]:
 		speed *= HEAVY_GAIT_RATE
+	if female_profile and state in [&"Run", &"shared/Sprint"]:
+		speed *= FEMALE_RUN_RATE
 	anim.speed_scale = speed
 	if current == state and anim.is_playing():
 		return
@@ -451,12 +454,83 @@ func _calibrate_sprint(clip: Animation) -> void:
 			var e := (frame*(rest.inverse()*q)*frame.inverse()).get_euler()*180.0/PI
 			match part:
 				"Shoulder": e *= Vector3(0.35,0.25,0.28)
-				"Chest","Spine": e = Vector3(e.x*0.80,e.y*0.65,e.z*0.60)
-				"UpperArm": e = Vector3(e.x,clampf(e.y,-15,15)*0.6,clampf(e.z*0.45-side*2.0,-12,12))
-				"LowerArm": e = Vector3(e.x,clampf(e.y,-18,18)*0.6,clampf(e.z,-14,14))
+				"Hips": e = Vector3(e.x*0.90,e.y*0.7,e.z*0.55)
+				"Chest","Spine","Spine1": e = Vector3(e.x*0.70,e.y*0.65,e.z*0.55)
+				"Neck","Head": e *= Vector3(0.65,0.85,0.85)
+				"UpperArm": e = Vector3(e.x*0.87,clampf(e.y,-15,15)*0.55,clampf(e.z*0.35-side*5.0,-13,13))
+				"LowerArm": e = Vector3(e.x*0.90,clampf(e.y,-18,18)*0.55,clampf(e.z*0.75,-12,12))
 				_: continue
 			clip.track_set_key_value(t,k,(rest*frame.inverse()*Quaternion.from_euler(e*PI/180.0)*frame).normalized())
+	_refine_female_stride(clip,rotations,positions)
 	_flatten_support_feet(clip,true)
+
+# Solve both legs in the rig's own geometry, rather than scaling Euler
+# angles near the sprint's deep knee flexion (which can flip at 90 degrees).
+func _refine_female_stride(clip: Animation, rotations: Dictionary, positions: Dictionary) -> void:
+	var legs: Array = []
+	for i in 2:
+		var foot := dance_feet[i]
+		if foot<0: return
+		var knee := skeleton.get_bone_parent(foot)
+		var hip := skeleton.get_bone_parent(knee)
+		if hip<0 or not rotations.has(hip) or not rotations.has(knee) or not rotations.has(foot): return
+		legs.append([hip,knee,foot])
+	var hip_root := skeleton.find_bone("Hips")
+	if hip_root<0: return
+	var first_track: int = rotations[legs[0][0]]
+	var count := clip.track_get_key_count(first_track)
+	var heights: Array[float] = []
+	var poses_at: Array = []
+	var average := 0.0
+	for k in count:
+		var poses := _clip_pose(clip,clip.track_get_key_time(first_track,k),rotations,positions)
+		var height := poses[hip_root].origin.y-minf(poses[legs[0][2]].origin.y,poses[legs[1][2]].origin.y)
+		heights.append(height)
+		poses_at.append(poses)
+		average += height
+	average /= maxf(1,count)
+	for k in count:
+		var time := clip.track_get_key_time(first_track,k)
+		var poses: Array = poses_at[k]
+		var center: Vector3 = poses[hip_root].origin
+		# Reduce the support leg's vertical excursion while retaining the
+		# natural swing/flight phase and the full forward stride.
+		var lift := (heights[k]-average)*0.78
+		for i in 2:
+			var hip: int = legs[i][0]
+			var knee: int = legs[i][1]
+			var foot: int = legs[i][2]
+			var a: Vector3 = poses[hip].origin
+			var b: Vector3 = poses[knee].origin
+			var c: Vector3 = poses[foot].origin
+			var l1 := a.distance_to(b)
+			var l2 := b.distance_to(c)
+			if minf(l1,l2)<0.01: continue
+			var target := c
+			target.x = center.x+(c.x-center.x)*0.70
+			target.y += lift
+			var direction := (target-a).normalized()
+			var length := clampf(target.distance_to(a),absf(l1-l2)+0.005,l1+l2-0.008)
+			target = a+direction*length
+			var original_pole := b-a
+			original_pole = (original_pole-direction*original_pole.dot(direction)).normalized()
+			# A sagittal knee plane avoids spreading the knees sideways when
+			# the ankle is pulled toward the center line.
+			var pole := Vector3(0,-direction.z,direction.y).normalized()
+			var toe := dance_toes[i]
+			var forward := skeleton.get_bone_global_rest(toe).origin.z-skeleton.get_bone_global_rest(foot).origin.z if toe>=0 else 1.0
+			if pole.z*forward<0.0: pole = -pole
+			pole = (pole*0.92+original_pole*0.08).normalized()
+			if pole.length_squared()<0.001: continue
+			var along := (l1*l1+length*length-l2*l2)/(2.0*length)
+			var new_knee := a+direction*along+pole*sqrt(maxf(0.0,l1*l1-along*along))
+			var hip_basis := Basis(Quaternion((b-a).normalized(),(new_knee-a).normalized()))*(poses[hip].basis as Basis)
+			var knee_basis := Basis(Quaternion((c-b).normalized(),(target-new_knee).normalized()))*(poses[knee].basis as Basis)
+			var parent := skeleton.get_bone_parent(hip)
+			var bases := [(poses[parent].basis as Basis).inverse()*hip_basis,hip_basis.inverse()*knee_basis,knee_basis.inverse()*(poses[foot].basis as Basis)]
+			for j in 3:
+				var track: int = rotations[legs[i][j]]
+				clip.rotation_track_insert_key(track,time,(bases[j] as Basis).get_rotation_quaternion().normalized())
 
 func _flatten_support_feet(clip: Animation, sprint: bool) -> void:
 	var rotations := {}
@@ -550,13 +624,14 @@ func _calibrate_female_motion() -> void:
 						_: continue
 				elif state == &"Idle":
 					match part:
-						"UpperArm": e *= Vector3(0.40,0.23,0.24); e.z -= side*4.5
+						"UpperArm": e *= Vector3(0.40,0.23,0.24); e.z -= side*6.0
 						"LowerArm": e *= Vector3(0.32,0.20,0.22)
 						"Shoulder": e *= 0.35
 						"Hand": e *= 0.35
-						"UpperLeg": e *= Vector3(0.20,0.12,0.12); e.z -= side*1.0
-						"LowerLeg": e *= Vector3(0.15,0.12,0.12)
+						"UpperLeg": e *= Vector3(0.20,0.12,0.12); e.z -= side*3.5
+						"LowerLeg": e *= Vector3(0.15,0.12,0.12); e.z -= side*1.0
 						"Hips": e *= 0.28
+						"Chest","Spine","Spine1","Head","Neck": e *= Vector3(0.48,0.8,0.75)
 						"Foot","Toes": e *= 0.12
 						_: continue
 				else:
@@ -565,7 +640,7 @@ func _calibrate_female_motion() -> void:
 						"LowerArm": e = Vector3(e.x*0.80,clampf(e.y,-22,22)*0.55,clampf(e.z,-18,18))
 						"Shoulder": e *= 0.65
 						"UpperLeg":
-							e.z = e.z*0.42-side*(4.0 if state == &"Walk" else 2.5)
+							e.z = e.z*0.40-side*(4.8 if state == &"Walk" else 3.8)
 						"LowerLeg":
 							e.y *= 0.42 if state == &"Walk" else 0.36
 							e.z = e.z*0.40-side*(1.8 if state == &"Walk" else 1.0)
@@ -673,7 +748,7 @@ func _update_floor_contact(dt: float) -> void:
 		var lowest := _foot_height()
 		if is_finite(lowest):
 			target = clampf(_scene.position.y-lowest+0.004,base_scene_y-0.45,base_scene_y+0.26)
-	_scene.position.y = lerpf(_scene.position.y,target,1.0-exp(-dt*26.0))
+	_scene.position.y = lerpf(_scene.position.y,target,1.0-exp(-dt*(22.0 if female_profile and current in [&"Run",&"shared/Sprint"] else 26.0)))
 
 # Build a non-destructive morph in the rest mesh; texture, joint weights and
 # clothing move together. Rigs with an existing Gluteos shape use it directly.
@@ -729,6 +804,50 @@ func _smooth_human_elbows(a: Array, centers: Dictionary) -> void:
 	a[Mesh.ARRAY_BONES]=joints
 	a[Mesh.ARRAY_WEIGHTS]=weights
 
+# Prevent arm/shoulder tracks from stretching the front torso. Preserve
+# weights at the shoulder joint and armpit, and keep each vertex normalized.
+func _stabilize_female_torso(a: Array, centers: Dictionary, lateral: Vector3, forward: Vector3) -> void:
+	if not female_profile or a[Mesh.ARRAY_BONES] == null or a[Mesh.ARRAY_WEIGHTS] == null: return
+	var upper_chest := skeleton.find_bone("UpperChest")
+	if upper_chest<0: upper_chest = skeleton.find_bone("Chest")
+	var chest := skeleton.find_bone("Chest")
+	var shoulder := skeleton.find_bone("LeftUpperArm")
+	if shoulder<0: shoulder = skeleton.find_bone("UpperArm.L")
+	if not centers.has(upper_chest) or not centers.has(chest) or not centers.has(shoulder): return
+	var center: Vector3 = centers[upper_chest]
+	var width := absf((centers[shoulder]-center).dot(lateral))
+	var torso_length := maxf(model_height*0.06,absf(center.y-centers[chest].y))
+	if width<0.05: return
+	var vertices: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var joints: PackedInt32Array = a[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = a[Mesh.ARRAY_WEIGHTS]
+	var slots := int(joints.size()/maxi(1,vertices.size()))
+	var torso_binds := {}
+	var arm_binds := {}
+	for i in contact_binds.size():
+		var b: int = contact_binds[i][0]
+		if b<0: continue
+		var part := _gait_bone(skeleton.get_bone_name(b)).get_slice(".",0)
+		if part in ["Chest","Spine","Spine1"]: torso_binds[i]=true
+		elif part in ["Shoulder","UpperArm","LowerArm","Hand"]: arm_binds[i]=true
+	for i in vertices.size():
+		var q := vertices[i]-center
+		var mask := (1.0-smoothstep(width*0.62,width*0.94,absf(q.dot(lateral)))) * smoothstep(width*0.12,width*0.45,q.dot(forward))
+		mask *= smoothstep(-torso_length*2.2,-torso_length*1.2,q.y)*(1.0-smoothstep(torso_length*0.15,torso_length*0.65,q.y))
+		if mask<0.01: continue
+		var torso_slot := -1
+		for k in slots:
+			var j := i*slots+k
+			if torso_binds.has(joints[j]) and weights[j]>0.00001 and (torso_slot<0 or weights[j]>weights[torso_slot]): torso_slot=j
+		if torso_slot<0: continue
+		for k in slots:
+			var j := i*slots+k
+			if not arm_binds.has(joints[j]): continue
+			var transfer := weights[j]*mask*0.94
+			weights[j]-=transfer
+			weights[torso_slot]+=transfer
+	a[Mesh.ARRAY_WEIGHTS]=weights
+
 func _prepare_body_shape() -> void:
 	var original := model_mesh.mesh as ArrayMesh
 	if original == null: return
@@ -768,6 +887,7 @@ func _prepare_body_shape() -> void:
 	for surface in original.get_surface_count():
 		var a := original.surface_get_arrays(surface)
 		_smooth_human_elbows(a,centers)
+		_stabilize_female_torso(a,centers,lateral,forward)
 		var vertices: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 		var shape := []
 		shape.resize(Mesh.ARRAY_MAX)
@@ -869,6 +989,22 @@ func _dance_hips(clip: Animation) -> void:
 			value.z = rest.z+offsets[k].y*factor
 			clip.track_set_key_value(t,k,value)
 
+# Keep social gestures but reduce extreme clavicle and upper torso rotation.
+func _calibrate_female_dance(clip: Animation) -> void:
+	for track in clip.get_track_count():
+		if clip.track_get_type(track)!=Animation.TYPE_ROTATION_3D: continue
+		var bone := skeleton.find_bone(String(clip.track_get_path(track)).get_slice(":",1))
+		if bone<0: continue
+		var part := _gait_bone(skeleton.get_bone_name(bone)).get_slice(".",0)
+		var amount := 1.0
+		if part=="Shoulder": amount = 0.72
+		elif part in ["Chest","Spine1"]: amount = 0.90
+		else: continue
+		var rest := skeleton.get_bone_rest(bone).basis.get_rotation_quaternion()
+		for k in clip.track_get_key_count(track):
+			var original: Quaternion = clip.track_get_key_value(track,k)
+			clip.track_set_key_value(track,k,rest.slerp(original,amount).normalized())
+
 func _install_shared_clip(state: StringName) -> bool:
 	var source := String(state).trim_prefix("shared/")
 	var clip: Animation
@@ -878,7 +1014,9 @@ func _install_shared_clip(state: StringName) -> bool:
 	else:
 		clip = SHARED.retarget(source,skeleton,anim,source in GROUNDED_DANCES)
 	if not clip: return false
-	if source in GROUNDED_DANCES: _dance_hips(clip)
+	if source in GROUNDED_DANCES:
+		_dance_hips(clip)
+		if female_profile: _calibrate_female_dance(clip)
 	else: _center_hips(clip)
 	if not anim.has_animation_library(&"shared"):
 		anim.add_animation_library(&"shared",AnimationLibrary.new())
