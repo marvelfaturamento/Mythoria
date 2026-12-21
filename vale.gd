@@ -114,6 +114,9 @@ var gear = 0
 var info
 var quest
 var notice
+var quest_station: Node3D
+var city_quest_stage: int = 0
+var city_quest_kills: int = 0
 var merchant_station: Node3D
 var forge_station: Node3D
 var mining_gallery: Node3D
@@ -592,12 +595,49 @@ func build_regional_settlement():
 			body.collision_layer = 2
 	build_forge(center + Vector2(0,-8))
 	build_merchant(center + Vector2(0,8))
+	build_quest_guard(center + Vector2(0,0))
 	var label := Label3D.new()
 	label.text = "Cidade de Âmbar"
 	label.font_size = 64
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.position = Vector3(center.x,land_height(center.x,center.y)+5,center.y)
 	add_child(label)
+
+func build_quest_guard(q: Vector2):
+	if forest and not is_finite(forest.height(q.x,q.y)): return
+	quest_station = Node3D.new()
+	add_child(quest_station)
+	quest_station.position = Vector3(q.x,land_height(q.x,q.y),q.y)
+	build_sentinel(quest_station)
+	var label := Label3D.new()
+	label.text = "Capitão de Âmbar • J"
+	label.position.y = 2.8
+	label.font_size = 48
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	quest_station.add_child(label)
+
+func interact_city_quest():
+	if not is_instance_valid(quest_station) or not is_instance_valid(hero): return
+	if hero.global_position.distance_to(quest_station.global_position)>4.0:
+		notice.text = "Patrulha de Âmbar: %d/5 | Procure o capitão"%city_quest_kills if city_quest_stage==1 else "Procure o capitão de Âmbar"
+		return
+	match city_quest_stage:
+		0:
+			city_quest_stage = 1
+			city_quest_kills = 0
+			notice.text = "Missão aceita: Patrulha de Âmbar. Derrote 5 criaturas comuns."
+		1:
+			if city_quest_kills<5:
+				notice.text = "Patrulha de Âmbar: %d/5 criaturas"%city_quest_kills
+				return
+			city_quest_stage = 2
+			coins += 50
+			xp += 150
+			notice.text = "Missão concluída! +50 gold | +150 XP"
+			refresh_bags()
+		2:
+			notice.text = "Capitão: obrigado por proteger Âmbar!"
+	save_inventory()
 
 func build_merchant(q: Vector2):
 	if forest and not is_finite(forest.height(q.x,q.y)): return
@@ -1355,6 +1395,7 @@ func _input(e):
 			KEY_F: mine_nearby()
 			KEY_G: open_forge()
 			KEY_H: open_merchant()
+			KEY_J: interact_city_quest()
 			KEY_M: show_mining_materials()
 			KEY_C: toggle_items("equip")
 			KEY_B: toggle_items("bag")
@@ -1447,6 +1488,8 @@ func make_bag_icon(owned: bool) -> Texture2D:
 
 func load_inventory():
 	var identity := "%s|%s|%s|%s"%[str(nick).strip_edges().to_lower(),race,sex,selected_class]
+	city_quest_stage = 0
+	city_quest_kills = 0
 	inventory_save_path = "user://inventory_"+identity.sha256_text()+".cfg"
 	var cfg := ConfigFile.new()
 	if cfg.load(inventory_save_path)!=OK: return
@@ -1459,6 +1502,9 @@ func load_inventory():
 		for slot in gear:
 			if slot in EQUIP_SLOTS and gear[slot] is Dictionary: equipped_items[slot] = gear[slot]
 	coins = maxi(0,int(cfg.get_value("inventory","coins",0)))
+	xp = maxi(0,int(cfg.get_value("progress","xp",0)))
+	city_quest_stage = clampi(int(cfg.get_value("progress","quest_stage",0)),0,2)
+	city_quest_kills = clampi(int(cfg.get_value("progress","quest_kills",0)),0,5)
 	var sizes = cfg.get_value("inventory","bags",[])
 	if sizes is Array and sizes.size()==5:
 		for i in range(1,5): bag_sizes[i] = 12 if int(sizes[i])>0 else 0
@@ -1470,6 +1516,9 @@ func save_inventory():
 	cfg.set_value("inventory","equipped",equipped_items)
 	cfg.set_value("inventory","coins",coins)
 	cfg.set_value("inventory","bags",bag_sizes)
+	cfg.set_value("progress","xp",xp)
+	cfg.set_value("progress","quest_stage",city_quest_stage)
+	cfg.set_value("progress","quest_kills",city_quest_kills)
 	if cfg.save(inventory_save_path)!=OK: push_warning("Falha ao salvar inventário")
 
 func refresh_bags():
@@ -1718,6 +1767,10 @@ func damage(m,amount):
 		if m.big: boss = true
 		else: kills += 1
 		notice.text = "Criatura derrotada · clique direito para recolher"
+		if city_quest_stage == 1 and not m.big:
+			city_quest_kills = mini(5,city_quest_kills+1)
+			notice.text += " | Patrulha %d/5"%city_quest_kills
+		save_inventory()
 
 func face_enemy(m):
 	var delta = m.node.position-hero.position
