@@ -43,7 +43,7 @@ func _ready() -> void:
 
 func _gable(w: float,d: float,h: float,rise: float,color: Color) -> void:
 	for side in [-1.0,1.0]:
-		var z := side*d/2
+		var z: float = float(side)*d/2
 		var mesh := ImmediateMesh.new()
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = color
