@@ -1278,6 +1278,8 @@ func play():
 	coins = 0
 	bag_sizes = [16,0,0,0,0]
 	bag_page = 0
+	sell_mode = false
+	load_inventory()
 	bag_status = txt(1000,580,"0/16   •   0 gold",14,GOLD)
 	bag_buttons.clear()
 	for i in range(5):
@@ -1395,6 +1397,7 @@ var item_window: Control
 var bag_status: Label
 var item_mode = ""
 var sell_mode = false
+var inventory_save_path: String = ""
 
 func item_power() -> int:
 	var power = 0
@@ -1442,7 +1445,35 @@ func make_bag_icon(owned: bool) -> Texture2D:
 	if img.load_svg_from_string(svg) != OK: return null
 	return ImageTexture.create_from_image(img)
 
+func load_inventory():
+	var identity := "%s|%s|%s|%s"%[str(nick).strip_edges().to_lower(),race,sex,selected_class]
+	inventory_save_path = "user://inventory_"+identity.sha256_text()+".cfg"
+	var cfg := ConfigFile.new()
+	if cfg.load(inventory_save_path)!=OK: return
+	var stored = cfg.get_value("inventory","items",[])
+	if stored is Array:
+		for item in stored:
+			if item is Dictionary and item.has("name") and item.has("kind"): bag_items.append(item)
+	var gear = cfg.get_value("inventory","equipped",{})
+	if gear is Dictionary:
+		for slot in gear:
+			if slot in EQUIP_SLOTS and gear[slot] is Dictionary: equipped_items[slot] = gear[slot]
+	coins = maxi(0,int(cfg.get_value("inventory","coins",0)))
+	var sizes = cfg.get_value("inventory","bags",[])
+	if sizes is Array and sizes.size()==5:
+		for i in range(1,5): bag_sizes[i] = 12 if int(sizes[i])>0 else 0
+
+func save_inventory():
+	if inventory_save_path.is_empty() or menu: return
+	var cfg := ConfigFile.new()
+	cfg.set_value("inventory","items",bag_items)
+	cfg.set_value("inventory","equipped",equipped_items)
+	cfg.set_value("inventory","coins",coins)
+	cfg.set_value("inventory","bags",bag_sizes)
+	if cfg.save(inventory_save_path)!=OK: push_warning("Falha ao salvar inventário")
+
 func refresh_bags():
+	save_inventory()
 	if bag_icon == null: bag_icon = make_bag_icon(true)
 	if empty_bag_icon == null: empty_bag_icon = make_bag_icon(false)
 	for i in range(bag_buttons.size()):
@@ -1576,10 +1607,17 @@ func select_bag(index: int):
 	show_items("bag")
 
 func toggle_sell():
+	if not near_merchant():
+		sell_mode = false
+		notice.text = "Procure um comerciante para vender"
+		return
 	sell_mode = not sell_mode
 	show_items("bag")
 
 func buy_bag():
+	if not near_merchant():
+		notice.text = "Procure um comerciante para comprar bolsas"
+		return
 	var index = bag_sizes.find(0)
 	if index<0 or coins<30: return
 	coins -= 30
@@ -1592,12 +1630,16 @@ func unequip_item(slot: String):
 	if not equipped_items.has(slot) or bag_items.size()>=bag_capacity(): return
 	bag_items.append(equipped_items[slot])
 	equipped_items.erase(slot)
+	save_inventory()
 	show_items("equip")
 
 func use_item(index: int):
 	if index>=bag_items.size(): return
 	var item = bag_items[index]
 	if sell_mode:
+		if not near_merchant():
+			sell_mode = false
+			return
 		coins += item.price
 		bag_items.remove_at(index)
 	elif item.kind=="consume":
@@ -1610,6 +1652,7 @@ func use_item(index: int):
 		bag_items.remove_at(index)
 		if equipped_items.has(item.slot): bag_items.append(equipped_items[item.slot])
 		equipped_items[item.slot] = item
+	save_inventory()
 	show_items("bag")
 	if is_instance_valid(bag_status): bag_status.text = "%d/%d   •   %d gold"%[bag_items.size(),bag_capacity(),coins]
 
