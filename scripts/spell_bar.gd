@@ -145,7 +145,7 @@ class SpellButton extends Button:
 		draw_style_box(badge, Rect2(0, 49, 21, 23))
 		draw_string(font, Vector2(0,66), hotkey, HORIZONTAL_ALIGNMENT_CENTER, 21, 16, Color("fff0be"))
 
-func setup(cast: Callable, skill_names: Array = NAMES) -> void:
+func setup(cast: Callable, skill_names: Array = NAMES, cast_times: Array = []) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	offset_left = -162
@@ -161,6 +161,10 @@ func setup(cast: Callable, skill_names: Array = NAMES) -> void:
 		slot.art = icons[i]
 		slot.hotkey = str(i+1)
 		slot.tooltip_text = "%d  ·  %s   —   %d de mana\n%s" % [i+1, skill_names[i], COSTS[i], EFFECTS[i] if skill_names == NAMES else "Habilidade de classe"]
+		if cast_times.size()>i and cast_times[i]>0:
+			slot.tooltip_text += "\nPreparação: %.1f s" % cast_times[i]
+		else:
+			slot.tooltip_text += "\nInstantânea"
 		slot.size = Vector2(72,72)
 		slot.position = Vector2(9 + 78*i, 9)
 		slot.pressed.connect(cast.bind(i))

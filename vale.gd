@@ -44,6 +44,19 @@ var entry: Button
 var spell_bar: Spells
 var velocity = Vector3.ZERO
 var action_time = 0.0
+# Seconds of preparation, by class and ability. Zero means immediate.
+const CAST_TIMES = [[0.0,0.0,0.0,0.0],[0.0,0.0,1.35,1.65],[1.55,0.0,2.10,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[1.15,2.0,0.0,1.65],[1.35,1.8,2.2,0.0],[0.0,1.7,0.0,2.0]]
+var casting_slot := -1
+var cast_remaining := 0.0
+var cast_duration := 0.0
+var cast_target = null
+var cast_panel: Panel
+var cast_progress: ProgressBar
+var cast_label: Label
+var cast_fx: Node3D
+var cast_orbs: Array[MeshInstance3D] = []
+var cast_sparks: Array[MeshInstance3D] = []
+var cast_ring: MeshInstance3D
 var melee_cd = 0.0
 var combo = 0
 var respawn_time = 0.0
@@ -595,6 +608,7 @@ func load_portraits():
 			atlas_texture = ImageTexture.create_from_image(image)
 
 func creation():
+	_cancel_cast()
 	close_social_menu()
 	stop_social()
 	close_items()
@@ -933,7 +947,27 @@ func play():
 	quest = txt(967,70,"",16)
 	spell_bar = Spells.new()
 	ui.add_child(spell_bar)
-	spell_bar.setup(cast, SKILL_NAMES[selected_class])
+	spell_bar.setup(cast, SKILL_NAMES[selected_class], CAST_TIMES[selected_class])
+	cast_panel = box(478,505,324,50)
+	cast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cast_label = Label.new()
+	cast_label.position = Vector2(10,2)
+	cast_label.size = Vector2(304,21)
+	cast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cast_label.add_theme_font_size_override("font_size",14)
+	cast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cast_panel.add_child(cast_label)
+	cast_progress = ProgressBar.new()
+	cast_progress.position = Vector2(10,26)
+	cast_progress.size = Vector2(304,14)
+	cast_progress.show_percentage = false
+	cast_progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = Color("eab464")
+	fill.set_corner_radius_all(4)
+	cast_progress.add_theme_stylebox_override("fill",fill)
+	cast_panel.add_child(cast_progress)
+	cast_panel.hide()
 	notice = centered(240,563,800,"Explore a floresta e derrote os sentinelas." if forest else "Siga a trilha até o portão.",18,"ffffff")
 	txt(23,613,"Botão direito    Ataque básico",16,"ffdd99")
 	txt(23,645,"W/S   Mover     A/D   Girar     Q/E   Lado\nShift   Andar      R   Correr     Espaço   Pular",14)
@@ -1017,6 +1051,7 @@ func _input(e):
 			KEY_C: toggle_items("equip")
 			KEY_B: toggle_items("bag")
 			KEY_ESCAPE:
+				_cancel_cast("Magia cancelada")
 				close_social_menu()
 				stop_social()
 				close_items()
@@ -1030,6 +1065,7 @@ func _input(e):
 				rain.emitting = wet
 			KEY_SPACE:
 				if grounded and respawn_time <= 0:
+					_cancel_cast("Magia interrompida pelo salto")
 					grounded = false
 					vy = 7.0
 					animate_action(&"Jump",0.28 if hero.uses_shared_gait else 0.78,1.25)
@@ -1178,6 +1214,7 @@ func toggle_items(mode: String):
 		show_items(mode)
 
 func show_items(mode: String):
+	_cancel_cast("Magia cancelada")
 	close_social_menu()
 	stop_social()
 	close_items()
@@ -1276,6 +1313,7 @@ func pulse(pos,c,r):
 	t.inner_radius = 0.88
 	t.outer_radius = 1
 	n.mesh = t
+	if not mats.has(c): mats[c] = _energy_material(Color(c))
 	n.material_override = mats[c]
 	add_child(n)
 	n.position = pos+Vector3.UP*0.24
@@ -1336,7 +1374,7 @@ func combat_stance() -> StringName:
 	return &"CombatIdle"
 
 func basic_attack():
-	if menu or melee_cd>0 or respawn_time>0: return
+	if menu or melee_cd>0 or respawn_time>0 or casting_slot >= 0 or not grounded: return
 	var radius := attack_range()
 	var victims = enemies_in_range(radius)
 	if combat_target != null:
@@ -1364,6 +1402,26 @@ var regen_time = 0.0
 var spirit_time = 0.0
 
 func skill_visual(pos: Vector3,color: String,radius: float):
+	if selected_class in [1,2,5,6,7]:
+		# A short, open burst: the character stays visible inside the effect.
+		var material := _energy_material(Color(color))
+		var shard := SphereMesh.new()
+		shard.radius = 0.5
+		shard.height = 1.0
+		shard.radial_segments = 8
+		shard.rings = 4
+		for n in 8:
+			var angle := TAU*n/8.0
+			var direction := Vector3(cos(angle),0.6+0.2*sin(angle*3),sin(angle))
+			var spark := _energy_mesh(self,shard,material)
+			spark.global_position = pos+Vector3.UP*0.55
+			spark.scale = Vector3(0.07,0.23,0.07)
+			var motion := create_tween().set_parallel(true)
+			motion.tween_property(spark,"global_position",spark.global_position+direction*minf(radius*0.42,1.4),0.36)
+			motion.tween_property(spark,"scale",Vector3.ZERO,0.36)
+			motion.chain().tween_callback(spark.queue_free)
+		pulse(pos,color,radius)
+		return
 	var fx = part(self,pos+Vector3.UP*0.65,Vector3.ONE*0.3,color,3)
 	var tw = create_tween()
 	tw.tween_property(fx,"scale",Vector3.ONE*radius,0.28)
@@ -1371,8 +1429,142 @@ func skill_visual(pos: Vector3,color: String,radius: float):
 	tw.tween_callback(fx.queue_free)
 	pulse(pos,color,radius)
 
-func cast(i):
-	if menu or cd[i]>0 or respawn_time>0: return
+func _cast_moving() -> bool:
+	if auto_run or (hold_left and hold_right): return true
+	for k in [KEY_W,KEY_A,KEY_S,KEY_D,KEY_Q,KEY_E]:
+		if Input.is_key_pressed(k): return true
+	return false
+
+func _energy_material(color: Color) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.albedo_color = color
+	material.emission_enabled = true
+	material.emission = color
+	material.emission_energy_multiplier = 1.8
+	return material
+
+func _energy_mesh(parent: Node3D, mesh: Mesh, material: Material) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	node.material_override = material
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(node)
+	return node
+
+func _hand_world(left: bool) -> Vector3:
+	var sk: Skeleton3D = hero.skeleton
+	for bone_name in (["LeftHand","Hand.L"] if left else ["RightHand","Hand.R"]):
+		var b := sk.find_bone(bone_name)
+		if b >= 0: return sk.to_global(sk.get_bone_global_pose(b).origin)
+	return hero.to_global(Vector3(0.22 if left else -0.22,hero.model_height*0.62,-0.28))
+
+func _start_cast(i: int, target):
+	casting_slot = i
+	cast_duration = CAST_TIMES[selected_class][i]
+	cast_remaining = cast_duration
+	cast_target = target
+	if target != null: face_enemy(target)
+	velocity = Vector3.ZERO
+	animate_action(&"MagicIdle",cast_duration+0.08,1.0)
+	if hero.current != &"MagicIdle": hero.play(&"Cast_Spell",0.1,0.6)
+	cast_fx = Node3D.new()
+	add_child(cast_fx)
+	var color := Color(CLASS_SKILLS[selected_class][i][4])
+	var material := _energy_material(color)
+	var bright := _energy_material(color.lerp(Color.WHITE,0.68))
+	var ball := SphereMesh.new()
+	ball.radius = 0.5
+	ball.height = 1.0
+	ball.radial_segments = 10
+	ball.rings = 6
+	cast_orbs.clear()
+	cast_sparks.clear()
+	for hand in 2:
+		cast_orbs.append(_energy_mesh(cast_fx,ball,bright))
+	for j in 14:
+		cast_sparks.append(_energy_mesh(cast_fx,ball,material))
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.67
+	ring.outer_radius = 0.70
+	ring.rings = 40
+	ring.ring_segments = 6
+	cast_ring = _energy_mesh(cast_fx,ring,material)
+	cast_progress.max_value = cast_duration
+	cast_progress.value = 0
+	cast_panel.show()
+	notice.text = "Preparando "+SKILL_NAMES[selected_class][i]
+	_update_cast_fx()
+
+func _update_cast_fx():
+	var progress := clampf(1.0-cast_remaining/cast_duration,0,1)
+	cast_progress.value = cast_duration-cast_remaining
+	cast_label.text = "%s   •   %.1f s" % [SKILL_NAMES[selected_class][casting_slot],cast_remaining]
+	for h in 2:
+		var hand := _hand_world(h==0)
+		cast_orbs[h].global_position = hand
+		cast_orbs[h].scale = Vector3.ONE*(0.055+progress*0.13+sin(clock*13)*0.012)
+		for j in 7:
+			var spark := cast_sparks[h*7+j]
+			var a: float = clock*(5.0+progress*6.0)+TAU*j/7.0
+			var r := 0.23-progress*0.10
+			spark.global_position = hand+Vector3(cos(a)*r,sin(a*1.4+j)*r,sin(a)*r)
+			spark.scale = Vector3.ONE*(0.025+progress*0.028)
+	cast_ring.global_position = hero.global_position+Vector3.UP*0.055
+	cast_ring.scale = Vector3.ONE*(0.65+progress*0.5)
+
+func _cancel_cast(reason := ""):
+	if casting_slot < 0: return
+	casting_slot = -1
+	cast_target = null
+	cast_remaining = 0.0
+	action_time = 0.0
+	if is_instance_valid(cast_panel): cast_panel.hide()
+	if is_instance_valid(cast_fx): cast_fx.queue_free()
+	cast_fx = null
+	cast_orbs.clear()
+	cast_sparks.clear()
+	if not reason.is_empty() and is_instance_valid(notice): notice.text = reason
+
+func _tick_cast(dt: float):
+	if casting_slot < 0: return
+	if _cast_moving() or not grounded:
+		_cancel_cast("Magia interrompida pelo movimento")
+		return
+	var spec = CLASS_SKILLS[selected_class][casting_slot]
+	if cast_target != null and (cast_target.hp <= 0 or hero.position.distance_to(cast_target.node.position)>spec[0]):
+		_cancel_cast("Alvo fora de alcance")
+		return
+	cast_remaining = maxf(0.0,cast_remaining-dt)
+	if cast_remaining <= 0:
+		var slot := casting_slot
+		var target = cast_target
+		_cancel_cast()
+		cast(slot,true,target)
+	else:
+		action_time = cast_remaining+0.08
+		_update_cast_fx()
+
+func _release_magic(color: String, target):
+	var origin := (_hand_world(true)+_hand_world(false))*0.5
+	var glow := _energy_material(Color(color).lerp(Color.WHITE,0.30))
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.5
+	mesh.height = 1.0
+	mesh.radial_segments = 12
+	mesh.rings = 6
+	var orb := _energy_mesh(self,mesh,glow)
+	orb.global_position = origin
+	orb.scale = Vector3.ONE*0.26
+	var tween := create_tween().set_parallel(true)
+	if target != null:
+		tween.tween_property(orb,"global_position",target.node.global_position+Vector3.UP*0.9,0.22)
+	tween.tween_property(orb,"scale",Vector3.ONE*0.65,0.13)
+	tween.chain().tween_property(orb,"scale",Vector3.ZERO,0.13)
+	tween.chain().tween_callback(orb.queue_free)
+
+func cast(i, charged := false, target = null):
+	if menu or cd[i]>0 or respawn_time>0 or casting_slot >= 0: return
 	var cost = Spells.COSTS[i]
 	if mp<cost:
 		notice.text = "Mana insuficiente"
@@ -1380,19 +1572,33 @@ func cast(i):
 	var spec = CLASS_SKILLS[selected_class][i]
 	var mode = int(spec[3])
 	var victims = enemies_in_range(spec[0],mode==1) if spec[0]>0 else []
+	if target != null and mode!=1:
+		victims = [target] if target.hp>0 and hero.position.distance_to(target.node.position)<=spec[0] else []
 	if spec[0]>0 and victims.is_empty():
 		notice.text = "Nenhum inimigo ao alcance"
 		return
+	if CAST_TIMES[selected_class][i] > 0 and not charged:
+		if not grounded or _cast_moving():
+			notice.text = "Pare para preparar esta magia"
+			return
+		_start_cast(i,victims[0] if not victims.is_empty() and mode!=1 else null)
+		return
 	cd[i] = [3.0,7.0,5.0,8.0][i]
 	mp -= cost
-	animate_action(&"Cast_Spell",0.95,1.52)
+	if charged:
+		animate_action(&"MagicAttack",0.65,1.15)
+		_release_magic(spec[4],victims[0] if not victims.is_empty() else null)
+	else:
+		animate_action(&"Cast_Spell",0.95,1.52)
+		if selected_class in [1,2,5,6,7]:
+			_release_magic(spec[4],victims[0] if not victims.is_empty() else null)
 	if not victims.is_empty():
 		combat_target = victims[0]
 		combat_time = 12.0
 		face_enemy(victims[0])
 	if mode==2:
-		var target = victims[0].node.position
-		hero.position = target + (hero.position-target).normalized()*1.8
+		var destination = victims[0].node.position
+		hero.position = destination + (hero.position-destination).normalized()*1.8
 	elif mode==3:
 		fury_time = 8.0
 	elif mode==4:
@@ -1455,6 +1661,7 @@ func _process(dt):
 	regen_time = maxf(0,regen_time-dt)
 	melee_cd = maxf(0,melee_cd-dt)
 	action_time = maxf(0,action_time-dt)
+	_tick_cast(dt)
 	if respawn_time>0:
 		respawn_time -= dt
 		if respawn_time<=0:
@@ -1542,7 +1749,9 @@ func move_hero(dt):
 	var landed := grounded and not was_grounded
 	var dist_step=((p-hero.position)*Vector3(1,0,1)).length()
 	hero.position = p
-	if combat_target != null and velocity.length() < 0.1 and turn_input == 0 and not hold_right:
+	if casting_slot >= 0 and cast_target != null:
+		face_enemy(cast_target)
+	elif casting_slot < 0 and combat_target != null and velocity.length() < 0.1 and turn_input == 0 and not hold_right:
 		face_enemy(combat_target)
 	var body_face: float = face
 	if hero.uses_reference_gait and side != 0 and forward >= 0:
@@ -1687,6 +1896,7 @@ func enemies(dt):
 					m.wait = 1.55
 					pulse(a.position,"ff743e",2)
 	if hp<=0:
+		_cancel_cast()
 		auto_run = false
 		animate_action(&"Death",1.8)
 		respawn_time = 1.9

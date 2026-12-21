@@ -1,0 +1,44 @@
+extends SceneTree
+
+func _initialize():
+	call_deferred("run")
+
+func run():
+	var game = load("res://vale.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	game.select(root.get_node("RaceDB").order.find("corvo"))
+	game.selected_class = 2
+	game.play()
+	game.set_process(false)
+	assert(not game.menu)
+	var mob = game.mobs[0]
+	mob.node.position = game.hero.position + Vector3(0,0,-4)
+	for other in game.mobs:
+		if other != mob: other.node.position = game.hero.position+Vector3(0,0,-50)
+	var hp_before: int = mob.hp
+	var mp_before: float = game.mp
+	game.cast(0)
+	assert(game.casting_slot == 0 and game.cast_panel.visible)
+	assert(game.hero.current == &"MagicIdle")
+	assert(game.cast_orbs.size()==2 and game.cast_sparks.size()==14)
+	assert(mob.hp==hp_before and game.mp==mp_before and game.cd[0]==0)
+	game._tick_cast(0.5)
+	assert(game.cast_remaining>0 and game.cast_progress.value>0)
+	game.auto_run = true
+	game._tick_cast(0.1)
+	assert(game.casting_slot==-1 and not game.cast_panel.visible)
+	assert(mob.hp==hp_before and game.mp==mp_before and game.cd[0]==0)
+	game.auto_run = false
+	game.cast(0)
+	game._tick_cast(2.0)
+	assert(game.casting_slot==-1 and not game.cast_panel.visible)
+	assert(game.hero.current == &"MagicAttack")
+	assert(mob.hp<hp_before and game.mp==mp_before-15 and game.cd[0]>0)
+	var previous_hp: int = mob.hp
+	# Instant spell does not start a preparation timer.
+	game.cast(1)
+	assert(game.casting_slot==-1 and game.cd[1]>0 and mob.hp<previous_hp)
+	print("MAGIC_CASTING_OK")
+	game.free()
+	quit()

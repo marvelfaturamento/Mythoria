@@ -361,16 +361,14 @@ func _calibrate_female_motion() -> void:
 					elif state == &"Land": flex = lerpf(0.48,0.10,smoothstep(0.0,0.30,t))
 					match part:
 						"Hips": e = Vector3(clampf(e.x,-8.0,8.0),clampf(e.y,-8.0,8.0),0.0)
-						"UpperLeg": e = Vector3(-73.0*flex+side*3.0,0.0,-side*2.0)
-						"LowerLeg": e = Vector3(101.0*flex,0.0,0.0)
-						"Foot": e = Vector3(-18.0*flex,0.0,0.0)
+						"UpperLeg": e = Vector3(-76.0*flex+side*4.0,0.0,-side*1.0)
+						"LowerLeg": e = Vector3((101.0+side*4.0)*flex,0.0,0.0)
+						"Foot": e = Vector3(-15.0*flex,0.0,0.0)
 						"Toes": e = Vector3.ZERO
 						"UpperArm":
-							if human_female: e = Vector3(clampf(e.x,-40.0,25.0),clampf(e.y,-12,12),clampf(e.z,-11,11))
-							else: continue
+							e = Vector3(clampf(e.x,-40.0,25.0),clampf(e.y,-12,12),clampf(e.z,-14,14))
 						"LowerArm":
-							if human_female: e = Vector3(clampf(e.x,-55,15),clampf(e.y,-15,15),clampf(e.z,-12,12))
-							else: continue
+							e = Vector3(clampf(e.x,-55,15),clampf(e.y,-15,15),clampf(e.z,-12,12))
 						_: continue
 				elif state == &"Idle":
 					match part:
