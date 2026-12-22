@@ -255,6 +255,13 @@ func glove():
 	var image = ImageTexture.create_from_image(img)
 	for shape in [Input.CURSOR_ARROW,Input.CURSOR_POINTING_HAND]:
 		Input.set_custom_mouse_cursor(image,shape,Vector2(3,2))
+	Input.set_custom_mouse_cursor(make_bag_icon(true),Input.CURSOR_CAN_DROP,Vector2(14,12))
+	var bouquet := Image.new()
+	bouquet.load_svg_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36"><path d="M8 33 18 13M8 33 28 10M8 33 8 9" stroke="#9ed17b" stroke-width="3" stroke-linecap="round"/><path d="M10 29Q-1 16 15 23M12 27Q28 20 25 29" fill="#83b956" stroke="#304c28"/><g fill="#f4d082" stroke="#754b32" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><circle cx="20" cy="12" r="7"/><circle cx="28" cy="6" r="5"/></g><g fill="#ea9350"><circle cx="8" cy="8" r="2"/><circle cx="20" cy="12" r="2.5"/><circle cx="28" cy="6" r="2"/></g></svg>')
+	Input.set_custom_mouse_cursor(ImageTexture.create_from_image(bouquet),Input.CURSOR_HELP,Vector2(8,8))
+	var pick := Image.new()
+	pick.load_svg_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36"><path d="M7 32 25 10" stroke="#3a281b" stroke-width="7" stroke-linecap="round"/><path d="M7 32 25 10" stroke="#bd8754" stroke-width="4" stroke-linecap="round"/><path d="M5 9Q18-1 30 7L35 19 26 12Q17 6 5 9Z" fill="#b7c7d5" stroke="#263541" stroke-width="2"/></svg>')
+	Input.set_custom_mouse_cursor(ImageTexture.create_from_image(pick),Input.CURSOR_MOVE,Vector2(6,8))
 
 func guardian(a):
 	for child in a.get_children(): child.queue_free()
@@ -549,7 +556,7 @@ func build_herbs():
 				part(plant,Vector3(cos(angle)*0.18,0.24,sin(angle)*0.18),Vector3(0.18,0.4,0.12),"397d43",3)
 			part(plant,Vector3(0,0.43,0),Vector3(0.23,0.18,0.23),"e4c46d",3)
 		var label := Label3D.new()
-		label.text = "Erva-dourada • F"
+		label.text = "Erva-dourada"
 		label.position.y = 0.85
 		label.font_size = 28
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -557,14 +564,10 @@ func build_herbs():
 		herb_nodes.append({"node":plant,"ready_at":0.0})
 
 func gather_resource():
-	if not is_instance_valid(hero) or is_instance_valid(item_window): return
+	if not is_instance_valid(hero): return
 	for herb in herb_nodes:
-		if clock>=float(herb["ready_at"]) and hero.global_position.distance_to(herb["node"].global_position)<=2.8:
-			mining_materials["herb"] = int(mining_materials.get("herb",0))+1
-			herb["ready_at"] = clock+60.0
-			herb["node"].hide()
-			save_mining()
-			notice.text = "+1 Erva-dourada"
+		if clock>=float(herb.ready_at) and hero.global_position.distance_to(herb.node.global_position)<=2.8:
+			start_gather("herb",herb)
 			return
 	mine_nearby()
 
@@ -582,35 +585,90 @@ func brew_potion():
 	notice.text = "Poção de vida fabricada"
 
 func mine_nearby():
-	if not is_instance_valid(mining_gallery) or not is_instance_valid(hero) or is_instance_valid(item_window): return
+	if not is_instance_valid(mining_gallery) or not is_instance_valid(hero): return
 	var nearest: Dictionary = {}
 	var distance := 2.8
 	for deposit in mining_gallery.deposits:
-		if int(deposit["remaining"])<=0: continue
-		var d: float = hero.global_position.distance_to(deposit["node"].global_position)
+		if int(deposit.remaining)<=0: continue
+		var d: float = hero.global_position.distance_to(deposit.node.global_position)
 		if d<distance:
 			distance = d
 			nearest = deposit
 	if nearest.is_empty():
 		notice.text = "Aproxime-se de um depósito de minério"
 		return
-	if clock < float(nearest.get("next_hit",0.0)): return
-	nearest["next_hit"] = clock+1.5
-	var kind: String = nearest["kind"]
-	var required: int = int({"copper":1,"tin":2,"iron":3}.get(kind,1))
-	if mining_level()<required:
-		notice.text = "Mineração requer nível %d"%required
+	start_gather("mine",nearest)
+
+func start_gather(kind: String, target: Dictionary):
+	if is_instance_valid(item_window) or not grounded or swimming or gather_left>0 or respawn_time>0: return
+	if hero.global_position.distance_to(target.node.global_position)>2.8: return
+	if kind=="herb" and clock<float(target.ready_at): return
+	if kind=="mine":
+		if int(target.remaining)<=0 or clock<float(target.get("next_hit",0.0)): return
+		var required: int = int({"copper":1,"tin":2,"iron":3}.get(target.kind,1))
+		if mining_level()<required:
+			notice.text = "Mineração requer nível %d"%required
+			return
+	_cancel_cast()
+	combat_target = null
+	auto_run = false
+	velocity = Vector3.ZERO
+	release_mouse()
+	gather_kind = kind
+	gather_target = target
+	gather_total = 1.5 if kind=="herb" else 2.4
+	gather_left = gather_total
+	face_point(target.node.global_position)
+	animate_action(&"shared/Bend and pick up" if kind=="herb" else &"Attack_Punch",gather_total+0.1,0.8)
+	cast_label.text = "Coletando erva-dourada" if kind=="herb" else "Extraindo minério"
+	var fill := cast_progress.get_theme_stylebox("fill") as StyleBoxFlat
+	fill.bg_color=Color("91d096") if kind=="herb" else Color("e4bc7a")
+	cast_progress.max_value = gather_total
+	cast_progress.value = 0
+	cast_panel.show()
+
+func cancel_gather(reason := ""):
+	if gather_left<=0: return
+	gather_left=0
+	gather_target={}
+	gather_kind=""
+	action_time=0
+	cast_panel.hide()
+	if not reason.is_empty(): notice.text=reason
+
+func tick_gather(dt: float):
+	if gather_left<=0: return
+	if _cast_moving() or not grounded or swimming or respawn_time>0 or not is_instance_valid(gather_target.get("node")) or hero.global_position.distance_to(gather_target.node.global_position)>2.8:
+		cancel_gather("Coleta interrompida")
 		return
-	mining_materials[kind] = int(mining_materials.get(kind,0))+1
-	nearest["remaining"] -= 1
-	var old_level := mining_level()
-	mining_xp += 10
+	gather_left=maxf(0,gather_left-dt)
+	cast_progress.value=gather_total-gather_left
+	if gather_left>0: return
+	var target := gather_target
+	var kind := gather_kind
+	gather_target={}
+	gather_kind=""
+	action_time=0
+	cast_panel.hide()
+	if kind=="herb":
+		if clock<float(target.ready_at): return
+		mining_materials["herb"]=int(mining_materials.get("herb",0))+1
+		target.ready_at=clock+60.0
+		target.node.hide()
+		notice.text="+1 Erva-dourada"
+	else:
+		if int(target.remaining)<=0: return
+		target.next_hit=clock+0.4
+		var ore: String=target.kind
+		mining_materials[ore]=int(mining_materials.get(ore,0))+1
+		target.remaining-=1
+		mining_xp+=10
+		notice.text="+1 minério de "+mineral_name(ore)+" | +10 XP"
+		if target.remaining<=0:
+			target.node.hide()
+			target.restore_at=clock+90.0
 	save_mining()
-	notice.text = "+1 minério de "+mineral_name(kind)+" | +10 XP"
-	if mining_level()>old_level: notice.text += " | Mineração nível %d"%mining_level()
-	if nearest["remaining"]<=0:
-		nearest["node"].hide()
-		nearest["restore_at"] = clock+90.0
+	refresh_bags()
 
 func refresh_mining_deposits():
 	for herb in herb_nodes:
@@ -714,11 +772,12 @@ func build_quest_guard(q: Vector2):
 	quest_station.position = Vector3(q.x,land_height(q.x,q.y),q.y)
 	if not _new_npc(quest_station,"elf-ranger"): build_sentinel(quest_station)
 	var label := Label3D.new()
-	label.text = "Capitão de Âmbar • J"
+	label.text = "Capitão de Âmbar"
 	label.position.y = 2.8
 	label.font_size = 48
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	quest_station.add_child(label)
+	register_npc(quest_station,quest_station,"guard",3.45)
 
 func near_quest_guard() -> bool:
 	return is_instance_valid(quest_station) and is_instance_valid(hero) and hero.global_position.distance_to(quest_station.global_position)<=4.0
@@ -803,11 +862,12 @@ func build_merchant(q: Vector2):
 	var npc = pivot(merchant_station,Vector3(0,0,-1.1))
 	if not _new_npc(npc,"villager"): build_sentinel(npc)
 	var label := Label3D.new()
-	label.text = "Mercador de Âmbar • H | Alquimia • L"
+	label.text = "Mercador de Âmbar"
 	label.position.y = 3.6
 	label.font_size = 48
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	merchant_station.add_child(label)
+	register_npc(merchant_station,npc,"merchant",0.0)
 
 func near_merchant() -> bool:
 	if not is_instance_valid(hero): return false
@@ -818,60 +878,98 @@ func near_merchant() -> bool:
 	return false
 
 func open_merchant():
-	if not near_merchant():
-		notice.text = "Aproxime-se do mercador"
-		return
+	if near_merchant(): open_trade("merchant")
+	else: notice.text = "Aproxime-se do mercador"
+
+func is_trade_open() -> bool:
+	return not active_trade.is_empty() and is_instance_valid(item_window)
+
+func trade_near() -> bool:
+	return near_forge() if active_trade=="forge" else near_merchant()
+
+func open_trade(kind: String):
+	cancel_gather()
+	_cancel_cast()
+	combat_target=null
 	close_items()
 	release_mouse()
-	auto_run = false
-	item_mode = "merchant"
-	item_window = box(390,130,500,420)
-	item_button(item_window,"Fechar",Vector2(385,10),Vector2(100,32),close_items)
+	auto_run=false
+	active_trade=kind
+	item_mode="merchant" if kind=="merchant" else "forge_shop"
+	item_window=box(110,142,460,438)
 	var heading := Label.new()
-	heading.text = "Mercador de Âmbar | %d gold"%coins
-	heading.position = Vector2(20,15)
+	heading.text="Armas da ferraria" if kind=="forge" else "Mercador de Âmbar"
+	heading.position=Vector2(22,16)
+	heading.add_theme_font_size_override("font_size",23)
 	item_window.add_child(heading)
-	item_button(item_window,"Comprar poção de vida • 8 gold",Vector2(20,65),Vector2(460,45),func(): merchant_buy({"name":"Poção de vida","kind":"consume","power":45,"rarity":1,"price":4},8))
-	item_button(item_window,"Comprar bolsa • 30 gold",Vector2(20,120),Vector2(460,45),merchant_bag)
-	var scroll := ScrollContainer.new()
-	scroll.position = Vector2(20,180)
-	scroll.size = Vector2(460,220)
-	item_window.add_child(scroll)
-	var rows := VBoxContainer.new()
-	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(rows)
-	for i in range(bag_items.size()):
-		var item: Dictionary = bag_items[i]
-		var b := Button.new()
-		b.text = "Vender %s • %d gold"%[item.get("name","Item"),item.get("price",0)]
-		rows.add_child(b)
-		b.pressed.connect(merchant_sell.bind(i))
+	item_button(item_window,"×",Vector2(410,10),Vector2(36,32),close_items)
+	var products: Array=[]
+	if kind=="forge":
+		var names := ["Espada de treino","Espada de aprendiz","Cajado de aprendiz","Arco de aprendiz","Adaga de aprendiz","Cajado devoto","Cajado sombrio","Cajado da floresta"]
+		for grade in [0,1]:
+			var item := {"name":names[selected_class] if grade==0 else ["Espada de ferro","Espada de ferro polido","Cajado de mago","Arco reforçado","Adaga de ferro","Cajado sagrado","Cajado do abismo","Cajado ancestral"][selected_class],"kind":"equip","slot":"Arma à distância" if selected_class==3 else "Arma principal","class":selected_class,"power":3+grade*4,"rarity":1+grade,"price":5+grade*5}
+			products.append([item,15+grade*15])
+		if selected_class in [0,1]:
+			products.append([{"name":"Escudo de madeira","kind":"equip","slot":"Arma secundária","class":selected_class,"power":2,"block":1.5,"rarity":1,"price":6},18])
+	else:
+		products.append([{"name":"Poção de vida","kind":"consume","power":45,"rarity":1,"price":4},8])
+	for i in range(products.size()):
+		var item: Dictionary=products[i][0]
+		var price: int=products[i][1]
+		var b=item_button(item_window,"%s  ·  %d gold"%[item.name,price],Vector2(20,65+i*55),Vector2(420,48),merchant_buy.bind(item,price))
+		b.icon=ItemIcons.icon(ItemIcons.key_for(item))
+		b.add_theme_constant_override("icon_max_width",34)
+		b.tooltip_text="Poder +%d | Comprar por %d gold"%[item.power,price]
+	if kind=="merchant":
+		item_button(item_window,"Bolsa de 12 espaços  ·  30 gold",Vector2(20,125),Vector2(420,48),merchant_bag)
+	var drop := Label.new()
+	drop.text="Vender itens\nArraste um item aqui ou clique nele com o botão direito na mochila."
+	drop.position=Vector2(22,250)
+	drop.size=Vector2(416,95)
+	drop.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	drop.add_theme_color_override("font_color",Color("d4c8b4"))
+	item_window.add_child(drop)
+	var balance := Label.new()
+	balance.text="%d gold"%coins
+	balance.position=Vector2(22,391)
+	balance.add_theme_color_override("font_color",Color(GOLD))
+	item_window.add_child(balance)
+	open_trade_bag()
+
+func open_trade_bag():
+	if is_instance_valid(trade_bag):
+		trade_bag.hide()
+		trade_bag.queue_free()
+	var backpack := Backpack.new()
+	ui.add_child(backpack)
+	trade_bag=backpack
+	backpack.setup(self)
 
 func merchant_buy(item: Dictionary, price: int):
-	if not near_merchant(): return
+	if not is_trade_open() or not trade_near(): return
 	if coins<price or not bag_has_space(item):
 		notice.text = "Ouro insuficiente ou bolsa cheia"
 		return
 	coins -= price
 	bag_items.append(item.duplicate(true))
 	refresh_bags()
-	open_merchant()
+	open_trade(active_trade)
 
 func merchant_bag():
-	if not near_merchant(): return
+	if not is_trade_open() or active_trade!="merchant" or not trade_near(): return
 	var index = bag_sizes.find(0)
 	if index<0 or coins<30: return
 	coins -= 30
 	bag_sizes[index] = 12
 	refresh_bags()
-	open_merchant()
+	open_trade(active_trade)
 
 func merchant_sell(index: int):
-	if not near_merchant() or index<0 or index>=bag_items.size(): return
+	if not is_trade_open() or not trade_near() or index<0 or index>=bag_items.size(): return
 	coins += maxi(0,int(bag_items[index].get("price",0)))
 	bag_items.remove_at(index)
 	refresh_bags()
-	open_merchant()
+	open_trade(active_trade)
 
 func build_forge(q: Vector2):
 	if forest and not is_finite(forest.height(q.x,q.y)): return
@@ -887,18 +985,20 @@ func build_forge(q: Vector2):
 	ExpansionAssets.spawn(forge_station,"props","Workbench.gltf",Vector3(-2.1,0,0),1.15)
 	ExpansionAssets.spawn(forge_station,"weapons","sword_A.gltf",Vector3(-2.1,1.16,0),0.8,PI/2)
 	ExpansionAssets.spawn(forge_station,"weapons","shield_A.gltf",Vector3(-2.7,0,0.6),0.8)
-	_new_npc(pivot(forge_station,Vector3(0,0,-1.3)),"farmer")
+	var npc = pivot(forge_station,Vector3(0,0,-1.3))
+	_new_npc(npc,"farmer")
 	var light := OmniLight3D.new()
 	light.light_color = Color("#ff913f")
 	light.omni_range = 5.0
 	light.position.y = 1.5
 	forge_station.add_child(light)
 	var label := Label3D.new()
-	label.text = "Ferraria • G | Missão • K"
+	label.text = "Ferreiro de Âmbar"
 	label.position.y = 2.6
 	label.font_size = 48
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	forge_station.add_child(label)
+	register_npc(forge_station,npc,"forge",3.25)
 
 func near_forge() -> bool:
 	if not is_instance_valid(hero): return false
@@ -1006,12 +1106,12 @@ func box(x,y,w,h):
 	n.position = Vector2(x,y)
 	n.size = Vector2(w,h)
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color("101929d9")
-	style.set_border_width_all(2)
-	style.border_color = Color("bd9956")
+	style.bg_color = Color("111c28ed")
+	style.set_border_width_all(1)
+	style.border_color = Color("8c795b")
 	style.shadow_color = Color("00000088")
 	style.shadow_size = 8
-	style.set_corner_radius_all(8)
+	style.set_corner_radius_all(16)
 	n.add_theme_stylebox_override("panel",style)
 	return n
 
@@ -1158,6 +1258,7 @@ func load_portraits():
 			atlas_texture = ImageTexture.create_from_image(image)
 
 func creation():
+	cancel_gather()
 	combat_epoch += 1
 	_cancel_cast()
 	close_social_menu()
@@ -1437,7 +1538,13 @@ func bar(y,c):
 	n.show_percentage = false
 	var style = StyleBoxFlat.new()
 	style.bg_color = Color(c)
+	style.set_corner_radius_all(8)
+	var background := StyleBoxFlat.new()
+	background.bg_color = Color("283444")
+	background.set_corner_radius_all(8)
+	n.add_theme_stylebox_override("background",background)
 	n.add_theme_stylebox_override("fill",style)
+	n.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	return n
 
 func play():
@@ -1449,7 +1556,7 @@ func play():
 	# gameplay when the player clicks an emote for the first time.
 	if hero.uses_shared_gait:
 		for action in SOCIAL_ACTIONS: hero.prepare_clip(StringName("shared/"+action[1]))
-		for clip in [&"shared/Swim forward",&"shared/Tread water"]: hero.prepare_clip(clip)
+		for clip in [&"shared/Swim forward",&"shared/Tread water",&"shared/Bend and pick up"]: hero.prepare_clip(clip)
 	hud_elapsed = 0.0
 	last_clouds = -1.0
 	last_game_cursor = -1
@@ -1507,8 +1614,8 @@ func play():
 		reset_enemy(m)
 	box(18,18,306,133)
 	info = txt(37,30,"",17,GOLD)
-	life = bar(58,"42ba83")
-	mana = bar(84,"428ee2")
+	life = bar(58,"48c895")
+	mana = bar(84,"5b9eea")
 	title = txt(38,111,"",15)
 	box(946,18,315,145)
 	txt(967,33,"O PORTÃO DE CINZAS",19,GOLD)
@@ -1579,7 +1686,7 @@ func play():
 	breath_panel.add_child(swim_help)
 	breath_panel.hide()
 	notice = centered(240,563,800,"Explore a floresta. Siga a estrada do leste para outras cidades." if forest else "Siga a trilha até o portão.",18,"ffffff")
-	txt(23,613,"Botão direito    Ataque básico",16,"ffdd99")
+	txt(23,613,"Botão direito    Atacar / Interagir",16,"ffdd99")
 	txt(23,645,"W/S   Mover     A/D   Girar     Q/E   Lado\nShift   Andar      R   Correr     Espaço   Pular",14)
 	var help = txt(830,535,"Defesa automática     T   Chuva\nEsc   Parar      F4   Trocar herói\nArraste com o mouse para girar",14)
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -1616,6 +1723,7 @@ func _notification(what):
 		auto_run = false
 
 func _input(e):
+	if is_instance_valid(discard_dialog) and discard_dialog.visible: return
 	if menu:
 		if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
 			dragging = e.pressed and Rect2(342,0,596,606).has_point(e.position) and not (is_instance_valid(body_panel) and body_panel.get_global_rect().has_point(e.position))
@@ -1623,9 +1731,9 @@ func _input(e):
 			hero.rotation.y += e.relative.x * 0.012
 		return
 	if e is InputEventMouseButton:
-		if is_instance_valid(item_window): return
+		if pointer_over_items(e.position) and not (hold_left or hold_right): return
 		if is_instance_valid(social_panel):
-			if social_panel.get_global_rect().has_point(e.position): return
+			if social_panel.get_global_rect().has_point(e.position) and not (hold_left or hold_right): return
 			if e.pressed and not (get_viewport().gui_get_hovered_control() is Button):
 				close_social_menu()
 	if e is InputEventMouseMotion and (hold_left or hold_right):
@@ -1635,6 +1743,9 @@ func _input(e):
 		pitch = clampf(pitch+e.relative.y*0.004,-0.08,1.14)
 	if e is InputEventMouseButton:
 		if e.pressed and get_viewport().gui_get_hovered_control() is Button: return
+		if e.pressed and e.button_index==MOUSE_BUTTON_RIGHT and not (hold_left or hold_right) and interact_pointer(e.position):
+			get_viewport().set_input_as_handled()
+			return
 		if e.pressed and e.button_index == MOUSE_BUTTON_WHEEL_UP: zoom = maxf(2.4,zoom-0.55)
 		if e.pressed and e.button_index == MOUSE_BUTTON_WHEEL_DOWN: zoom = minf(13,zoom+0.55)
 		if e.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]:
@@ -1651,6 +1762,7 @@ func _input(e):
 				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 				get_viewport().warp_mouse(pointer_origin)
 			if attack:
+				if is_instance_valid(item_window) and item_mode!="bag": close_items()
 				var picked = mob_at(pointer_origin)
 				if picked != null:
 					combat_target = picked
@@ -1670,7 +1782,6 @@ func _input(e):
 			KEY_K: open_supply_quest()
 			KEY_H: open_merchant()
 			KEY_J: interact_city_quest()
-			KEY_K: open_supply_quest()
 			KEY_M: show_mining_materials()
 			KEY_C: toggle_items("equip")
 			KEY_B:
@@ -1678,6 +1789,7 @@ func _input(e):
 				bag_search = ""
 				toggle_items("bag")
 			KEY_ESCAPE:
+				cancel_gather()
 				_cancel_cast("Magia cancelada")
 				close_social_menu()
 				stop_social()
@@ -1692,6 +1804,8 @@ func _input(e):
 				wet = not wet
 				rain.emitting = wet
 			KEY_SPACE:
+				if is_instance_valid(item_window): close_items()
+				cancel_gather()
 				if grounded and respawn_time <= 0:
 					_cancel_cast("Magia interrompida pelo salto")
 					grounded = false
@@ -1713,6 +1827,17 @@ var coins = 0
 var bag_page = -1
 var bag_search := ""
 var bag_sizes = [16,0,0,0,0]
+var trade_bag: Control
+var active_trade := ""
+var discard_dialog: ConfirmationDialog
+var loot_source = null
+var loot_hold_time := -1.0
+var gather_target: Dictionary = {}
+var gather_kind := ""
+var gather_left := 0.0
+var gather_total := 0.0
+var interaction_npcs: Array[Dictionary] = []
+var quest_markers: Array[Dictionary] = []
 var item_window: Control
 var bag_status: Label
 var item_mode = ""
@@ -1778,6 +1903,14 @@ func item_button(parent: Control,label: String,p: Vector2,extent: Vector2,action
 	b.add_theme_color_override("font_color",Color(color))
 	b.pressed.connect(action)
 	b.focus_mode = Control.FOCUS_NONE
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	for state in ["normal","hover","pressed","disabled"]:
+		var skin := StyleBoxFlat.new()
+		skin.bg_color = Color("263646") if state=="hover" else (Color("17212b") if state=="disabled" else Color("202e3c"))
+		skin.border_color = Color("b59b72") if state=="hover" else Color("465362")
+		skin.set_border_width_all(1)
+		skin.set_corner_radius_all(9)
+		b.add_theme_stylebox_override(state,skin)
 	return b
 
 # Original leather satchel icon, with a muted outline for unequipped slots.
@@ -1895,6 +2028,16 @@ func stop_social():
 		hero.play(&"Idle",0.15)
 
 func close_items():
+	if is_instance_valid(trade_bag):
+		trade_bag.hide()
+		trade_bag.queue_free()
+	trade_bag=null
+	active_trade=""
+	if loot_source!=null:
+		loot_source=null
+		loot_hold_time=-1
+		action_time=0.0
+		if is_instance_valid(hero): hero.play(&"Idle",0.15,1.0)
 	if is_instance_valid(item_window):
 		item_window.hide()
 		item_window.queue_free()
@@ -1908,6 +2051,7 @@ func toggle_items(mode: String):
 		show_items(mode)
 
 func show_items(mode: String):
+	cancel_gather()
 	_cancel_cast("Magia cancelada")
 	close_social_menu()
 	stop_social()
@@ -1949,7 +2093,8 @@ func open_bag_slot(_index: int):
 func select_bag(index: int):
 	if index>=0 and bag_sizes[index]==0: return
 	bag_page = index
-	show_items("bag")
+	if is_trade_open(): open_trade_bag()
+	else: show_items("bag")
 
 func unequip_item(slot: String):
 	if not equipped_items.has(slot) or bag_used()>=bag_capacity(): return
@@ -2064,6 +2209,7 @@ func combat_stance() -> StringName:
 	return &"CombatIdle"
 
 func basic_attack():
+	if loot_source!=null or gather_left>0: return
 	if menu or melee_cd>0 or respawn_time>0 or casting_slot >= 0 or not grounded: return
 	var radius := attack_range()
 	var victims = enemies_in_range(radius)
@@ -2232,6 +2378,7 @@ func _skill_targets(spec: Array,target = null) -> Array:
 	return enemies_in_range(radius)
 
 func cast(i, charged := false, target = null):
+	if gather_left>0 or loot_source!=null: return
 	if menu or swimming or i<0 or i>=4 or cd[i]>0 or respawn_time>0 or casting_slot>=0: return
 	var spec: Array = Skills.TABLE[selected_class][i]
 	var cost: int = spec[Skills.MANA]
@@ -2371,7 +2518,16 @@ func _process(dt):
 	_tick_performance(dt)
 	if forest and forest.river: forest.river.tick(dt,hero.position)
 	refresh_mining_deposits()
-	if is_instance_valid(item_window): return
+	if is_instance_valid(item_window) and item_mode!="bag" and (_cast_moving() and not (get_viewport().gui_get_focus_owner() is LineEdit)):
+		close_items()
+	if is_trade_open() and not trade_near(): close_items()
+	if loot_source!=null and (loot_source.hp>0 or hero.global_position.distance_to(loot_source.node.global_position)>3.5): close_items()
+	tick_gather(dt)
+	if loot_source!=null and loot_hold_time>=0 and hero.current==&"shared/Bend and pick up" and hero.anim.current_animation_position>=loot_hold_time:
+		hero.anim.seek(loot_hold_time,true)
+		hero.anim.speed_scale=0
+		loot_hold_time=-1
+	update_quest_markers()
 	clouds = move_toward(clouds,1.0 if wet else 0.0,dt*0.5)
 	if rain.emitting: rain.position = hero.position+Vector3.UP*10
 	if not is_equal_approx(last_clouds,clouds):
@@ -2409,11 +2565,11 @@ func _process(dt):
 	combat_time = maxf(0.0,combat_time-dt)
 	if combat_target != null and (combat_target.hp <= 0 or combat_time <= 0): combat_target = null
 	if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE:
-		var cursor := Input.CURSOR_CROSS if mob_at(get_viewport().get_mouse_position()) != null else (Input.CURSOR_POINTING_HAND if corpse_at(get_viewport().get_mouse_position()) != null else Input.CURSOR_ARROW)
+		var cursor := world_cursor(get_viewport().get_mouse_position())
 		if cursor != last_game_cursor:
 			Input.set_default_cursor_shape(cursor)
 			last_game_cursor = cursor
-	if combat_target != null and hero.position.distance_to(combat_target.node.position) <= attack_range() and action_time <= 0 and melee_cd <= 0:
+	if not is_instance_valid(item_window) and gather_left<=0 and combat_target != null and hero.position.distance_to(combat_target.node.position) <= attack_range() and action_time <= 0 and melee_cd <= 0:
 		basic_attack()
 	move_hero(minf(dt,0.05))
 	_update_breath(dt)
@@ -2422,8 +2578,9 @@ func _process(dt):
 	_tick_hud(dt)
 
 func move_hero(dt):
-	var side = int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A))
-	var forward = int(Input.is_key_pressed(KEY_W))-int(Input.is_key_pressed(KEY_S))
+	var typing := get_viewport().gui_get_focus_owner() is LineEdit or (is_instance_valid(discard_dialog) and discard_dialog.visible)
+	var side = 0 if typing else int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A))
+	var forward = 0 if typing else int(Input.is_key_pressed(KEY_W))-int(Input.is_key_pressed(KEY_S))
 	var turn_input = side if not hold_right else 0
 	if forward!=0: auto_run=false
 	if auto_run or (hold_left and hold_right): forward=1
@@ -2433,7 +2590,7 @@ func move_hero(dt):
 		face -= side*dt*2.65
 		if not hold_left: yaw -= side*dt*2.65
 		side=0
-	side += int(Input.is_key_pressed(KEY_E))-int(Input.is_key_pressed(KEY_Q))
+	if not typing: side += int(Input.is_key_pressed(KEY_E))-int(Input.is_key_pressed(KEY_Q))
 	if not hold_left and not hold_right and forward: yaw=lerp_angle(yaw,face,1-exp(-dt*5))
 	var v=Vector3(side,0,-forward).normalized().rotated(Vector3.UP,face)
 	var speed = 2.55 if Input.is_key_pressed(KEY_SHIFT) else (3.32 if forward<0 else 5.7)
@@ -2509,6 +2666,7 @@ func move_hero(dt):
 	if hero.uses_shared_gait and landed:
 		animate_action(&"Land",0.25,1.5)
 		return
+	if loot_source!=null: return
 	if action_time<=0:
 		if hero.uses_shared_gait and not grounded and hero.has_clip(&"Fall"):
 			hero.play(&"Fall",0.1)
@@ -2640,6 +2798,8 @@ func defense_result(roll: float) -> StringName:
 	return &"Hit"
 
 func receive_enemy_attack(amount: int, roll: float = -1.0) -> void:
+	if loot_source!=null: close_items()
+	cancel_gather("Coleta interrompida pelo combate")
 	stop_social()
 	close_social_menu()
 	# Active magical wards remain independent of the passive physical defense.
@@ -2773,6 +2933,185 @@ func _ready():
 
 
 
+func pointer_over_items(pointer: Vector2) -> bool:
+	return (is_instance_valid(item_window) and item_window.get_global_rect().has_point(pointer)) or (is_instance_valid(trade_bag) and trade_bag.get_global_rect().has_point(pointer))
+
+func face_point(point: Vector3):
+	var delta := point-hero.global_position
+	if Vector2(delta.x,delta.z).length()>0.02:
+		face=atan2(-delta.x,-delta.z)
+		hero.rotation.y=face
+
+func register_npc(station: Node3D,npc: Node3D,kind: String,marker_height: float):
+	interaction_npcs.append({"station":station,"node":npc,"kind":kind})
+	if marker_height>0:
+		var marker := Label3D.new()
+		marker.position.y=marker_height
+		marker.font_size=96
+		marker.pixel_size=0.005
+		marker.outline_size=12
+		marker.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+		npc.add_child(marker)
+		quest_markers.append({"marker":marker,"kind":kind})
+
+func update_quest_markers():
+	for entry in quest_markers:
+		var marker: Label3D=entry.marker
+		if not is_instance_valid(marker): continue
+		var guard: bool=entry.kind=="guard"
+		var stage: int=city_quest_stage if guard else supply_quest_stage
+		var ready: bool=city_quest_kills>=5 if guard else int(mining_materials.get("copper_bar",0))>=3
+		marker.visible=stage<2
+		marker.text="?" if stage==1 and ready else "!"
+		marker.modulate=Color("f9d35d") if stage==0 or ready else Color("919ba4")
+
+func pointer_distance(pointer: Vector2,center: Vector3,radius: float) -> float:
+	var origin := cam.project_ray_origin(pointer)
+	var ray := cam.project_ray_normal(pointer)
+	var along := (center-origin).dot(ray)
+	if along<=0 or (origin+ray*along).distance_to(center)>radius: return INF
+	# Do not interact through building walls.
+	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(origin,origin+ray*maxf(0,along-radius),2))
+	if not hit.is_empty(): return INF
+	return along
+
+func pointer_action(pointer: Vector2) -> Dictionary:
+	if menu or not is_instance_valid(hero): return {}
+	var best := INF
+	var result: Dictionary={}
+	for entry in interaction_npcs:
+		var n: Node3D=entry.node
+		if not is_instance_valid(n) or hero.global_position.distance_to(entry.station.global_position)>4.0: continue
+		var d := pointer_distance(pointer,n.global_position+Vector3.UP*1.0,0.95)
+		if d<best:
+			best=d
+			result={"kind":"npc","entry":entry}
+	for herb in herb_nodes:
+		if clock<float(herb.ready_at) or hero.global_position.distance_to(herb.node.global_position)>2.8: continue
+		var d := pointer_distance(pointer,herb.node.global_position+Vector3.UP*0.3,0.52)
+		if d<best:
+			best=d
+			result={"kind":"herb","entry":herb}
+	if is_instance_valid(mining_gallery):
+		for deposit in mining_gallery.deposits:
+			if int(deposit.remaining)<=0 or hero.global_position.distance_to(deposit.node.global_position)>2.8: continue
+			var d := pointer_distance(pointer,deposit.node.global_position,0.65)
+			if d<best:
+				best=d
+				result={"kind":"mine","entry":deposit}
+	var corpse=corpse_at(pointer)
+	if corpse!=null and hero.global_position.distance_to(corpse.node.global_position)<=3.5:
+		var d := pointer_distance(pointer,corpse.node.global_position+Vector3.UP*0.35,1.4 if not corpse.big else 2.5)
+		if d<best:
+			best=d
+			result={"kind":"loot","entry":corpse}
+	var mob=mob_at(pointer)
+	if mob!=null:
+		var d := pointer_distance(pointer,mob.node.global_position+Vector3.UP*(1.4 if mob.big else 0.9),1.25 if mob.big else 0.85)
+		if d<best: result={"kind":"attack","entry":mob}
+	return result
+
+func world_cursor(pointer: Vector2) -> int:
+	if pointer_over_items(pointer): return Input.CURSOR_ARROW
+	var target := pointer_action(pointer)
+	match target.get("kind",""):
+		"npc","loot": return Input.CURSOR_CAN_DROP
+		"herb": return Input.CURSOR_HELP
+		"mine": return Input.CURSOR_MOVE
+		"attack": return Input.CURSOR_CROSS
+	return Input.CURSOR_ARROW
+
+func interact_pointer(pointer: Vector2) -> bool:
+	var target := pointer_action(pointer)
+	match target.get("kind",""):
+		"npc": open_npc_dialog(target.entry)
+		"loot": open_corpse_loot(target.entry)
+		"herb","mine": start_gather(target.kind,target.entry)
+		_: return false
+	return true
+
+func quest_symbol(stage: int,ready: bool) -> String:
+	return "!" if stage==0 else ("?" if stage==1 and ready else ("!" if stage==1 else "✓"))
+
+func open_npc_dialog(entry: Dictionary):
+	cancel_gather()
+	_cancel_cast()
+	close_items()
+	release_mouse()
+	combat_target=null
+	auto_run=false
+	velocity=Vector3.ZERO
+	item_mode="dialog"
+	item_window=box(395,180,490,294)
+	var heading := Label.new()
+	var kind: String=entry.kind
+	heading.text={"forge":"Ferreiro de Âmbar","merchant":"Mercador de Âmbar","guard":"Capitão de Âmbar"}[kind]
+	heading.position=Vector2(22,15)
+	heading.add_theme_font_size_override("font_size",24)
+	item_window.add_child(heading)
+	item_button(item_window,"×",Vector2(440,10),Vector2(34,33),close_items)
+	var greeting := Label.new()
+	greeting.text="O que posso fazer por você?"
+	greeting.position=Vector2(22,56)
+	item_window.add_child(greeting)
+	match kind:
+		"forge":
+			forge_station=entry.station
+			item_button(item_window,"Ferraria · Comprar e vender armas",Vector2(20,98),Vector2(450,46),func(): open_trade("forge"))
+			item_button(item_window,"Fabricar e fundir",Vector2(20,150),Vector2(450,46),open_forge)
+			item_button(item_window,quest_symbol(supply_quest_stage,int(mining_materials.get("copper_bar",0))>=3)+"  Suprimentos para Âmbar",Vector2(20,202),Vector2(450,46),open_supply_quest,GOLD)
+		"merchant":
+			merchant_station=entry.station
+			item_button(item_window,"Comprar e vender",Vector2(20,98),Vector2(450,46),open_merchant)
+			item_button(item_window,"Alquimia · Preparar poção",Vector2(20,150),Vector2(450,46),brew_potion)
+		"guard":
+			item_button(item_window,quest_symbol(city_quest_stage,city_quest_kills>=5)+"  Patrulha de Âmbar",Vector2(20,98),Vector2(450,46),interact_city_quest,GOLD)
+
+func inventory_right_click(index: int,material: String):
+	if is_trade_open():
+		if material.is_empty(): merchant_sell(index)
+		else: sell_material(material)
+	elif material.is_empty(): use_item(index)
+
+func sell_material(key: String):
+	if not is_trade_open() or not trade_near() or int(mining_materials.get(key,0))<=0: return
+	mining_materials[key]-=1
+	coins+=3 if key.ends_with("_bar") else 1
+	save_mining()
+	refresh_bags()
+	open_trade(active_trade)
+
+func inventory_drop(index: int,material: String,pointer: Vector2):
+	if not is_instance_valid(item_window): return
+	if is_trade_open() and item_window.get_global_rect().has_point(pointer):
+		inventory_right_click(index,material)
+		return
+	if pointer_over_items(pointer): return
+	if material.is_empty() and (index<0 or index>=bag_items.size()): return
+	if not material.is_empty() and int(mining_materials.get(material,0))<=0: return
+	var expected: Dictionary={} if not material.is_empty() else bag_items[index].duplicate(true)
+	if is_instance_valid(discard_dialog): return
+	var dialog := ConfirmationDialog.new()
+	discard_dialog=dialog
+	dialog.title="Descartar item"
+	dialog.dialog_text="Descartar 1 × "+(Backpack.RESOURCES.get(material,material) if not material.is_empty() else str(expected.name))+"?"
+	dialog.ok_button_text="Descartar"
+	dialog.cancel_button_text="Cancelar"
+	ui.add_child(dialog)
+	dialog.confirmed.connect(func():
+		if material.is_empty():
+			if index<bag_items.size() and bag_items[index]==expected: bag_items.remove_at(index)
+		elif int(mining_materials.get(material,0))>0:
+			mining_materials[material]-=1
+			save_mining()
+		refresh_bags()
+		if is_trade_open(): open_trade(active_trade)
+		elif item_mode=="bag": show_items("bag")
+		dialog.queue_free())
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(320,120))
+
+
 func mob_at(pointer: Vector2):
 	if menu or not is_instance_valid(cam):
 		return null
@@ -2808,67 +3147,78 @@ func corpse_at(pointer: Vector2):
 	return best
 
 func open_corpse_loot(m):
-	if hero.position.distance_to(m.node.position) > 3.5:
+	if m.hp>0 or hero.position.distance_to(m.node.position)>3.5:
 		notice.text = "Aproxime-se para recolher os espólios"
 		return
-	close_items()
-	release_mouse()
-	auto_run = false
-	item_mode = "loot"
-	var panel := PanelContainer.new()
-	item_window = panel
-	get_viewport().add_child(panel)
-	panel.position = Vector2(420,180)
-	panel.custom_minimum_size = Vector2(330,0)
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color("17191e")
-	style.border_color = Color("9c8050")
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(8)
-	style.content_margin_left = 12
-	style.content_margin_right = 12
-	style.content_margin_top = 10
-	style.content_margin_bottom = 10
-	panel.add_theme_stylebox_override("panel",style)
-	var layout := VBoxContainer.new()
-	panel.add_child(layout)
-	var heading := Label.new()
-	heading.text = "ESPÓLIOS DA CRIATURA"
-	heading.modulate = Color(GOLD)
-	layout.add_child(heading)
+	if m.loot.is_empty() and m.loot_gold<=0: return
+	var same: bool = loot_source==m
+	if not same:
+		close_items()
+		cancel_gather()
+		_cancel_cast()
+		stop_social()
+		release_mouse()
+		combat_target=null
+		auto_run=false
+		velocity=Vector3.ZERO
+		face_point(m.node.global_position)
+		hero.play(&"shared/Bend and pick up",0.0,1.0)
+		if hero.current==&"shared/Bend and pick up":
+			loot_hold_time=hero.loot_reach_phase()
+		loot_source=m
+	elif is_instance_valid(item_window):
+		item_window.hide()
+		item_window.queue_free()
+	item_mode="loot"
+	item_window=box(420,190,320,238)
+	var header := Label.new()
+	header.text="Espólios"
+	header.position=Vector2(18,13)
+	header.add_theme_font_size_override("font_size",22)
+	item_window.add_child(header)
+	item_button(item_window,"×",Vector2(270,8),Vector2(36,34),close_items)
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(306,224)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	layout.add_child(scroll)
-	var rows := VBoxContainer.new()
-	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(rows)
+	scroll.position=Vector2(18,57)
+	scroll.size=Vector2(284,110)
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	item_window.add_child(scroll)
+	var grid := GridContainer.new()
+	grid.columns=4
+	grid.add_theme_constant_override("h_separation",8)
+	grid.add_theme_constant_override("v_separation",8)
+	scroll.add_child(grid)
 	for i in range(m.loot.size()):
-		var item: Dictionary = m.loot[i]
-		var button := Button.new()
-		button.custom_minimum_size.y = 52
-		button.text = item.name + "  ·  " + RARITY_NAMES[item.rarity]
-		button.icon = ItemIcons.icon(ItemIcons.key_for(item))
-		button.add_theme_constant_override("icon_max_width",36)
-		button.add_theme_color_override("font_color",Color(RARITY_COLORS[item.rarity]))
-		button.pressed.connect(take_corpse_item.bind(m,i))
-		rows.add_child(button)
-	if m.loot_gold > 0:
-		var gold_button := Button.new()
-		gold_button.custom_minimum_size.y = 52
-		gold_button.text = "%d gold" % m.loot_gold
-		gold_button.icon = ItemIcons.icon("gold")
-		gold_button.add_theme_constant_override("icon_max_width",28)
-		gold_button.pressed.connect(take_corpse_gold.bind(m))
-		rows.add_child(gold_button)
-	var all := Button.new()
-	all.text = "Recolher tudo"
-	all.pressed.connect(take_corpse_all.bind(m))
-	layout.add_child(all)
-	var close := Button.new()
-	close.text = "Fechar"
-	close.pressed.connect(close_items)
-	layout.add_child(close)
+		var item: Dictionary=m.loot[i]
+		var b := Button.new()
+		b.custom_minimum_size=Vector2(58,48)
+		b.icon=ItemIcons.icon(ItemIcons.key_for(item))
+		b.icon_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		b.add_theme_constant_override("icon_max_width",39)
+		b.tooltip_text=item.name+" · "+RARITY_NAMES[item.rarity]
+		var tile := StyleBoxFlat.new()
+		tile.bg_color=Color("1f2d3b")
+		tile.border_color=Color(RARITY_COLORS[item.rarity]).darkened(0.24)
+		tile.set_border_width_all(1)
+		tile.set_corner_radius_all(8)
+		b.add_theme_stylebox_override("normal",tile)
+		var hover := tile.duplicate() as StyleBoxFlat
+		hover.bg_color=Color("344555")
+		b.add_theme_stylebox_override("hover",hover)
+		b.mouse_default_cursor_shape=Control.CURSOR_CAN_DROP
+		b.button_mask=MOUSE_BUTTON_MASK_LEFT|MOUSE_BUTTON_MASK_RIGHT
+		b.pressed.connect(take_corpse_item.bind(m,i))
+		grid.add_child(b)
+	if m.loot_gold>0:
+		var b := Button.new()
+		b.custom_minimum_size=Vector2(58,48)
+		b.icon=ItemIcons.icon("gold")
+		b.text=str(m.loot_gold)
+		b.tooltip_text="%d gold"%m.loot_gold
+		b.add_theme_constant_override("icon_max_width",22)
+		b.button_mask=MOUSE_BUTTON_MASK_LEFT|MOUSE_BUTTON_MASK_RIGHT
+		b.pressed.connect(take_corpse_gold.bind(m))
+		grid.add_child(b)
+	item_button(item_window,"Recolher tudo",Vector2(18,185),Vector2(284,36),take_corpse_all.bind(m))
 
 func take_corpse_item(m,index: int):
 	if index >= m.loot.size(): return

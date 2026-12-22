@@ -386,6 +386,29 @@ func play(state: StringName, blend := 0.15, speed := 1.0, start := 0.0) -> void:
 		anim.seek(start, false)
 
 
+# Find the lowest reaching pose in the shared pickup animation, rather than
+# freezing arbitrary animation time. Retargeted characters retain their proportions.
+func loot_reach_phase() -> float:
+	var duration := anim.current_animation_length
+	var best_time := duration*0.45
+	var lowest := INF
+	var hands: Array[int]=[]
+	for name in ["LeftHand","RightHand","Hand.L","Hand.R"]:
+		var bone := skeleton.find_bone(name)
+		if bone>=0: hands.append(bone)
+	if hands.is_empty(): return best_time
+	for i in range(2,19):
+		var at := duration*float(i)/20.0
+		anim.seek(at,true)
+		skeleton.force_update_all_bone_transforms()
+		var low := INF
+		for bone in hands: low=minf(low,skeleton.get_bone_global_pose(bone).origin.y)
+		if low<lowest:
+			lowest=low
+			best_time=at
+	anim.seek(0.0,true)
+	return best_time
+
 func _on_finished(anim_name: StringName) -> void:
 	for key in _names:
 		if _names[key] == anim_name:
@@ -917,7 +940,7 @@ func _update_floor_contact(dt: float) -> void:
 	_update_dance_contact(dt,social)
 	var human_ground := (human_female or uses_female_motion or heavy_gait) and current in [&"Idle",&"Walk",&"Run",&"Backpedal",&"TurnLeft",&"TurnRight",&"shared/Sprint"] or (uses_female_motion and current==&"Land")
 	var target := base_scene_y
-	if social or standing or human_ground:
+	if social or standing or human_ground or current==&"shared/Bend and pick up":
 		var lowest := _foot_height()
 		if is_finite(lowest):
 			target = clampf(_scene.position.y-lowest+0.004,base_scene_y-0.45,base_scene_y+0.26)

@@ -1,4 +1,5 @@
 extends Panel
+const SlotButton := preload("res://scripts/ui/inventory_slot.gd")
 const Icons := preload("res://scripts/ui/item_icons.gd")
 const SLOT := 46
 const STEP := 50
@@ -53,7 +54,7 @@ func setup(owner_game) -> void:
 	var height := 236+grid_height
 	position = Vector2(824, maxf(166,590-height))
 	size = Vector2(438,height)
-	var panel_style := style(Color("131c26f5"),Color("8b6b41"),9,1)
+	var panel_style := style(Color("131c26f5"),Color("8b6b41"),16,1)
 	panel_style.shadow_color = Color("00000070")
 	panel_style.shadow_size = 10
 	add_theme_stylebox_override("panel",panel_style)
@@ -113,7 +114,9 @@ func setup(owner_game) -> void:
 		b.name = "InventorySlot%d"%index
 		grid.add_child(b)
 		slots.append(b)
-		if not entry.is_empty(): b.pressed.connect(game.use_item.bind(entry.index))
+		if not entry.is_empty():
+			b.item_index = entry.index
+			b.mouse_default_cursor_shape = Control.CURSOR_CAN_DROP
 	# Profession resources retain their existing storage and are displayed here.
 	var material_y := 135+grid_height
 	label(self,"Materiais de profissão",Vector2(15,material_y),Vector2(220,19),12,Color("a7b4bd"))
@@ -128,9 +131,12 @@ func setup(owner_game) -> void:
 		b.name = "Material_"+key
 		b.custom_minimum_size = Vector2(34,34)
 		b.add_theme_constant_override("icon_max_width",27)
-		b.disabled = true
+		b.disabled = amount<=0
+		b.material_key = key
+		b.mouse_default_cursor_shape = Control.CURSOR_CAN_DROP
 		b.modulate = Color.WHITE if amount>0 else Color(1,1,1,0.40)
 		b.tooltip_text = "%s × %d"%[RESOURCES[key],amount]
+		if game.is_trade_open(): b.tooltip_text += "\nVender por %d gold (1 unidade)"%(3 if key.ends_with("_bar") else 1)
 		row.add_child(b)
 		material_slots.append(b)
 	var footer_y := height-32
@@ -149,8 +155,9 @@ func setup(owner_game) -> void:
 	search.text_changed.connect(apply_search)
 	apply_search(search.text)
 
-func make_slot(entry: Dictionary) -> Button:
-	var b := Button.new()
+func make_slot(entry: Dictionary) -> SlotButton:
+	var b := SlotButton.new()
+	b.game = game
 	b.custom_minimum_size = Vector2(SLOT,SLOT)
 	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	b.expand_icon = true
@@ -167,8 +174,10 @@ func make_slot(entry: Dictionary) -> Button:
 	b.set_meta("item_name",str(item.name))
 	b.tooltip_text = "%s\n%s • %s"%[item.name,game.RARITY_NAMES[rarity],str(item.get("kind","Item"))]
 	if item.has("power") and int(item.power)>0: b.tooltip_text += "\nPoder +%d"%int(item.power)
-	if item.get("kind")=="equip": b.tooltip_text += "\nClique para equipar"
-	elif item.get("kind")=="consume": b.tooltip_text += "\nClique para consumir"
+	if item.get("kind")=="equip": b.tooltip_text += "\nBotão direito para equipar"
+	elif item.get("kind")=="consume": b.tooltip_text += "\nBotão direito para consumir"
+	if game.is_trade_open(): b.tooltip_text += "\nVender por %d gold (1 unidade)\nBotão direito ou arraste à loja"%int(item.get("price",0))
+	b.tooltip_text += "\nArraste para fora para descartar"
 	var amount := int(entry.count)
 	if amount>1 or item.has("icon_key"):
 		var quantity := Label.new()
