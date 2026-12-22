@@ -1,88 +1,53 @@
 extends Control
-
-const NAMES = ["Julgamento", "Atordoar", "Consagração", "Cura"]
-const EFFECTS = [
-	"Atinge um inimigo à distância.",
-	"Impede o alvo de se mover e atacar.",
-	"Causa dano em área ao redor do paladino.",
-	"Recupera a vida do paladino."
-]
-const COSTS = [15, 18, 24, 25]
-const COLORS = [
-	["ffcc40", "a3420d", "271020"],
-	["89edff", "4855bc", "180e42"],
-	["ffaf26", "be341c", "330c2a"],
-	["8cffe7", "0b905f", "052743"],
-]
-
-# Local vector artwork, rasterized once and shared across character changes.
-const ART = [
-	"""<g fill="url(#light)">
-	<path d="M46 37L16 0 38 35 0 19 34 43 0 47 35 48 12 80 42 53 51 80 47 48 80 71 52 43 80 31 52 37 63 0Z"/>
-	</g><g fill="none" stroke-linecap="round">
-	<path d="M9 58Q25 19 58 9M24 74Q53 68 72 33" stroke="#ffdc6b" stroke-width="2"/>
-	<path d="M16 68Q40 56 73 24" stroke="#ffce52" stroke-opacity=".44" stroke-width="7"/>
-	</g>
-	<g transform="rotate(39 40 40)">
-	<path d="M36 32H44V69L40 74 36 69Z" fill="#542112" stroke="#ffd963" stroke-width="2"/>
-	<path d="M36 47L44 44M36 53L44 50M36 59L44 56M36 65L44 62" fill="none" stroke="#e69a31" stroke-width="2"/>
-	<path d="M16 17L40 13 64 17 60 36 40 40 20 36Z" fill="url(#alloy)" stroke="#5a2808" stroke-width="3"/>
-	<path d="M16 17L40 13 64 17 60 36 40 40 20 36Z" fill="none" stroke="#fffac6" stroke-width="1.8"/>
-	<path d="M14 15L23 16 25 37 17 38ZM66 15L57 16 55 37 63 38Z" fill="url(#alloy)" stroke="#fff8af" stroke-width="2"/>
-	<path d="M40 7L52 24 40 43 28 24Z" fill="#974318" stroke="#ffeb86" stroke-width="2"/>
-	<path d="M40 12L43 21 49 24 43 27 40 38 37 27 31 24 37 21Z" fill="#ffffde"/>
-	</g><path d="M23 9L25 16 31 18 25 20 23 28 21 20 15 18 21 16Z" fill="white"/>""",
-	"""<path d="M15 0L32 29 24 29 40 48 3 29 16 30 0 12ZM80 0L61 24 68 23 50 46 80 27 73 26Z" fill="#76bcff" opacity=".72"/>
-	<path d="M24 80L35 60 28 65 39 44 7 71 22 65 15 80ZM55 80L49 64 61 71 47 41 72 62 61 58 78 80Z" fill="#5968ee"/>
-	<g fill="none" stroke-linecap="round">
-	<path d="M8 41C13 29 63 25 70 39S47 64 19 56 27 34 46 39 44 49 33 47" stroke="#53caff" stroke-width="9" opacity=".5"/>
-	<path d="M8 41C13 29 63 25 70 39S47 64 19 56 27 34 46 39 44 49 33 47" stroke="#d5fcff" stroke-width="3.4"/>
-	<path d="M26 64Q36 69 50 63" stroke="#68cfff" stroke-width="2.5"/>
-	</g><g fill="#fff7ae" stroke="#331948" stroke-width="1.8">
-	<path d="M40 5L45 16 57 16 48 24 51 36 40 30 29 36 32 24 23 16 35 16Z"/>
-	<path d="M14 20L17 28 25 30 18 35 19 43 12 39 4 42 7 34 2 28 10 28Z"/>
-	<path d="M65 18L68 25 77 24 72 31 75 38 67 36 60 41 60 33 54 28 62 26Z"/>
-	</g><path d="M40 13L43 19 49 19 44 23 46 29 40 25 34 29 36 23 31 19 37 19Z" fill="white"/>""",
-	"""<path d="M2 52Q12 36 5 21 24 30 19 11 37 46 36 1 51 15 47 35 61 22 63 9 73 23 69 41L78 32 73 53Z" fill="url(#light)"/>
-	<path d="M25 47L32 0H48L55 47Z" fill="#ffde6a" opacity=".5"/>
-	<path d="M36 46L39 0H41L44 46Z" fill="#fff7a6" opacity=".88"/>
-	<ellipse cx="40" cy="48" rx="35" ry="16" fill="#b12113" stroke="#ffc14d" stroke-width="4"/>
-	<ellipse cx="40" cy="48" rx="28" ry="11" fill="#ff8316" stroke="#ffea88" stroke-width="1.6"/>
-	<path d="M9 48L40 35 71 48 40 61Z" stroke="#fff4b4" stroke-width="1.8" fill="#ff941a"/>
-	<path d="M40 23L46 42 65 48 46 52 40 70 34 52 15 48 34 42Z" fill="#fff89e" stroke="#ffb730" stroke-width="2"/>
-	<path d="M40 31L42 46 54 48 42 50 40 62 38 50 26 48 38 46Z" fill="white"/>
-	<path d="M9 24L11 32 17 34 11 35 9 45 7 35 1 34 7 32ZM67 18L69 31 76 33 69 34 67 43 65 34 59 33 65 31Z" fill="#fff7c2"/>""",
-	"""<g fill="#44dfa0" stroke="#b9ffb0" stroke-width="1.4">
-	<path d="M36 67Q9 61 5 27 16 40 27 41 26 51 36 67Z"/>
-	<path d="M44 67Q71 61 75 27 64 40 53 41 54 51 44 67Z"/>
-	</g>
-	<path d="M9 45Q24 52 32 66 17 63 9 45ZM71 45Q56 52 48 66 63 63 71 45Z" fill="#ddff91"/>
-	<path d="M40 4L51 22 68 32 52 45 40 65 28 45 12 32 29 22Z" stroke="#78ffed" stroke-width="1.5" fill="#37f4b5" opacity=".8"/>
-	<path d="M33 12H47V26H61V40H47V55H33V40H19V26H33Z" fill="#f7ffe5" stroke="#078778" stroke-width="2.8"/>
-	<path d="M40 12V55M19 33H61" stroke="#ffffff" stroke-width="4"/>
-	<path d="M16 6L18 14 24 16 18 18 16 26 14 18 8 16 14 14ZM63 9L65 15 70 17 65 18 63 24 62 18 56 17 62 15ZM39 55L42 64 49 66 42 68 39 76 37 68 29 66 37 64Z" fill="#ffffdb"/>"""
-]
-
-static var icons: Array[Texture2D] = []
+const Skills := preload("res://scripts/combat/class_skills.gd")
 var buttons: Array[Button] = []
-
-static func _render_icon(i: int) -> Texture2D:
-	var svg := """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" width="80" height="80">
-	<defs>
-	<radialGradient id="sky"><stop stop-color="#%s"/><stop offset=".54" stop-color="#%s"/><stop offset="1" stop-color="#%s"/></radialGradient>
-	<radialGradient id="light"><stop stop-color="#fffac5"/><stop offset="1" stop-color="#ffb232" stop-opacity=".14"/></radialGradient>
-	<linearGradient id="alloy" x2="0" y2="1"><stop stop-color="#fffdd5"/><stop offset=".46" stop-color="#f7bc3f"/><stop offset=".51" stop-color="#8a3815"/><stop offset="1" stop-color="#ffc243"/></linearGradient>
-	</defs>
-	<rect width="80" height="80" rx="6" fill="url(#sky)"/>
-	<g fill="#fff9bb" opacity=".8"><circle cx="12" cy="11" r="1.5"/><circle cx="70" cy="50" r="1.3"/><circle cx="24" cy="65" r="1"/><circle cx="56" cy="12" r="1.7"/><circle cx="12" cy="54" r="1"/></g>
-	%s</svg>""" % [COLORS[i][0], COLORS[i][1], COLORS[i][2], ART[i]]
+var costs: Array[int] = []
+static var icons: Dictionary = {}
+# Distinct illustrated glyphs for all starting abilities.
+const GLYPHS := {
+	"axe":"M40 10L65 14 69 32 55 40 42 31 21 67 12 62 34 28 26 17Z",
+	"spin":"M18 28Q40 5 63 22L71 12 73 36 49 35 59 29Q40 19 29 37M62 49Q40 72 17 55L9 65 7 41 31 42 21 48Q40 58 51 40",
+	"charge":"M8 34H37V20L69 40 37 61V47H8ZM10 16H36V23H10ZM10 57H31V64H10Z",
+	"rage":"M13 20L29 24 40 7 51 24 67 20 59 51 40 70 21 51ZM24 35L35 40 28 45ZM56 35L45 40 52 45Z",
+	"sun":"M40 5L46 24 63 12 58 30 77 40 57 47 66 66 47 58 40 76 33 58 14 66 23 47 3 40 22 30 17 12 34 24ZM40 26L54 40 40 54 26 40Z",
+	"hammer":"M13 13L19 6 54 16 61 26 54 39 38 34 22 70 12 66 28 30 11 25Z",
+	"rune":"M40 6L73 40 40 74 7 40ZM40 19L19 40 40 61 61 40ZM35 27H45V53H35Z",
+	"cross":"M32 9H48V30H69V46H48V69H32V46H11V30H32Z",
+	"flame":"M43 5Q48 22 36 34Q28 27 26 19Q9 39 15 53Q20 73 40 73Q67 70 65 48Q63 32 53 23Q54 40 46 45Q40 28 43 5Z",
+	"ice":"M40 4L46 28 64 13 59 34 76 40 59 46 64 67 46 52 40 76 34 52 16 67 21 46 4 40 21 34 16 13 34 28Z",
+	"bolt":"M43 5L13 45H36L28 76 68 31H45L58 5Z",
+	"portal":"M40 6Q70 6 70 40T40 74Q10 74 10 40T40 6ZM40 17Q22 17 22 40T40 63Q58 63 58 40T40 17Z",
+	"arrow":"M9 65L56 18H40L69 7 58 37V22L15 71Z",
+	"volley":"M7 54L37 10 38 28 16 61ZM29 65L59 21 60 39 38 72ZM45 54L72 9 73 28 53 61Z",
+	"trap":"M8 28L19 8 27 30 40 11 53 30 61 8 72 28 63 63H17ZM22 39L30 52 40 38 50 52 58 39Z",
+	"explosive":"M40 4L47 24 62 12 61 32 77 40 57 48 62 68 45 57 40 77 33 57 14 68 21 49 3 40 20 31 17 12 33 24Z",
+	"dagger":"M14 67L22 42 29 49 61 8 71 9 63 26 36 56 45 63 18 73Z",
+	"sap":"M9 53L15 35 28 30 49 17 59 27 35 43 42 55 31 65 17 67ZM63 7L67 16 76 17 69 24 71 33 63 28 55 33 57 24 50 17 59 16Z",
+	"poison":"M26 7H54V16H48V27L66 52Q68 70 40 72Q12 70 14 52L32 27V16H26ZM28 47L40 37 52 47 40 61Z",
+	"eye":"M4 40Q22 13 40 17Q58 13 76 40Q58 67 40 63Q22 67 4 40ZM40 27A13 13 0 1 0 40 53A13 13 0 1 0 40 27Z",
+	"star":"M40 5L48 30 73 40 48 48 40 75 32 48 7 40 32 30Z",
+	"heart":"M40 70L12 42Q0 17 22 13Q34 12 40 24Q46 12 58 13Q80 17 68 42Z",
+	"shield":"M40 6L67 15V37Q63 61 40 74Q17 61 13 37V15ZM35 22H45V34H57V44H45V56H35V44H23V34H35Z",
+	"nova":"M40 3L43 22 55 10 53 29 71 19 61 36 76 40 61 44 71 61 53 51 55 70 43 58 40 77 37 58 25 70 27 51 9 61 19 44 4 40 19 36 9 19 27 29 25 10 37 22Z",
+	"skull":"M40 6Q66 6 66 35L56 47V68H24V47L14 35Q14 6 40 6ZM25 24L34 23 34 36 24 37ZM46 23L55 24 56 37 46 36ZM35 43L40 35 45 43Z",
+	"drain":"M16 58Q9 28 43 20L35 9 64 16 55 44 48 32Q28 37 28 58ZM40 66L53 48 67 66Z",
+	"fear":"M40 6Q69 7 69 43L59 37 58 69 40 57 22 69 21 37 11 43Q11 7 40 6ZM25 24L35 31 25 37ZM55 24L45 31 55 37ZM33 46Q40 31 47 46V52H33Z",
+	"curse":"M10 9L30 30 40 7 50 30 70 9 62 40 73 69 50 55 40 74 30 55 7 69 18 40Z",
+	"roots":"M36 7H44L45 37 63 23 68 32 49 48 67 65 60 73 40 57 20 73 13 65 31 48 12 32 17 23 35 37Z",
+	"leaf":"M8 65Q12 12 72 8Q69 61 16 70ZM20 60L59 23 53 35 33 54Z",
+	"sprout":"M36 70V42Q8 40 8 13Q33 14 40 34Q47 14 72 13Q72 40 44 42V70H55V75H25V70Z",
+	"spirit":"M40 5Q66 9 64 35Q60 49 70 62L45 56 40 75 35 56 10 62Q20 49 16 35Q14 9 40 5ZM26 29H35V39H26ZM45 29H54V39H45Z"
+}
+static func _render_icon(key: String, color: String) -> Texture2D:
+	var id := key+color
+	if icons.has(id): return icons[id]
+	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80"><defs><radialGradient id="b"><stop stop-color="#%s"/><stop offset="1" stop-color="#111522"/></radialGradient><linearGradient id="g" x2="0" y2="1"><stop stop-color="#fff9e8"/><stop offset="1" stop-color="#%s"/></linearGradient></defs><rect width="80" height="80" rx="6" fill="url(#b)"/><circle cx="40" cy="40" r="32" fill="none" stroke="#%s" stroke-width="1" opacity=".6"/><path d="%s" fill="url(#g)" fill-rule="evenodd" stroke="#151923" stroke-width="1.4" stroke-linejoin="round"/></svg>'%[color,color,color,GLYPHS.get(key,GLYPHS.star)]
 	var image := Image.new()
-	var err := image.load_svg_from_string(svg, 3.0)
-	if err != OK:
-		push_error("Erro ao desenhar " + NAMES[i])
-		return null
+	if image.load_svg_from_string(svg,2.0)!=OK: return null
 	image.generate_mipmaps()
-	return ImageTexture.create_from_image(image)
+	var texture := ImageTexture.create_from_image(image)
+	icons[id]=texture
+	return texture
 
 class SpellButton extends Button:
 	var art: Texture2D
@@ -145,35 +110,31 @@ class SpellButton extends Button:
 		draw_style_box(badge, Rect2(0, 49, 21, 23))
 		draw_string(font, Vector2(0,66), hotkey, HORIZONTAL_ALIGNMENT_CENTER, 21, 16, Color("fff0be"))
 
-func setup(cast: Callable, skill_names: Array = NAMES, cast_times: Array = []) -> void:
+func setup(cast: Callable, skills: Array) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	offset_left = -162
 	offset_top = -106
 	offset_right = 162
 	offset_bottom = -16
-	if icons.is_empty():
-		for i in range(4):
-			icons.append(_render_icon(i))
-	for i in range(4):
+	for i in range(skills.size()):
+		var skill: Array = skills[i]
 		var slot := SpellButton.new()
-		slot.name = skill_names[i]
-		slot.art = icons[i]
+		slot.name = skill[Skills.NAME]
+		slot.art = _render_icon(skill[Skills.ICON],skill[Skills.COLOR])
 		slot.hotkey = str(i+1)
-		slot.tooltip_text = "%d  ·  %s   —   %d de mana\n%s" % [i+1, skill_names[i], COSTS[i], EFFECTS[i] if skill_names == NAMES else "Habilidade de classe"]
-		if cast_times.size()>i and cast_times[i]>0:
-			slot.tooltip_text += "\nPreparação: %.1f s" % cast_times[i]
-		else:
-			slot.tooltip_text += "\nInstantânea"
+		costs.append(int(skill[Skills.MANA]))
+		slot.tooltip_text = "%d · %s — %d mana\n%s\nAlcance: %.1f m · Recarga: %.1f s"%[i+1,skill[Skills.NAME],skill[Skills.MANA],skill[Skills.DESCRIPTION],skill[Skills.RANGE],skill[Skills.COOLDOWN]]
+		slot.tooltip_text += "\nPreparação: %.1f s"%skill[Skills.CAST] if skill[Skills.CAST]>0 else "\nInstantânea"
 		slot.size = Vector2(72,72)
-		slot.position = Vector2(9 + 78*i, 9)
+		slot.position = Vector2(9 + 78*i,9)
 		slot.pressed.connect(cast.bind(i))
 		add_child(slot)
 		buttons.append(slot)
 
 func refresh(cd: Array, mp: float) -> void:
 	for i in range(buttons.size()):
-		buttons[i].update_state(cd[i], mp < COSTS[i])
+		buttons[i].update_state(cd[i],mp<costs[i])
 
 func _draw() -> void:
 	var panel := StyleBoxFlat.new()

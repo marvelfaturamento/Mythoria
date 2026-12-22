@@ -18,6 +18,25 @@ func stride_width(hero,clip: Animation) -> float:
 		width += absf(left.x-right.x)
 	return width/32.0
 
+func knee_flex(hero,clip: Animation) -> float:
+	var rots := {}
+	var pos := {}
+	for t in clip.get_track_count():
+		var bone: int=hero.skeleton.find_bone(String(clip.track_get_path(t)).get_slice(":",1))
+		if bone<0: continue
+		if clip.track_get_type(t)==Animation.TYPE_ROTATION_3D: rots[bone]=t
+		elif clip.track_get_type(t)==Animation.TYPE_POSITION_3D: pos[bone]=t
+	var minimum := 180.0
+	for i in 32:
+		var poses: Array=hero._clip_pose(clip,clip.length*i/32.0,rots,pos)
+		for foot in hero.dance_feet:
+			var knee: int=hero.skeleton.get_bone_parent(foot)
+			var hip: int=hero.skeleton.get_bone_parent(knee)
+			var upper: Vector3=poses[knee].origin-poses[hip].origin
+			var lower: Vector3=poses[foot].origin-poses[knee].origin
+			minimum=minf(minimum,rad_to_deg(upper.angle_to(lower)))
+	return minimum
+
 func run():
 	var game=load("res://vale.tscn").instantiate()
 	root.add_child(game)
@@ -45,7 +64,10 @@ func run():
 		var width_before := stride_width(hero,source)
 		var width_after := stride_width(hero,hero.anim.get_animation(hero._names[StringName(state)]))
 		print(state," foot separation before=",width_before," after=",width_after)
-		assert(width_after<width_before*0.92 and width_after>width_before*0.55)
+		assert(width_after<width_before*0.96 and width_after>width_before*0.78)
+		var flex := knee_flex(hero,hero.anim.get_animation(hero._names[StringName(state)]))
+		print(state," min knee flex ",flex)
+		assert(flex>8.0)
 
 	for clip in ["Idle","Walk","Run","Backpedal","Jump","Fall","Land","Attack_Punch","MagicIdle","shared/Dance"]:
 		hero.play(StringName(clip),0.0)

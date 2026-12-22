@@ -614,9 +614,9 @@ func _calibrate_heavy_stride() -> void:
 			if bone<0: continue
 			if clip.track_get_type(t)==Animation.TYPE_POSITION_3D: positions[bone]=t
 			elif clip.track_get_type(t)==Animation.TYPE_ROTATION_3D: rotations[bone]=t
-		_refine_female_stride(clip,rotations,positions,0.74,0.35,0.35)
+		_refine_female_stride(clip,rotations,positions,0.87,0.14,0.82,12.0 if state==&"Idle" else 19.0)
 
-func _refine_female_stride(clip: Animation, rotations: Dictionary, positions: Dictionary, width := 0.70, lift_factor := 0.78, knee_forward := 0.92) -> void:
+func _refine_female_stride(clip: Animation, rotations: Dictionary, positions: Dictionary, width := 0.70, lift_factor := 0.78, knee_forward := 0.92, minimum_flex := 0.0) -> void:
 	var legs: Array = []
 	for i in 2:
 		var foot := dance_feet[i]
@@ -660,7 +660,12 @@ func _refine_female_stride(clip: Animation, rotations: Dictionary, positions: Di
 			target.x = center.x+(c.x-center.x)*width
 			target.y += lift
 			var direction := (target-a).normalized()
-			var length := clampf(target.distance_to(a),absf(l1-l2)+0.005,l1+l2-0.008)
+			var max_reach := l1+l2-0.008
+			if minimum_flex>0.0:
+				var swing_height := c.y-minf(poses[legs[0][2]].origin.y,poses[legs[1][2]].origin.y)
+				var bend := deg_to_rad(minimum_flex+clampf(swing_height/maxf(0.01,l1+l2),0.0,0.4)*35.0)
+				max_reach = minf(max_reach,sqrt(l1*l1+l2*l2+2.0*l1*l2*cos(bend)))
+			var length := clampf(target.distance_to(a),absf(l1-l2)+0.005,max_reach)
 			target = a+direction*length
 			var original_pole := b-a
 			original_pole = (original_pole-direction*original_pole.dot(direction)).normalized()

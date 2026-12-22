@@ -1,5 +1,9 @@
 # Mapa externo: instalação local a partir do ZIP original.
-/addons/
+/addons/*
+!/addons/pd_arcane_vfx/
+!/addons/glyphlux_fx/
+!/addons/edgeflux_fx/
+!/addons/blastlux_fx/
 /env models/
 /terrain mat/
 /terrain_Data/
