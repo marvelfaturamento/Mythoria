@@ -266,8 +266,8 @@ func glove():
 	var image = ImageTexture.create_from_image(img)
 	for shape in [Input.CURSOR_ARROW,Input.CURSOR_POINTING_HAND]:
 		Input.set_custom_mouse_cursor(image,shape,Vector2(3,2))
-	Input.set_custom_mouse_cursor(WorldIcons.icon("pouch",true),Input.CURSOR_CAN_DROP,Vector2(1,1))
-	Input.set_custom_mouse_cursor(WorldIcons.icon("flower",true),Input.CURSOR_HELP,Vector2(1,1))
+	Input.set_custom_mouse_cursor(WorldIcons.icon("pouch",true),Input.CURSOR_CAN_DROP,Vector2(8,5))
+	Input.set_custom_mouse_cursor(WorldIcons.icon("flower",true),Input.CURSOR_HELP,Vector2(8,5))
 	var pick := Image.new()
 	pick.load_svg_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36"><g transform="translate(6 4) scale(.82)"><path d="M7 32 25 10" stroke="#3a281b" stroke-width="7" stroke-linecap="round"/><path d="M7 32 25 10" stroke="#bd8754" stroke-width="4" stroke-linecap="round"/><path d="M5 9Q18-1 30 7L35 19 26 12Q17 6 5 9Z" fill="#b7c7d5" stroke="#263541" stroke-width="2"/></g><path d="M1 1 1 7 7 1Z" fill="#fff2c6" stroke="#392a22" stroke-width=".8"/></svg>')
 	Input.set_custom_mouse_cursor(ImageTexture.create_from_image(pick),Input.CURSOR_MOVE,Vector2(1,1))

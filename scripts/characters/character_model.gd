@@ -1304,6 +1304,38 @@ func _smooth_social_loop(clip: Animation) -> void:
 				clip.track_set_key_value(track,k,v.lerp(first,t))
 		clip.track_insert_key(track,end,first)
 
+# Keep the reach gesture but use a shallower squat for loot and herbs.
+# Apply only to the private pickup clip, never to the rig or running gait.
+func _shallow_pickup(clip: Animation) -> void:
+	var idle: Animation
+	if anim and _names.has(&"Idle") and anim.has_animation(_names[&"Idle"]):
+		idle=anim.get_animation(_names[&"Idle"])
+	for t in clip.get_track_count():
+		var path:=clip.track_get_path(t)
+		var bone:=skeleton.find_bone(String(path).get_slice(":",1))
+		if bone<0 or clip.track_get_key_count(t)==0: continue
+		var part:=_gait_bone(skeleton.get_bone_name(bone)).get_slice(".",0)
+		var kind:=clip.track_get_type(t)
+		var idle_track:=idle.find_track(path,kind) if idle else -1
+		if kind==Animation.TYPE_POSITION_3D and part=="Hips":
+			var standing: Vector3=clip.track_get_key_value(t,0)
+			if idle_track>=0: standing=idle.position_track_interpolate(idle_track,0.0)
+			for k in clip.track_get_key_count(t):
+				var pos: Vector3=clip.track_get_key_value(t,k)
+				pos.y=lerpf(standing.y,pos.y,0.58)
+				clip.track_set_key_value(t,k,pos)
+		elif kind==Animation.TYPE_ROTATION_3D:
+			var weight:=1.0
+			match part:
+				"Hips","UpperLeg","LowerLeg","Foot","Toes","Toe": weight=0.60
+				"Spine","Spine1","Chest","UpperChest","Neck","Head": weight=0.74
+				_: continue # Keep the hand and arm reaching motion as authored.
+			var standing: Quaternion=clip.track_get_key_value(t,0)
+			if idle_track>=0: standing=idle.rotation_track_interpolate(idle_track,0.0)
+			for k in clip.track_get_key_count(t):
+				var pose: Quaternion=clip.track_get_key_value(t,k)
+				clip.track_set_key_value(t,k,standing.slerp(pose,weight).normalized())
+
 func _install_shared_clip(state: StringName) -> bool:
 	var source := String(state).trim_prefix("shared/")
 	var clip: Animation
@@ -1316,6 +1348,7 @@ func _install_shared_clip(state: StringName) -> bool:
 	if source in GROUNDED_DANCES:
 		_dance_hips(clip)
 	else: _center_hips(clip)
+	if source=="Bend and pick up": _shallow_pickup(clip)
 	if female_profile and (source in GROUNDED_DANCES or source in STANDING_SOCIAL): _calibrate_female_dance(clip)
 	if source in GROUNDED_DANCES or source=="Arms folded": _smooth_social_loop(clip)
 	if not anim.has_animation_library(&"shared"):
@@ -1863,3 +1896,4 @@ func _update_tail(dt: float) -> void:
 				if diff.length()<0.15 and diff.length()>0.001: tail_points[i]=center+diff.normalized()*0.15
 			tail_points[i].y=maxf(tail_points[i].y,global_position.y+0.04)
 	_refresh_tail_mesh()
+

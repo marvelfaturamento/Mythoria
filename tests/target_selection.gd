@@ -78,7 +78,7 @@ func run():
 	var icons=load("res://scripts/ui/world_icons.gd")
 	for kind in ["pouch","flower"]:
 		var img:Image=icons.icon(kind,true).get_image()
-		assert(img.get_pixel(2,2).a>0.5 and img.get_pixel(2,12).a<0.1)
+		assert(img.get_pixel(9,6).a>0.5 and img.get_pixel(2,2).a<0.1)
 	print("TARGET_SELECTION_OK")
 	game.sun.free()
 	game.rain.free()
