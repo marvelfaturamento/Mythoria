@@ -1,0 +1,5 @@
+Modelos fornecidos pelo criador de Mythoria. Cidade medieval e cenário Asta: GLB fornecidos pelo usuário, malhas e texturas otimizadas para uso dentro do jogo.
+Boss A (Colosso de Ferro) e Boss B (Cavaleiro dos Espinhos):
+Rigged and animated with Marrow by bxzex (marrowrig.com)
+Free for personal and commercial projects: games, films, renders, ads, posts.
+These files are incorporated into the Mythoria game; not an independent asset pack.

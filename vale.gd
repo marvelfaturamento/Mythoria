@@ -11,6 +11,7 @@ const Model = preload("res://scripts/characters/character_model.gd")
 const Spells = preload("res://scripts/spell_bar.gd")
 const Forest = preload("res://scripts/maps/forest_map.gd")
 const ExpansionAssets = preload("res://scripts/maps/expansion_assets.gd")
+const Routine := preload("res://scripts/characters/npc_routine.gd")
 const NPCVisual = preload("res://scripts/characters/npc_model.gd")
 var forest: Forest
 var world_expansion: RefCounted
@@ -92,6 +93,7 @@ var sun = DirectionalLight3D.new()
 var ui = CanvasLayer.new()
 var mats = {}
 var mobs = []
+var residents: Array[Dictionary] = []
 var blocks = []
 var race = 0
 var dye = 1
@@ -485,25 +487,45 @@ func world():
 			p = _dry_spawn(p)
 			p.y = land_height(p.x,p.z)
 		var a = pivot(self,p)
-		if big: a.scale = Vector3.ONE*1.75
+		if big: a.scale = Vector3.ONE*2.1
 		var visual: NPCVisual
-		var kind: String="guardian" if big else ["orc","orc-female","skeleton-warrior","puglin"][initial_index%4]
-		if not big:
-			visual = _new_npc(a,kind)
-			if not visual: build_sentinel(a)
+		var kind: String="thorn-knight" if big else ["orc","orc-female","skeleton-warrior","puglin"][initial_index%4]
+		visual = _new_npc(a,kind)
+		if not visual: build_sentinel(a)
 		initial_index+=1
-		if big:
-			guardian(a)
-			a.scale = Vector3.ONE*2.27
 		var label = Label3D.new()
 		a.add_child(label)
 		label.position.y = 2.42
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		label.font_size = 40
 		label.modulate = Color("ffd8b1")
-		mobs.append({"node":a,"hp":240 if big else 60,"big":big,"wait":0.5,"label":label,"home":p,"stun":0.0,"visual":visual,"kind":kind,"action_wait":0.0})
+		mobs.append({"node":a,"hp":240 if big else 60,"big":big,"wait":0.5,"label":label,"home":p,"stun":0.0,"visual":visual,"kind":kind,"display_name":"Cavaleiro dos Espinhos" if big else "Sentinela","main_boss":big,"action_wait":0.0})
 
 	build_regional_encounters()
+	if world_expansion: spawn_world_boss(Vector2(548,174),"iron-colossus","Colosso de Ferro",520,7,2.35)
+
+func spawn_world_boss(q: Vector2,kind: String,name_text: String,max_hp: int,level: int,height_scale: float):
+	if not forest or not is_finite(forest.height(q.x,q.y)): return
+	var p:=_dry_spawn(Vector3(q.x,land_height(q.x,q.y),q.y))
+	var a:=Node3D.new()
+	add_child(a)
+	a.position=p
+	a.scale=Vector3.ONE*height_scale
+	var visual:=_new_npc(a,kind)
+	if not visual:
+		a.queue_free()
+		return
+	var label:=Label3D.new()
+	label.position.y=2.15
+	label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+	label.font_size=38
+	label.modulate=Color("ffd8b1")
+	a.add_child(label)
+	mobs.append({"node":a,"hp":max_hp,"max_hp":max_hp,"big":true,"main_boss":false,"wait":0.8,"label":label,"home":p,"stun":0.0,"visual":visual,"kind":kind,"display_name":name_text,"level":level,"action_wait":0.0})
+
+func register_resident(node: Node3D,visual,role: String,radius: float,service:=false):
+	if not is_instance_valid(visual): return
+	residents.append({"node":node,"visual":visual,"role":role,"home":node.global_position,"patrol_radius":radius,"service":service,"routine_left":randf_range(0.1,4.0)})
 
 func _dry_spawn(p: Vector3) -> Vector3:
 	if not forest or not forest.river or not is_finite(forest.river.surface_at(p)): return p
@@ -775,6 +797,13 @@ func build_regional_settlement():
 	build_forge(center + Vector2(0,-8))
 	build_merchant(center + Vector2(0,8))
 	build_quest_guard(center + Vector2(0,0))
+	for spec in [["villager",Vector2(-4,4)],["farmer",Vector2(-6,5)],["scout",Vector2(5,3)],["elf-ranger",Vector2(7,-4)]]:
+		var q: Vector2=center+spec[1]
+		if forest and not is_finite(forest.height(q.x,q.y)): continue
+		var npc: Node3D=pivot(self,Vector3(q.x,land_height(q.x,q.y),q.y))
+		var visual:=_new_npc(npc,spec[0])
+		if visual: register_resident(npc,visual,spec[0],3.0)
+		else: npc.queue_free()
 	var label := Label3D.new()
 	label.text = "Cidade de Âmbar"
 	label.font_size = 64
@@ -2199,6 +2228,8 @@ func damage(m,amount,visual := true):
 	if fury_time>0 or spirit_time>0: dmg = int(dmg*1.35)
 	stealth_time = 0.0
 	m.hp -= dmg
+	m["aggro"]=true
+	m["returning"]=false
 	if visual: ClassVFX.impact(self,m.node.global_position+Vector3.UP*0.9,Color("e9c1a0"),"physical")
 	notice.text = "Impacto    ·    %d de dano"%dmg
 	if m.hp<=0:
@@ -2219,8 +2250,8 @@ func damage(m,amount,visual := true):
 		m["loot_marker"] = marker
 		xp += 100 if m.big else 50
 		gear += 1
-		if m.big: boss = true
-		else: kills += 1
+		if m.get("main_boss",false): boss = true
+		elif not m.big: kills += 1
 		notice.text = "Criatura derrotada · clique direito para recolher"
 		if city_quest_stage == 1 and not m.big:
 			city_quest_kills = mini(5,city_quest_kills+1)
@@ -2612,6 +2643,7 @@ func _process(dt):
 	_tick_performance(dt)
 	if forest and forest.river: forest.river.tick(dt,hero.position)
 	refresh_mining_deposits()
+	for resident in residents: Routine.tick(self,resident,minf(dt,0.05))
 	if is_instance_valid(item_window) and item_mode!="bag" and (_cast_moving() and not (get_viewport().gui_get_focus_owner() is LineEdit)):
 		close_items()
 	if is_trade_open() and not trade_near(): close_items()
@@ -2922,9 +2954,9 @@ func receive_enemy_attack(amount: int, roll: float = -1.0) -> void:
 			if action_time<=0: animate_action(&"Hit_React",0.42,1.35)
 
 func enemy_attack(m, reach: float):
-	var magical:=reach>2.0
+	var magical: bool=m.get("kind","") in ["skeleton-mage","imp"]
 	var epoch:=combat_epoch
-	var amount:=16 if m.big else 7+maxi(0,int(m.get("level",1))-1)
+	var amount:=int(m.get("attack_damage",22 if m.get("kind","")=="iron-colossus" else 16)) if m.big else 7+maxi(0,int(m.get("level",1))-1)
 	if is_instance_valid(m.get("visual")):
 		m.visual.play_clip("Cast_Spell" if magical else "Attack_Punch",0.08,true)
 		m.action_wait=1.05 if magical else 0.7
@@ -2933,7 +2965,7 @@ func enemy_attack(m, reach: float):
 		glow_node.position=Vector3(0,1.0,0.4)
 		get_tree().create_timer(0.65).timeout.connect(func(): if is_instance_valid(glow_node): glow_node.queue_free())
 	get_tree().create_timer(0.58 if magical else 0.28).timeout.connect(func():
-		if menu or epoch!=combat_epoch or m.hp<=0 or hp<=0 or m.stun>0 or m.get("fear",0.0)>0 or hero.position.distance_to(m.node.position)>reach+0.45: return
+		if menu or epoch!=combat_epoch or m.hp<=0 or hp<=0 or m.stun>0 or m.get("fear",0.0)>0 or m.get("returning",false) or hero.position.distance_to(m.node.position)>reach+0.45: return
 		if magical:
 			var origin: Vector3=m.node.global_position+Vector3.UP*1.1
 			var dest:=hero.global_position+Vector3.UP*0.9
@@ -2959,8 +2991,8 @@ func enemies(dt):
 		var a = m.node
 		var diff = (p-a.position)*Vector3(1,0,1)
 		var d = diff.length()
-		if is_instance_valid(m.get("visual")): m.visual.animation_player.active = d < 40.0
-		m.label.text = ("Guardião das Raízes  ★  " if m.big else str(m.get("display_name","Sentinela"))+"  ")+str(m.hp)
+		if is_instance_valid(m.get("visual")): m.visual.animation_player.active = d < 58.0
+		m.label.text = str(m.get("display_name","Sentinela"))+("  ★  " if m.big else "  ")+str(m.hp)
 		m.label.visible = d<17 and not cam.is_position_behind(a.position) and cam.position.distance_to(a.position)>3.1
 		for status in ["fear","root","slow","poison"]:
 			m[status] = maxf(0.0,float(m.get(status,0.0))-dt)
@@ -2990,29 +3022,52 @@ func enemies(dt):
 			fighting = true
 			continue
 		m.label.modulate = Color("ffd8b1")
-		if not swimming and stealth_time<=0 and (d<6.25 or (d<15 and m.hp<enemy_max_hp(m))):
+		var home_distance: float=Vector2(a.position.x-m.home.x,a.position.z-m.home.z).length()
+		var leash:=30.0 if m.big else 19.0
+		var player_home: float=Vector2(p.x-m.home.x,p.z-m.home.z).length()
+		if home_distance>leash or (m.get("aggro",false) and (player_home>leash+4.0 or d>leash or swimming or stealth_time>0)):
+			m["returning"]=true
+			m["aggro"]=false
+		if m.get("returning",false):
+			if home_distance<0.8:
+				m["returning"]=false
+				m.hp=enemy_max_hp(m)
+				m["routine_left"]=0.0
+				if is_instance_valid(m.get("visual")): m.visual.play_clip("Idle")
+			else:
+				var stepped:=Routine.step(self,a,m.home,4.6,minf(dt,0.05),m.home,leash+2.0)
+				if is_instance_valid(m.get("visual")): m.visual.play_clip("Run" if stepped else "Idle")
+				if not stepped:
+					m["blocked_return"]=float(m.get("blocked_return",0.0))+dt
+					if m.blocked_return>4.0 and d>18.0:
+						a.position=m.home
+						m["blocked_return"]=0.0
+				else: m["blocked_return"]=0.0
+			continue
+		if not swimming and stealth_time<=0 and player_home<leash+4.0 and (d<6.25 or m.get("aggro",false) or (d<15 and m.hp<enemy_max_hp(m))):
+			m["aggro"]=true
 			fighting = true
 			a.rotation.y = atan2(diff.x,diff.z)
-			var enemy_range:=11.0 if m.get("kind","") in ["skeleton-mage","imp"] else 1.65
+			var enemy_range:=11.0 if m.get("kind","") in ["skeleton-mage","imp"] else (2.8 if m.big else 1.65)
 			if d>enemy_range:
 				if m.root>0:
 					m.label.text += "    ENRAIZADO"
 					if is_instance_valid(m.get("visual")): m.visual.play_clip("Idle")
 					continue
-				var next: Vector3 = a.position+diff.normalized()*dt*(1.1 if m.slow>0 else 2.25)
-				if forest and forest.river and is_finite(forest.river.surface_at(next)):
-					if is_instance_valid(m.get("visual")): m.visual.play_clip("Idle")
-					continue
-				a.position = next
-				a.position.y = (land_height(a.position.x,a.position.z) if forest else 0.0)+(0.0 if is_instance_valid(m.get("visual")) else absf(sin(clock*8))*0.12)
-				if is_instance_valid(m.get("visual")) and m.action_wait<=0: m.visual.play_clip("Walk")
+				if m.action_wait>0.0: continue
+				var pace:=2.0 if m.slow>0 else (4.4 if m.big else 5.0)
+				var stepped:=Routine.step(self,a,p,pace,minf(dt,0.05),m.home,leash)
+				if is_instance_valid(m.get("visual")):
+					m.visual.play_clip(("Walk" if m.slow>0 else "Run") if stepped else "CombatIdle")
+
 			else:
 				m.wait -= dt
 				if m.wait<=0:
 					m.wait=2.4 if enemy_range>2 else 1.55
 					enemy_attack(m,enemy_range)
 				elif is_instance_valid(m.get("visual")) and m.action_wait<=0: m.visual.play_clip("CombatIdle")
-		elif is_instance_valid(m.get("visual")) and m.action_wait<=0: m.visual.play_clip("Idle")
+		elif m.action_wait<=0:
+			Routine.tick(self,m,minf(dt,0.05),true)
 	if hp<=0:
 		combat_epoch += 1
 		_cancel_cast()
@@ -3035,7 +3090,7 @@ func update_target_hud():
 		if selected_target!=null and selected_target.hp<=0: selected_target=null
 		return
 	target_frame.show()
-	target_frame.heading.text="Guardião das Raízes" if target.big else str(target.get("display_name","Sentinela"))
+	target_frame.heading.text=str(target.get("display_name","Sentinela"))
 	target_frame.subtitle.text="Nv. %d%s"%[int(target.get("level",1))," · Elite" if target.big else ""]
 	target_frame.update_bar(target_frame.life,target.hp,enemy_max_hp(target),"Vida",Color("e56b66"))
 	if portrait_target!=target:
@@ -3043,15 +3098,12 @@ func update_target_hud():
 		var actor: Node3D=target.node
 		var head:=actor.to_global(Vector3(0,1.78,0))
 		var distance:=0.95*actor.scale.y
-		if target.big:
-			head=actor.to_global(Vector3(0,1.65,0.24))
-			distance=1.25*actor.scale.y
-		elif is_instance_valid(target.get("visual")):
+		if is_instance_valid(target.get("visual")):
 			var sk: Skeleton3D=target.visual.skeleton
 			var bone:=sk.find_bone("Head")
 			if bone>=0:
 				head=sk.to_global(sk.get_bone_global_pose(bone).origin)+Vector3.UP*0.10
-				distance=0.95
+				distance=0.95*actor.scale.y
 		target_frame.capture(actor,head,distance,Vector3.BACK)
 
 func update_hud():
@@ -3061,7 +3113,7 @@ func update_hud():
 	info.text = nick
 	title.text = "%s · Nv. %d"%[CLASSES[selected_class],1+int(xp/100)]
 	update_target_hud()
-	quest.text = "Sentinelas     %d / 4\nGuardião das Raízes     %d / 1\nRunas equipadas     %d"%[kills,int(boss),gear]
+	quest.text = "Sentinelas     %d / 4\nCavaleiro dos Espinhos     %d / 1\nRunas equipadas     %d"%[kills,int(boss),gear]
 	if boss and kills==4: notice.text = "Vitória! O Vale de Âmbar está livre.   •   F4   Novo herói"
 	spell_bar.refresh(cd,mp)
 
@@ -3095,6 +3147,10 @@ func face_point(point: Vector3):
 
 func register_npc(station: Node3D,npc: Node3D,kind: String,marker_height: float):
 	interaction_npcs.append({"station":station,"node":npc,"kind":kind})
+	for child in npc.get_children():
+		if child is NPCVisual:
+			register_resident(npc,child,kind,0.0,true)
+			break
 	if marker_height>0:
 		var marker := Label3D.new()
 		marker.position.y=marker_height
@@ -3158,7 +3214,7 @@ func pointer_action(pointer: Vector2) -> Dictionary:
 			result={"kind":"loot","entry":corpse}
 	var mob=mob_at(pointer)
 	if mob!=null:
-		var d := pointer_distance(pointer,mob.node.global_position+Vector3.UP*(1.4 if mob.big else 0.9),1.25 if mob.big else 0.85)
+		var d := pointer_distance(pointer,mob.node.global_position+Vector3.UP*(mob.node.scale.y*0.95 if mob.big else 0.9),mob.node.scale.y*0.85 if mob.big else 0.85)
 		if d<best: result={"kind":"attack","entry":mob}
 	return result
 
@@ -3272,10 +3328,10 @@ func mob_at(pointer: Vector2):
 	var nearest := INF
 	for m in mobs:
 		if m.hp <= 0 or not is_instance_valid(m.node): continue
-		var center: Vector3 = m.node.global_position + Vector3.UP * (1.4 if m.big else 0.9)
+		var center: Vector3 = m.node.global_position + Vector3.UP * (m.node.scale.y*0.95 if m.big else 0.9)
 		var along := (center-origin).dot(ray)
 		if along <= 0.0 or along >= nearest: continue
-		if (origin+ray*along).distance_to(center) < (1.25 if m.big else 0.85):
+		if (origin+ray*along).distance_to(center) < (m.node.scale.y*0.85 if m.big else 0.85):
 			best = m
 			nearest = along
 	return best
@@ -3392,12 +3448,12 @@ func take_corpse_all(m):
 	finish_corpse_loot(m)
 
 func enemy_max_hp(m) -> int:
-	return 240 if m.big else 60+12*maxi(0,int(m.get("level",1))-1)
+	return int(m.get("max_hp",240 if m.big else 60+12*maxi(0,int(m.get("level",1))-1)))
 
 func reset_enemy(m):
 	if is_instance_valid(m.get("loot_marker")):
 		m.loot_marker.queue_free()
-	for key in ["loot","loot_gold","loot_marker","respawn_at","fear","root","slow","poison","poison_tick","control_name"]:
+	for key in ["loot","loot_gold","loot_marker","respawn_at","fear","root","slow","poison","poison_tick","control_name","aggro","returning","routine","routine_goal","routine_left","blocked_return"]:
 		m.erase(key)
 	m.hp = enemy_max_hp(m)
 	m.node.position = m.home
@@ -3460,6 +3516,8 @@ func _new_npc(parent: Node3D,kind: String) -> NPCVisual:
 	var source := {"orc":"races/Orc_Male.glb","orc-female":"races/Orc_Female.glb","barbarian":"races/Orc_Male.glb","imp":"monsters/Imp.glb","puglin":"monsters/Puglin.glb","elf-ranger":"races/Elf_Male.glb","elf-female":"races/Elf_Female.glb"}
 	var alias := {"hooded-rogue":"hooded-ranger","skeleton-minion":"skeleton-warrior","skeleton-rogue":"skeleton-warrior"}
 	var path := "res://assets/npcs/"+str(alias.get(kind,kind))+"/model.glb"
+	if kind=="thorn-knight": path="res://assets/new_world/boss_b.glb"
+	elif kind=="iron-colossus": path="res://assets/new_world/boss_a.glb"
 	if source.has(kind) and FileAccess.file_exists(ExpansionAssets.ROOT+source[kind]):
 		path=ExpansionAssets.ROOT+source[kind]
 	if not FileAccess.file_exists(path): return null

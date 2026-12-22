@@ -6,6 +6,7 @@ var animation_player: AnimationPlayer
 var model: Node3D
 var library: AnimationLibrary
 var current := ""
+var native_player: AnimationPlayer
 var source_path := ""
 static var scene_cache: Dictionary = {}
 static var clip_cache: Dictionary = {}
@@ -36,6 +37,8 @@ func setup(path: String) -> bool:
 	current=""
 	add_child(model)
 	skeleton=rigs[0]
+	native_player=model.find_child("AnimationPlayer",true,false) as AnimationPlayer
+	if is_instance_valid(native_player): native_player.stop();native_player.active=false
 	animation_player=AnimationPlayer.new()
 	animation_player.name="NPCAnimations"
 	model.add_child(animation_player)
@@ -52,7 +55,9 @@ func play_clip(name: String, blend := 0.15, restart := false) -> bool:
 		var key := source_path+"|"+name
 		var clip: Animation = clip_cache.get(key)
 		if not clip:
-			clip = Shared.retarget(source,skeleton,animation_player)
+			if name=="Run" and is_instance_valid(native_player) and native_player.has_animation("Jog"):
+				clip=Shared._retarget_from("Jog",skeleton,animation_player,native_player,skeleton)
+			if not clip: clip = Shared.retarget(source,skeleton,animation_player)
 			if clip: clip_cache[key]=clip
 		if not clip: return false
 		if name in ["Idle","Walk","Run","CombatIdle","Backpedal"]: clip.loop_mode=Animation.LOOP_LINEAR

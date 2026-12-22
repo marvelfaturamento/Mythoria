@@ -1,6 +1,7 @@
 extends RefCounted
 ## Continuous eastward expansion of Forest-Godot4. Generated in memory; never
 ## overwrites the downloaded terrain region or its saved resources.
+const NewWorld = preload("res://scripts/maps/new_world.gd")
 const Assets = preload("res://scripts/maps/expansion_assets.gd")
 const Collision = preload("res://scripts/world_collision.gd")
 const Roads = preload("res://scripts/maps/region_roads.gd")
@@ -17,6 +18,7 @@ var centers: Array[Vector2] = [CITY_A,CITY_B]
 var towns: Array[Node3D] = []
 var bridge_route: PackedVector2Array
 var residents: Array[Node3D] = []
+var imported_worlds: Array[Node3D] = []
 
 func setup(game: Node3D, map) -> bool:
 	parent=game
@@ -77,6 +79,7 @@ func setup(game: Node3D, map) -> bool:
 	# All generated roads after the crossing are graded and contiguous.
 	_town(CITY_A,"Vila de Cedro",false)
 	_town(CITY_B,"Fortaleza de Ferro",true)
+	_imported_locations()
 	_scenery()
 	_spawn_encounters()
 	_sign(Vector2(270,178),"Vila de Cedro  →")
@@ -96,6 +99,8 @@ func _height(x:float,z:float)->float:
 	var h:=base+peaks+ridges
 	for c in centers:
 		h=lerpf(h,20.0 if c==CITY_A else 22.0,1.0-smoothstep(33.0,49.0,p.distance_to(c)))
+	for c in [NewWorld.CITY,NewWorld.SANCTUARY]:
+		h=lerpf(h,22.0,1.0-smoothstep(25.0,40.0,p.distance_to(c)))
 	# Flatten the valley floor of the mountain road without flattening peaks.
 	var d:=_distance_to_route(p,PackedVector2Array(HIGHWAY))
 	var road_h:=20.0+2.0*smoothstep(400.0,620.0,x)
@@ -210,8 +215,10 @@ func _town(center:Vector2,label:String,fort:bool):
 		var npc:=Node3D.new()
 		town.add_child(npc)
 		npc.position=_ground(center+spec[1])
-		if parent._new_npc(npc,spec[0]):
+		var visual=parent._new_npc(npc,spec[0])
+		if visual:
 			residents.append(npc)
+			parent.register_resident(npc,visual,spec[0],4.0)
 			_label(npc,spec[2],2.5,35)
 		else: npc.queue_free()
 	parent.build_merchant(center+Vector2(-5,10))
@@ -220,6 +227,30 @@ func _town(center:Vector2,label:String,fort:bool):
 	town.add_child(anchor)
 	anchor.position=_ground(center)
 	_label(anchor,label,4.7,72)
+
+func _imported_locations():
+	var city:=NewWorld.build(parent,"CidadeDasMuralhas","cidade.glb",NewWorld.CITY,62.0,2.7,PI)
+	var sanctuary:=NewWorld.build(parent,"SantuarioDosPortais","santuario.glb",NewWorld.SANCTUARY,45.0,1.3,PI)
+	if city:
+		imported_worlds.append(city)
+		_paint_route(PackedVector2Array([CITY_B+Vector2(0,30),Vector2(670,184),Vector2(670,187)]),3.0)
+		_sign(Vector2(670,181),"Cidade das Muralhas  ↑")
+		# A road-side group and traders stay outside the monolithic city mesh.
+		for spec in [["villager",Vector2(-11,-24),"Morador"],["farmer",Vector2(-7,-24),"Coletor"],["elf-ranger",Vector2(8,-25),"Guarda"],["scout",Vector2(12,-25),"Patrulheiro"]]:
+			var npc:=Node3D.new()
+			parent.add_child(npc)
+			npc.global_position=_ground(NewWorld.CITY+spec[1])
+			var visual=parent._new_npc(npc,spec[0])
+			if visual:
+				residents.append(npc)
+				parent.register_resident(npc,visual,spec[0],2.5)
+				_label(npc,spec[2],2.5,35)
+			else: npc.queue_free()
+	if sanctuary:
+		imported_worlds.append(sanctuary)
+		_paint_route(PackedVector2Array([Vector2(720,144),Vector2(730,164),Vector2(730,185)]),2.5)
+		_sign(Vector2(730,181),"Santuário dos Portais  ↑")
+	data.update_maps()
 
 func _wall(town:Node3D,p:Vector2,size:Vector3):
 	var m:=MeshInstance3D.new()
@@ -251,7 +282,7 @@ func _scenery():
 	for i in range(180):
 		var p:=Vector2(rng.randf_range(285,748),rng.randf_range(10,245))
 		if _distance_to_route(p,highway)<10.0: continue
-		if p.distance_to(CITY_A)<50 or p.distance_to(CITY_B)<50: continue
+		if p.distance_to(CITY_A)<50 or p.distance_to(CITY_B)<50 or p.distance_to(NewWorld.CITY)<43 or p.distance_to(NewWorld.SANCTUARY)<34: continue
 		var id:="Pine_%d.gltf"%rng.randi_range(1,5) if p.x>435 and p.x<565 else "CommonTree_%d.gltf"%rng.randi_range(1,5)
 		Assets.spawn(parent,"nature",id,_ground(p),rng.randf_range(4.0,8.5),rng.randf_range(0,TAU))
 	for i in range(55):
