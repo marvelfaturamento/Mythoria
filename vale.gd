@@ -109,6 +109,9 @@ var hold_left = false
 var hold_right = false
 var combat_target = null
 var selected_target = null
+var selected_npc: Dictionary = {}
+var selection_ring: MeshInstance3D
+var selection_material: StandardMaterial3D
 var portrait_target = null
 var player_frame: UnitFrame
 var target_frame: UnitFrame
@@ -266,8 +269,8 @@ func glove():
 	Input.set_custom_mouse_cursor(WorldIcons.icon("pouch",true),Input.CURSOR_CAN_DROP,Vector2(1,1))
 	Input.set_custom_mouse_cursor(WorldIcons.icon("flower",true),Input.CURSOR_HELP,Vector2(1,1))
 	var pick := Image.new()
-	pick.load_svg_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36"><path d="M7 32 25 10" stroke="#3a281b" stroke-width="7" stroke-linecap="round"/><path d="M7 32 25 10" stroke="#bd8754" stroke-width="4" stroke-linecap="round"/><path d="M5 9Q18-1 30 7L35 19 26 12Q17 6 5 9Z" fill="#b7c7d5" stroke="#263541" stroke-width="2"/></svg>')
-	Input.set_custom_mouse_cursor(ImageTexture.create_from_image(pick),Input.CURSOR_MOVE,Vector2(6,8))
+	pick.load_svg_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36"><g transform="translate(6 4) scale(.82)"><path d="M7 32 25 10" stroke="#3a281b" stroke-width="7" stroke-linecap="round"/><path d="M7 32 25 10" stroke="#bd8754" stroke-width="4" stroke-linecap="round"/><path d="M5 9Q18-1 30 7L35 19 26 12Q17 6 5 9Z" fill="#b7c7d5" stroke="#263541" stroke-width="2"/></g><path d="M1 1 1 7 7 1Z" fill="#fff2c6" stroke="#392a22" stroke-width=".8"/></svg>')
+	Input.set_custom_mouse_cursor(ImageTexture.create_from_image(pick),Input.CURSOR_MOVE,Vector2(1,1))
 
 func guardian(a):
 	for child in a.get_children(): child.queue_free()
@@ -1304,6 +1307,7 @@ func load_portraits():
 			atlas_texture = ImageTexture.create_from_image(image)
 
 func creation():
+	clear_selection()
 	cancel_gather()
 	combat_epoch += 1
 	_cancel_cast()
@@ -1597,6 +1601,7 @@ func play():
 	combat_epoch += 1
 	combat_target = null
 	selected_target=null
+	selected_npc={}
 	portrait_target=null
 	combat_time = 0.0
 	if not menu or not hero or entry.disabled: return
@@ -1794,10 +1799,13 @@ func _input(e):
 			if e.pressed and not (get_viewport().gui_get_hovered_control() is Button):
 				close_social_menu()
 	if e is InputEventMouseMotion and (hold_left or hold_right):
-		yaw -= e.relative.x*0.004
 		moved += e.relative.length()
-		if hold_right: face = yaw
-		pitch = clampf(pitch+e.relative.y*0.004,-0.08,1.14)
+		if Input.mouse_mode==Input.MOUSE_MODE_VISIBLE and moved>=6:
+			Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
+		if moved>=6 or hold_right:
+			yaw -= e.relative.x*0.004
+			if hold_right: face = yaw
+			pitch = clampf(pitch+e.relative.y*0.004,-0.08,1.14)
 	if e is InputEventMouseButton:
 		if e.pressed and (get_viewport().gui_get_hovered_control() is Button or get_viewport().gui_get_hovered_control() is ProgressBar): return
 		if e.pressed and e.button_index==MOUSE_BUTTON_RIGHT and not (hold_left or hold_right) and interact_pointer(e.position):
@@ -1810,28 +1818,19 @@ func _input(e):
 			if e.pressed and not (hold_left or hold_right):
 				moved = 0
 				pointer_origin = e.position
-				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-			elif e.pressed: moved = 10
-			var attack = not e.pressed and right and hold_right and not hold_left and moved<6
+				if right: Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			elif e.pressed:
+				moved = 10
+				Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
+			var click = not e.pressed and (hold_right if right else hold_left) and not (hold_left if right else hold_right) and moved<6
 			if right: hold_right = e.pressed
 			else: hold_left = e.pressed
 			if not hold_left and not hold_right and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 				get_viewport().warp_mouse(pointer_origin)
-			if attack:
-				if is_instance_valid(item_window) and item_mode!="bag": close_items()
-				var picked = mob_at(pointer_origin)
-				if picked != null:
-					combat_target = picked
-					selected_target=picked
-					update_target_hud()
-					combat_time = 12.0
-					face_enemy(picked)
-					if hero.position.distance_to(picked.node.position) <= attack_range(): basic_attack()
-					else: notice.text = "Alvo selecionado · aproxime-se"
-				else:
-					var corpse = corpse_at(pointer_origin)
-					if corpse != null: open_corpse_loot(corpse)
+			if click:
+				if right: interact_pointer(pointer_origin)
+				else: select_pointer(pointer_origin)
 	if e is InputEventKey and e.pressed and not e.echo:
 		if get_viewport().gui_get_focus_owner() is LineEdit and e.keycode!=KEY_ESCAPE: return
 		match e.keycode:
@@ -1848,8 +1847,7 @@ func _input(e):
 				bag_search = ""
 				toggle_items("bag")
 			KEY_ESCAPE:
-				selected_target=null
-				combat_target=null
+				clear_selection()
 				cancel_gather()
 				_cancel_cast("Magia cancelada")
 				close_social_menu()
@@ -2233,6 +2231,8 @@ func damage(m,amount,visual := true):
 	if visual: ClassVFX.impact(self,m.node.global_position+Vector3.UP*0.9,Color("e9c1a0"),"physical")
 	notice.text = "Impacto    ·    %d de dano"%dmg
 	if m.hp<=0:
+		if combat_target==m: combat_target=null
+		if selected_target==m: clear_selection()
 		m["respawn_at"] = clock + (180.0 if m.big else 75.0)
 		m["loot"] = item_loot(m.big)
 		m["loot_gold"] = 35 if m.big else randi_range(4,12)
@@ -2472,6 +2472,7 @@ func _skill_targets(spec: Array,target = null) -> Array:
 	if delivery=="self": return []
 	var radius: float = spec[Skills.RANGE]
 	if delivery in ["area","melee_area","ranged_area"]: return enemies_in_range(radius,true)
+	if not selected_npc.is_empty() and target==null: return []
 	var chosen = target if target!=null else (selected_target if selected_target!=null and selected_target.hp>0 else combat_target)
 	if chosen!=null and chosen.hp>0:
 		return [chosen] if hero.position.distance_to(chosen.node.position)<=radius else []
@@ -2508,6 +2509,7 @@ func cast(i, charged := false, target = null):
 	if not victims.is_empty():
 		face_enemy(victims[0])
 		combat_target = victims[0]
+		selected_npc={}
 		selected_target=victims[0]
 		combat_time = 12.0
 	if mode=="dash":
@@ -2678,8 +2680,7 @@ func _process(dt):
 		if respawn_time<=0:
 			hero.position = spawn_point
 			if selected_class==0: mp=0
-			selected_target=null
-			combat_target=null
+			clear_selection()
 			vy = 0
 			grounded = true
 			_reset_swimming()
@@ -2693,6 +2694,7 @@ func _process(dt):
 		return
 	combat_time = maxf(0.0,combat_time-dt)
 	if combat_target != null and (combat_target.hp <= 0 or combat_time <= 0): combat_target = null
+	update_selection_ring()
 	if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE:
 		var cursor := world_cursor(get_viewport().get_mouse_position())
 		if cursor != last_game_cursor:
@@ -3081,29 +3083,107 @@ func enemies(dt):
 		if not fighting and combat_target==null: mp=maxf(0,mp-dt*3)
 	else: mp=minf(100,mp+dt*(10.0 if selected_class==4 else 7.0 if selected_class==3 else 5.0))
 
+func clear_selection():
+	selected_target=null
+	selected_npc={}
+	combat_target=null
+	portrait_target=null
+	if is_instance_valid(selection_ring): selection_ring.hide()
+	if is_instance_valid(target_frame): target_frame.hide()
+
+func select_mob(m: Dictionary,attack: bool):
+	if m.hp<=0 or not is_instance_valid(m.node): return
+	if selected_target!=m:
+		_cancel_cast()
+		combat_target=null
+	if is_instance_valid(item_window) and item_mode!="bag": close_items()
+	cancel_gather()
+	stop_social()
+	selected_npc={}
+	selected_target=m
+	if attack:
+		combat_target=m
+		combat_time=12.0
+		face_enemy(m)
+	update_target_hud()
+	update_selection_ring()
+	if attack:
+		if hero.position.distance_to(m.node.position)<=attack_range(): basic_attack()
+		else: notice.text="Alvo selecionado · aproxime-se"
+
+func select_npc(entry: Dictionary):
+	if not is_instance_valid(entry.get("node")): return
+	if selected_npc.get("node")!=entry.node:
+		_cancel_cast()
+		if is_instance_valid(item_window) and item_mode!="bag": close_items()
+	selected_target=null
+	combat_target=null
+	selected_npc=entry
+	update_target_hud()
+	update_selection_ring()
+
+func npc_title(entry: Dictionary) -> String:
+	var role: String=entry.get("kind",entry.get("role","villager"))
+	return {"forge":"Ferreiro de Âmbar","merchant":"Mercador de Âmbar","guard":"Capitão de Âmbar","villager":"Morador","farmer":"Coletor","scout":"Patrulheiro","elf-ranger":"Guarda","miller":"Moleiro"}.get(role,role.capitalize())
+
+func selection_actor() -> Node3D:
+	if not selected_npc.is_empty() and is_instance_valid(selected_npc.get("node")): return selected_npc.node
+	if selected_target!=null and selected_target.hp>0 and is_instance_valid(selected_target.get("node")): return selected_target.node
+	return null
+
+func update_selection_ring():
+	var actor:=selection_actor()
+	if not is_instance_valid(actor) or not actor.is_visible_in_tree() or menu:
+		if is_instance_valid(selection_ring): selection_ring.hide()
+		return
+	if not is_instance_valid(selection_ring):
+		selection_ring=MeshInstance3D.new()
+		var mesh:=TorusMesh.new()
+		mesh.inner_radius=0.65
+		mesh.outer_radius=0.70
+		selection_ring.mesh=mesh
+		selection_ring.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		selection_material=StandardMaterial3D.new()
+		selection_material.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+		selection_ring.material_override=selection_material
+		add_child(selection_ring)
+	selection_material.albedo_color=Color("65e5a1") if not selected_npc.is_empty() else Color("ef7766")
+	selection_ring.global_position=actor.global_position+Vector3.UP*0.055
+	selection_ring.scale=Vector3(maxf(1.0,actor.scale.x),0.35,maxf(1.0,actor.scale.z))
+	selection_ring.show()
+
 func update_target_hud():
 	if not is_instance_valid(target_frame): return
-	var target=selected_target if selected_target!=null else combat_target
-	if target==null or target.hp<=0 or not is_instance_valid(target.node):
-		target_frame.hide()
-		portrait_target=null
-		if selected_target!=null and selected_target.hp<=0: selected_target=null
+	var friendly:=not selected_npc.is_empty()
+	if not friendly and selected_target==null and combat_target!=null and combat_target.hp>0: selected_target=combat_target
+	var target=selected_npc if friendly else selected_target
+	var actor:=selection_actor()
+	if not is_instance_valid(actor):
+		clear_selection()
 		return
 	target_frame.show()
-	target_frame.heading.text=str(target.get("display_name","Sentinela"))
-	target_frame.subtitle.text="Nv. %d%s"%[int(target.get("level",1))," · Elite" if target.big else ""]
-	target_frame.update_bar(target_frame.life,target.hp,enemy_max_hp(target),"Vida",Color("e56b66"))
-	if portrait_target!=target:
-		portrait_target=target
-		var actor: Node3D=target.node
+	target_frame.life.visible=not friendly
+	if friendly:
+		target_frame.heading.text=npc_title(selected_npc)
+		target_frame.subtitle.text="NPC · Amigável"
+	else:
+		target_frame.heading.text=str(target.get("display_name","Sentinela"))
+		target_frame.subtitle.text="Nv. %d%s"%[int(target.get("level",1))," · Elite" if target.big else ""]
+		target_frame.update_bar(target_frame.life,target.hp,enemy_max_hp(target),"Vida",Color("e56b66"))
+	if portrait_target!=actor:
+		portrait_target=actor
 		var head:=actor.to_global(Vector3(0,1.78,0))
 		var distance:=0.95*actor.scale.y
-		if is_instance_valid(target.get("visual")):
-			var sk: Skeleton3D=target.visual.skeleton
+		var visual=target.get("visual")
+		if not is_instance_valid(visual):
+			for child in actor.get_children():
+				if child is NPCVisual:
+					visual=child
+					break
+		if is_instance_valid(visual):
+			var sk: Skeleton3D=visual.skeleton
 			var bone:=sk.find_bone("Head")
-			if bone>=0:
-				head=sk.to_global(sk.get_bone_global_pose(bone).origin)+Vector3.UP*0.10
-				distance=0.95*actor.scale.y
+			if bone>=0: head=sk.to_global(sk.get_bone_global_pose(bone).origin)+Vector3.UP*0.10
 		target_frame.capture(actor,head,distance,Vector3.BACK)
 
 func update_hud():
@@ -3182,17 +3262,31 @@ func pointer_distance(pointer: Vector2,center: Vector3,radius: float) -> float:
 	if not hit.is_empty(): return INF
 	return along
 
+func actor_pointer_distance(pointer: Vector2,actor: Node3D) -> float:
+	var scale_y:=maxf(0.75,actor.scale.y)
+	var torso:=pointer_distance(pointer,actor.global_position+Vector3.UP*scale_y*0.9,0.76*scale_y)
+	var head:=pointer_distance(pointer,actor.global_position+Vector3.UP*scale_y*1.55,0.45*scale_y)
+	return minf(torso,head)
+
 func pointer_action(pointer: Vector2) -> Dictionary:
 	if menu or not is_instance_valid(hero): return {}
 	var best := INF
 	var result: Dictionary={}
 	for entry in interaction_npcs:
 		var n: Node3D=entry.node
-		if not is_instance_valid(n) or hero.global_position.distance_to(entry.station.global_position)>4.0: continue
-		var d := pointer_distance(pointer,n.global_position+Vector3.UP*1.0,0.95)
+		if not is_instance_valid(n) or not n.is_visible_in_tree(): continue
+		var d:=actor_pointer_distance(pointer,n)
 		if d<best:
 			best=d
 			result={"kind":"npc","entry":entry}
+	for entry in residents:
+		if entry.get("service",false): continue
+		var n: Node3D=entry.node
+		if not is_instance_valid(n) or not n.is_visible_in_tree(): continue
+		var d:=actor_pointer_distance(pointer,n)
+		if d<best:
+			best=d
+			result={"kind":"resident","entry":entry}
 	for herb in herb_nodes:
 		if clock<float(herb.ready_at) or hero.global_position.distance_to(herb.node.global_position)>45.0: continue
 		var d := pointer_distance(pointer,herb.node.global_position+Vector3.UP*0.75,0.8)
@@ -3206,16 +3300,18 @@ func pointer_action(pointer: Vector2) -> Dictionary:
 			if d<best:
 				best=d
 				result={"kind":"mine","entry":deposit}
-	var corpse=corpse_at(pointer)
-	if corpse!=null and hero.global_position.distance_to(corpse.node.global_position)<=3.5:
-		var d := pointer_distance(pointer,corpse.node.global_position+Vector3.UP*0.35,1.4 if not corpse.big else 2.5)
-		if d<best:
-			best=d
-			result={"kind":"loot","entry":corpse}
-	var mob=mob_at(pointer)
-	if mob!=null:
-		var d := pointer_distance(pointer,mob.node.global_position+Vector3.UP*(mob.node.scale.y*0.95 if mob.big else 0.9),mob.node.scale.y*0.85 if mob.big else 0.85)
-		if d<best: result={"kind":"attack","entry":mob}
+	for m in mobs:
+		if not is_instance_valid(m.node) or not m.node.is_visible_in_tree(): continue
+		if m.hp>0:
+			var d:=actor_pointer_distance(pointer,m.node)
+			if d<best:
+				best=d
+				result={"kind":"attack","entry":m}
+		elif m.has("loot") and (not m.loot.is_empty() or m.loot_gold>0):
+			var d:=pointer_distance(pointer,m.node.global_position+Vector3.UP*0.35,1.1 if not m.big else 2.0)
+			if d<best:
+				best=d
+				result={"kind":"loot","entry":m}
 	return result
 
 func world_cursor(pointer: Vector2) -> int:
@@ -3226,12 +3322,28 @@ func world_cursor(pointer: Vector2) -> int:
 		"herb": return Input.CURSOR_HELP
 		"mine": return Input.CURSOR_MOVE
 		"attack": return Input.CURSOR_CROSS
+		"resident": return Input.CURSOR_POINTING_HAND
 	return Input.CURSOR_ARROW
+
+func select_pointer(pointer: Vector2) -> bool:
+	var picked:=pointer_action(pointer)
+	match picked.get("kind",""):
+		"attack": select_mob(picked.entry,false)
+		"npc","resident": select_npc(picked.entry)
+		"": clear_selection()
+		_: return false
+	return true
 
 func interact_pointer(pointer: Vector2) -> bool:
 	var target := pointer_action(pointer)
 	match target.get("kind",""):
-		"npc": open_npc_dialog(target.entry)
+		"attack": select_mob(target.entry,true)
+		"npc":
+			select_npc(target.entry)
+			if hero.global_position.distance_to(target.entry.station.global_position)<=4.0:
+				open_npc_dialog(target.entry)
+			else: notice.text="Aproxime-se para conversar"
+		"resident": select_npc(target.entry)
 		"loot": open_corpse_loot(target.entry)
 		"herb","mine": start_gather(target.kind,target.entry)
 		_: return false
@@ -3527,3 +3639,4 @@ func _new_npc(parent: Node3D,kind: String) -> NPCVisual:
 		visual.free()
 		return null
 	return visual
+
