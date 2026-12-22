@@ -31,7 +31,7 @@ var female_profile := false
 var human_female := false
 var uses_female_motion := false
 var heavy_gait := false
-const HEAVY_GAIT_RATE := 0.90
+const HEAVY_GAIT_RATE := 0.74
 const FEMALE_RUN_RATE := 0.94
 var base_scene_y := 0.0
 var dance_support := -1
@@ -153,6 +153,7 @@ func setup(race_id: String, sex: String) -> bool:
 		if female_profile:
 			_calibrate_female_motion()
 			uses_female_motion = _install_female_motion()
+		if heavy_gait: _calibrate_heavy_stride()
 		_build_reverse_walk()
 		_build_strafe(&"TurnLeft", -1.0)
 		_build_strafe(&"TurnRight", 1.0)
@@ -602,7 +603,20 @@ func _calibrate_sprint(clip: Animation) -> void:
 
 # Solve both legs in the rig's own geometry, rather than scaling Euler
 # angles near the sprint's deep knee flexion (which can flip at 90 degrees).
-func _refine_female_stride(clip: Animation, rotations: Dictionary, positions: Dictionary) -> void:
+func _calibrate_heavy_stride() -> void:
+	for state in [&"Idle",&"Walk",&"Run"]:
+		if not _names.has(state): continue
+		var clip := anim.get_animation(_names[state])
+		var rotations := {}
+		var positions := {}
+		for t in clip.get_track_count():
+			var bone := skeleton.find_bone(String(clip.track_get_path(t)).get_slice(":",1))
+			if bone<0: continue
+			if clip.track_get_type(t)==Animation.TYPE_POSITION_3D: positions[bone]=t
+			elif clip.track_get_type(t)==Animation.TYPE_ROTATION_3D: rotations[bone]=t
+		_refine_female_stride(clip,rotations,positions,0.74,0.35,0.35)
+
+func _refine_female_stride(clip: Animation, rotations: Dictionary, positions: Dictionary, width := 0.70, lift_factor := 0.78, knee_forward := 0.92) -> void:
 	var legs: Array = []
 	for i in 2:
 		var foot := dance_feet[i]
@@ -631,7 +645,7 @@ func _refine_female_stride(clip: Animation, rotations: Dictionary, positions: Di
 		var center: Vector3 = poses[hip_root].origin
 		# Reduce the support leg's vertical excursion while retaining the
 		# natural swing/flight phase and the full forward stride.
-		var lift := (heights[k]-average)*0.78
+		var lift := (heights[k]-average)*lift_factor
 		for i in 2:
 			var hip: int = legs[i][0]
 			var knee: int = legs[i][1]
@@ -643,7 +657,7 @@ func _refine_female_stride(clip: Animation, rotations: Dictionary, positions: Di
 			var l2 := b.distance_to(c)
 			if minf(l1,l2)<0.01: continue
 			var target := c
-			target.x = center.x+(c.x-center.x)*0.70
+			target.x = center.x+(c.x-center.x)*width
 			target.y += lift
 			var direction := (target-a).normalized()
 			var length := clampf(target.distance_to(a),absf(l1-l2)+0.005,l1+l2-0.008)
@@ -656,7 +670,7 @@ func _refine_female_stride(clip: Animation, rotations: Dictionary, positions: Di
 			var toe := dance_toes[i]
 			var forward := skeleton.get_bone_global_rest(toe).origin.z-skeleton.get_bone_global_rest(foot).origin.z if toe>=0 else 1.0
 			if pole.z*forward<0.0: pole = -pole
-			pole = (pole*0.92+original_pole*0.08).normalized()
+			pole = (pole*knee_forward+original_pole*(1.0-knee_forward)).normalized()
 			if pole.length_squared()<0.001: continue
 			var along := (l1*l1+length*length-l2*l2)/(2.0*length)
 			var new_knee := a+direction*along+pole*sqrt(maxf(0.0,l1*l1-along*along))

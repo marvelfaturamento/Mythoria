@@ -107,6 +107,14 @@ var pitch = 0.3
 var zoom = 6.0
 var vy = 0.0
 var grounded := true
+const BREATH_MAX := 30.0
+var swimming := false
+var underwater := false
+var breath := BREATH_MAX
+var dive_depth := 0.0
+var breath_panel: Panel
+var breath_progress: ProgressBar
+var breath_label: Label
 const GROUND_SNAP := 0.40
 var clock = 0.0
 var hp = 120.0
@@ -458,6 +466,7 @@ func world():
 		var big = p.z==-30
 		if forest:
 			p += spawn_point
+			p = _dry_spawn(p)
 			p.y = land_height(p.x,p.z)
 		var a = pivot(self,p)
 		if big: a.scale = Vector3.ONE*1.75
@@ -479,6 +488,17 @@ func world():
 
 	build_regional_encounters()
 
+func _dry_spawn(p: Vector3) -> Vector3:
+	if not forest or not forest.river or not is_finite(forest.river.surface_at(p)): return p
+	for radius in range(2,32,2):
+		for i in range(16):
+			var angle := i*TAU/16.0
+			var q := p+Vector3(cos(angle),0,sin(angle))*radius
+			if is_finite(forest.height(q.x,q.z)) and not is_finite(forest.river.surface_at(q)):
+				q.y = land_height(q.x,q.z)
+				return q
+	return p
+
 func build_regional_encounters():
 	var regions = preload("res://scripts/maps/expansion_regions.gd")
 	var origin := Vector2(spawn_point.x,spawn_point.z)
@@ -492,7 +512,7 @@ func build_regional_encounters():
 				if q.x < Forest.MIN_COORD+3 or q.x > Forest.MAX_COORD-3 or q.y < Forest.MIN_COORD+3 or q.y > Forest.MAX_COORD-3: continue
 				if not is_finite(forest.height(q.x,q.y)): continue
 			elif absf(q.x)>85 or absf(q.y)>85: continue
-			var p := Vector3(q.x,land_height(q.x,q.y),q.y)
+			var p := _dry_spawn(Vector3(q.x,land_height(q.x,q.y),q.y))
 			if p.distance_to(spawn_point)<20: continue
 			var a = pivot(self,p)
 			var kind: String = population[i%population.size()]
@@ -513,6 +533,7 @@ func build_herbs():
 	for i in range(24):
 		var q := Vector2(spawn_point.x,spawn_point.z)+Vector2(rng.randf_range(-30,55),rng.randf_range(-35,35))
 		if forest and not is_finite(forest.height(q.x,q.y)): continue
+		if forest and forest.river and is_finite(forest.river.surface_at(Vector3(q.x,0,q.y))): continue
 		if not forest and (absf(q.x)>85 or absf(q.y)>85): continue
 		var plant := Node3D.new()
 		add_child(plant)
@@ -1421,6 +1442,7 @@ func play():
 	# gameplay when the player clicks an emote for the first time.
 	if hero.uses_shared_gait:
 		for action in SOCIAL_ACTIONS: hero.prepare_clip(StringName("shared/"+action[1]))
+		for clip in [&"shared/Swim forward",&"shared/Tread water"]: hero.prepare_clip(clip)
 	hud_elapsed = 0.0
 	last_clouds = -1.0
 	last_game_cursor = -1
@@ -1463,6 +1485,7 @@ func play():
 	mp = 100
 	vy = 0
 	grounded = true
+	_reset_swimming()
 	xp = 0
 	gear = 0
 	kills = 0
@@ -1506,6 +1529,34 @@ func play():
 	cast_progress.add_theme_stylebox_override("fill",fill)
 	cast_panel.add_child(cast_progress)
 	cast_panel.hide()
+	breath_panel = box(478,18,324,64)
+	breath_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	breath_label = Label.new()
+	breath_label.position = Vector2(10,3)
+	breath_label.size = Vector2(304,22)
+	breath_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	breath_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	breath_panel.add_child(breath_label)
+	breath_progress = ProgressBar.new()
+	breath_progress.position = Vector2(10,28)
+	breath_progress.size = Vector2(304,12)
+	breath_progress.max_value = BREATH_MAX
+	breath_progress.show_percentage = false
+	breath_progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var breath_fill := StyleBoxFlat.new()
+	breath_fill.bg_color = Color("54cde5")
+	breath_fill.set_corner_radius_all(4)
+	breath_progress.add_theme_stylebox_override("fill",breath_fill)
+	breath_panel.add_child(breath_progress)
+	var swim_help := Label.new()
+	swim_help.text = "Espaço: subir  •  Ctrl: mergulhar"
+	swim_help.position = Vector2(10,42)
+	swim_help.size = Vector2(304,18)
+	swim_help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	swim_help.add_theme_font_size_override("font_size",12)
+	swim_help.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	breath_panel.add_child(swim_help)
+	breath_panel.hide()
 	notice = centered(240,563,800,"Explore a floresta. Siga a estrada do leste para outras cidades." if forest else "Siga a trilha até o portão.",18,"ffffff")
 	txt(23,613,"Botão direito    Ataque básico",16,"ffdd99")
 	txt(23,645,"W/S   Mover     A/D   Girar     Q/E   Lado\nShift   Andar      R   Correr     Espaço   Pular",14)
@@ -2187,7 +2238,7 @@ func _release_magic(color: String, target):
 	tween.chain().tween_callback(orb.queue_free)
 
 func cast(i, charged := false, target = null):
-	if menu or cd[i]>0 or respawn_time>0 or casting_slot >= 0: return
+	if menu or swimming or cd[i]>0 or respawn_time>0 or casting_slot >= 0: return
 	var cost = Spells.COSTS[i]
 	if mp<cost:
 		notice.text = "Mana insuficiente"
@@ -2296,6 +2347,7 @@ func _process(dt):
 	clock += dt
 	if menu or not hero: return
 	_tick_performance(dt)
+	if forest and forest.river: forest.river.tick(dt,hero.position)
 	refresh_mining_deposits()
 	if is_instance_valid(item_window): return
 	clouds = move_toward(clouds,1.0 if wet else 0.0,dt*0.5)
@@ -2312,7 +2364,7 @@ func _process(dt):
 	ward_time = maxf(0,ward_time-dt)
 	stealth_time = maxf(0,stealth_time-dt)
 	spirit_time = maxf(0,spirit_time-dt)
-	if regen_time>0: hp = minf(120+int(xp/100)*20,hp+dt*9)
+	if regen_time>0 and not underwater: hp = minf(120+int(xp/100)*20,hp+dt*9)
 	regen_time = maxf(0,regen_time-dt)
 	melee_cd = maxf(0,melee_cd-dt)
 	action_time = maxf(0,action_time-dt)
@@ -2323,6 +2375,7 @@ func _process(dt):
 			hero.position = spawn_point
 			vy = 0
 			grounded = true
+			_reset_swimming()
 			velocity = Vector3.ZERO
 			hp = 120 + int(xp/100)*20
 			notice.text = "Você retornou ao santuário"
@@ -2341,6 +2394,7 @@ func _process(dt):
 	if combat_target != null and hero.position.distance_to(combat_target.node.position) <= attack_range() and action_time <= 0 and melee_cd <= 0:
 		basic_attack()
 	move_hero(minf(dt,0.05))
+	_update_breath(dt)
 	camera_follow(dt)
 	enemies(dt)
 	_tick_hud(dt)
@@ -2363,6 +2417,7 @@ func move_hero(dt):
 	var speed = 2.55 if Input.is_key_pressed(KEY_SHIFT) else (3.32 if forward<0 else 5.7)
 	if hero.uses_fox and not hero.uses_shared_gait and speed > 3.5: speed = 3.8
 	if hero.uses_fox and not hero.uses_shared_gait and side != 0 and forward == 0: speed = minf(speed, 2.8)
+	if swimming: speed = 2.45
 	velocity=velocity.lerp(v*speed,1.0-exp(-dt*(25.0 if grounded else 17.0)))
 	if velocity.length()<0.022: velocity=Vector3.ZERO
 	var p = hero.position+velocity*dt
@@ -2389,6 +2444,18 @@ func move_hero(dt):
 		p = hero.position
 		floor_y = support_height(p,p.y)
 		if not is_finite(floor_y): floor_y = p.y
+	var surface: float = forest.river.surface_at(p) if forest and forest.river else NAN
+	var can_swim := is_finite(surface) and floor_y < surface-0.72
+	if can_swim and (swimming or hero.position.y+minf(vy,0.0)*dt <= surface-0.22):
+		_swim_step(p,floor_y,surface,v,dt,Input.is_key_pressed(KEY_SPACE),Input.is_key_pressed(KEY_CTRL))
+		return
+	if swimming:
+		swimming = false
+		underwater = false
+		dive_depth = 0.0
+		grounded = true
+		vy = 0.0
+		hero.position.y = maxf(hero.position.y,floor_y)
 	var was_grounded := grounded
 	var horizontal_step := Vector2(p.x-hero.position.x,p.z-hero.position.z).length()
 	var snap_distance := maxf(GROUND_SNAP,horizontal_step*1.4)
@@ -2440,6 +2507,56 @@ func move_hero(dt):
 			var clip := locomotion_clip(speed_now,side,forward)
 			var rate = clampf(speed_now/hero.ref_speed(clip),0.45 if hero.uses_fox and not hero.uses_shared_gait else 0.65,2.4 if hero.uses_fox and not hero.uses_shared_gait else 1.65)
 			hero.play(clip,0.18,rate)
+
+func _reset_swimming() -> void:
+	swimming = false
+	underwater = false
+	dive_depth = 0.0
+	breath = BREATH_MAX
+	if is_instance_valid(breath_panel): breath_panel.hide()
+
+func _swim_step(p: Vector3, floor_y: float, surface: float, direction: Vector3, dt: float, ascend: bool, dive: bool) -> void:
+	if not swimming:
+		swimming = true
+		dive_depth = 0.0
+		stop_social()
+		_cancel_cast()
+		action_time = 0.0
+		combat_target = null
+		combat_time = 0.0
+	grounded = false
+	vy = 0.0
+	var head_offset := hero.head_height
+	var head_bone := hero.skeleton.find_bone("Head")
+	if head_bone>=0:
+		head_offset = hero.skeleton.to_global(hero.skeleton.get_bone_global_pose(head_bone).origin).y-hero.global_position.y
+	head_offset = clampf(head_offset,0.20,hero.model_height)
+	var max_depth := maxf(0.0,surface-floor_y-head_offset-0.12)
+	if dive: dive_depth += dt*1.35
+	elif ascend: dive_depth -= dt*1.8
+	dive_depth = clampf(dive_depth,0.0,max_depth)
+	var target_y := maxf(floor_y+0.15,surface-head_offset+0.13-dive_depth)
+	p.y = move_toward(hero.position.y,target_y,dt*3.2)
+	hero.position = p
+	underwater = p.y+head_offset < surface-0.16
+	var moving := direction.length_squared()>0.01
+	if moving: hero.rotation.y = lerp_angle(hero.rotation.y,atan2(-direction.x,-direction.z),1.0-exp(-dt*8.0))
+	else: hero.rotation.y = lerp_angle(hero.rotation.y,face,1.0-exp(-dt*8.0))
+	hero.set_look_twist(0.0)
+	var clip: StringName = &"shared/Swim forward" if moving else &"shared/Tread water"
+	if hero.has_clip(clip): hero.play(clip,0.2,0.90)
+	else: hero.play(&"Idle",0.2)
+
+func _update_breath(dt: float) -> void:
+	if underwater:
+		breath = maxf(0.0,breath-dt)
+		if breath<=0.0: hp = maxf(0.0,hp-15.0*dt)
+	else:
+		breath = minf(BREATH_MAX,breath+dt*8.0)
+	if is_instance_valid(breath_panel):
+		breath_panel.visible = swimming or breath<BREATH_MAX
+		breath_progress.value = breath
+		breath_label.text = "Sem fôlego!" if breath<=0.0 else "Fôlego  •  %d s"%ceili(breath)
 
 func support_height(p: Vector3, reference_y: float) -> float:
 	if forest: return forest.floor_at(p,reference_y,get_world_3d().direct_space_state)
@@ -2546,11 +2663,15 @@ func enemies(dt):
 			fighting = true
 			continue
 		m.label.modulate = Color("ffd8b1")
-		if stealth_time<=0 and (d<6.25 or (d<15 and m.hp<enemy_max_hp(m))):
+		if not swimming and stealth_time<=0 and (d<6.25 or (d<15 and m.hp<enemy_max_hp(m))):
 			fighting = true
 			a.rotation.y = atan2(diff.x,diff.z)
 			if d>1.65:
-				a.position += diff.normalized()*dt*2.25
+				var next: Vector3 = a.position+diff.normalized()*dt*2.25
+				if forest and forest.river and is_finite(forest.river.surface_at(next)):
+					if is_instance_valid(m.get("visual")): m.visual.play_clip("Idle")
+					continue
+				a.position = next
 				a.position.y = (land_height(a.position.x,a.position.z) if forest else 0.0)+(0.0 if is_instance_valid(m.get("visual")) else absf(sin(clock*8))*0.12)
 				if is_instance_valid(m.get("visual")) and m.action_wait<=0: m.visual.play_clip("Walk")
 			else:
@@ -2570,7 +2691,7 @@ func enemies(dt):
 		animate_action(&"Death",1.8)
 		respawn_time = 1.9
 		notice.text = "Retornando ao santuário…"
-	elif not fighting:
+	elif not fighting and not underwater:
 		hp = minf(120+int(xp/100)*20,hp+dt*8)
 	mp = minf(100,mp+dt*5)
 

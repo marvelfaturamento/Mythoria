@@ -7,6 +7,8 @@ const MAX_COORD := 250.0
 var max_x: float = MAX_COORD
 var node: Node3D
 var terrain: Node3D
+var river: Node3D
+const River := preload("res://scripts/maps/river.gd")
 
 func load_map(parent: Node3D) -> bool:
 	if "--mapa-original" in OS.get_cmdline_user_args(): return false
@@ -31,6 +33,8 @@ func load_map(parent: Node3D) -> bool:
 		terrain = null
 		push_warning("Floresta: dados do terreno indisponíveis. Usando mapa original.")
 		return false
+	river = River.new()
+	river.setup(node,height)
 	set_active(false)
 	return true
 
@@ -39,6 +43,7 @@ func set_active(active: bool) -> void:
 	node.visible = active
 	for audio in node.find_children("*","AudioStreamPlayer3D",true,false):
 		audio.stream_paused = not active
+	if river: river.set_active(active)
 
 func height(x: float, z: float) -> float:
 	if not is_instance_valid(terrain): return NAN
