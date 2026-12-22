@@ -1,5 +1,8 @@
 extends Node3D
 
+const Backpack := preload("res://scripts/ui/backpack.gd")
+const MagicFX := preload("res://scripts/effects/magic_fx.gd")
+const ItemIcons := preload("res://scripts/ui/item_icons.gd")
 const Model = preload("res://scripts/characters/character_model.gd")
 const Spells = preload("res://scripts/spell_bar.gd")
 const Forest = preload("res://scripts/maps/forest_map.gd")
@@ -68,6 +71,7 @@ var cast_fx: Node3D
 var cast_orbs: Array[MeshInstance3D] = []
 var cast_sparks: Array[MeshInstance3D] = []
 var cast_ring: MeshInstance3D
+var cast_halos: Array[Sprite3D] = []
 var melee_cd = 0.0
 var combo = 0
 var respawn_time = 0.0
@@ -567,7 +571,7 @@ func brew_potion():
 	if not near_merchant():
 		notice.text = "Procure o mercador para preparar poções"
 		return
-	if int(mining_materials.get("herb",0))<2 or bag_items.size()>=bag_capacity():
+	if int(mining_materials.get("herb",0))<2 or not bag_has_space({"name":"Poção de vida artesanal","kind":"consume","power":45,"rarity":1,"price":4}):
 		notice.text = "Necessário: 2 ervas-douradas e espaço na bolsa"
 		return
 	mining_materials["herb"] -= 2
@@ -844,7 +848,7 @@ func open_merchant():
 
 func merchant_buy(item: Dictionary, price: int):
 	if not near_merchant(): return
-	if coins<price or bag_items.size()>=bag_capacity():
+	if coins<price or not bag_has_space(item):
 		notice.text = "Ouro insuficiente ou bolsa cheia"
 		return
 	coins -= price
@@ -980,7 +984,7 @@ func forge_recipe(cost: Dictionary, output: String, slot: String):
 		if int(mining_materials.get(kind,0))<int(cost[kind]):
 			notice.text = "Materiais insuficientes"
 			return
-	if not slot.is_empty() and bag_items.size()>=bag_capacity():
+	if not slot.is_empty() and bag_used()>=bag_capacity():
 		notice.text = "Bolsa cheia"
 		return
 	for kind in cost:
@@ -1509,25 +1513,39 @@ func play():
 	spell_bar = Spells.new()
 	ui.add_child(spell_bar)
 	spell_bar.setup(cast, SKILL_NAMES[selected_class], CAST_TIMES[selected_class])
-	cast_panel = box(478,505,324,50)
+	cast_panel = box(480,514,320,34)
+	var cast_back := StyleBoxFlat.new()
+	cast_back.bg_color = Color("101923dc")
+	cast_back.set_corner_radius_all(7)
+	cast_back.border_color = Color("6b6559")
+	cast_back.set_border_width_all(1)
+	cast_panel.add_theme_stylebox_override("panel",cast_back)
 	cast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cast_label = Label.new()
-	cast_label.position = Vector2(10,2)
-	cast_label.size = Vector2(304,21)
+	cast_label.position = Vector2(8,1)
+	cast_label.size = Vector2(304,19)
 	cast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	cast_label.add_theme_font_size_override("font_size",14)
 	cast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cast_panel.add_child(cast_label)
 	cast_progress = ProgressBar.new()
-	cast_progress.position = Vector2(10,26)
-	cast_progress.size = Vector2(304,14)
+	cast_progress.position = Vector2(10,24)
+	cast_progress.size = Vector2(300,6)
 	cast_progress.show_percentage = false
 	cast_progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var fill := StyleBoxFlat.new()
 	fill.bg_color = Color("eab464")
 	fill.set_corner_radius_all(4)
 	cast_progress.add_theme_stylebox_override("fill",fill)
+	var track := StyleBoxFlat.new()
+	track.bg_color = Color("293540")
+	track.set_corner_radius_all(3)
+	for side in [SIDE_LEFT,SIDE_TOP,SIDE_RIGHT,SIDE_BOTTOM]:
+		track.set_content_margin(side,0)
+		fill.set_content_margin(side,0)
+	cast_progress.add_theme_stylebox_override("background",track)
 	cast_panel.add_child(cast_progress)
+	cast_progress.size = Vector2(300,6)
 	cast_panel.hide()
 	breath_panel = box(478,18,324,64)
 	breath_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1567,8 +1585,8 @@ func play():
 	equipped_items.clear()
 	coins = 0
 	bag_sizes = [16,0,0,0,0]
-	bag_page = 0
-	sell_mode = false
+	bag_page = -1
+	bag_search = ""
 	load_inventory()
 	bag_status = txt(1000,580,"0/16   •   0 gold",14,GOLD)
 	bag_buttons.clear()
@@ -1641,6 +1659,7 @@ func _input(e):
 					var corpse = corpse_at(pointer_origin)
 					if corpse != null: open_corpse_loot(corpse)
 	if e is InputEventKey and e.pressed and not e.echo:
+		if get_viewport().gui_get_focus_owner() is LineEdit and e.keycode!=KEY_ESCAPE: return
 		match e.keycode:
 			KEY_F: gather_resource()
 			KEY_L: brew_potion()
@@ -1651,7 +1670,10 @@ func _input(e):
 			KEY_K: open_supply_quest()
 			KEY_M: show_mining_materials()
 			KEY_C: toggle_items("equip")
-			KEY_B: toggle_items("bag")
+			KEY_B:
+				bag_page = -1
+				bag_search = ""
+				toggle_items("bag")
 			KEY_ESCAPE:
 				_cancel_cast("Magia cancelada")
 				close_social_menu()
@@ -1685,12 +1707,12 @@ const RARITY_COLORS = ["999999","ffffff","45db63","459cff","c76bff","ff9b39","ff
 var bag_items: Array = []
 var equipped_items: Dictionary = {}
 var coins = 0
-var bag_page = 0
+var bag_page = -1
+var bag_search := ""
 var bag_sizes = [16,0,0,0,0]
 var item_window: Control
 var bag_status: Label
 var item_mode = ""
-var sell_mode = false
 var inventory_save_path: String = ""
 
 func item_power() -> int:
@@ -1698,6 +1720,33 @@ func item_power() -> int:
 	for item in equipped_items.values():
 		power += int(item.power)
 	return power
+
+const STACK_LIMIT := 20
+
+func bag_slots() -> Array:
+	var result: Array = []
+	for i in range(bag_items.size()):
+		var item: Dictionary = bag_items[i]
+		var found := false
+		if item.get("kind") in ["consume","material"]:
+			for entry in result:
+				if entry.item==item and entry.count<STACK_LIMIT:
+					entry.count += 1
+					found = true
+					break
+		if not found: result.append({"item":item,"index":i,"count":1})
+	return result
+
+func bag_used() -> int:
+	return bag_slots().size()
+
+func bag_has_space(item: Dictionary) -> bool:
+	var entries := bag_slots()
+	if entries.size()<bag_capacity(): return true
+	if item.get("kind") in ["consume","material"]:
+		for entry in entries:
+			if entry.item==item and entry.count<STACK_LIMIT: return true
+	return false
 
 func bag_capacity() -> int:
 	var total = 0
@@ -1787,8 +1836,8 @@ func refresh_bags():
 		b.icon = bag_icon if bag_sizes[i] > 0 else empty_bag_icon
 		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		b.add_theme_constant_override("icon_max_width",32)
-		b.tooltip_text = ("Mochila principal" if i == 0 else "Bolsa %d" % (i+1)) + (" · %d espaços" % bag_sizes[i] if bag_sizes[i] > 0 else " · Espaço vazio — comprar bolsa: 30 gold")
-	if is_instance_valid(bag_status): bag_status.text = "%d/%d   •   %d gold" % [bag_items.size(),bag_capacity(),coins]
+		b.tooltip_text = ("Mochila principal" if i == 0 else "Bolsa %d" % (i+1)) + (" · %d espaços" % bag_sizes[i] if bag_sizes[i] > 0 else " · Bolsa não equipada")
+	if is_instance_valid(bag_status): bag_status.text = "%d/%d   •   %d gold" % [bag_used(),bag_capacity(),coins]
 
 func close_social_menu():
 	if is_instance_valid(social_panel):
@@ -1863,6 +1912,12 @@ func show_items(mode: String):
 	release_mouse()
 	auto_run = false
 	item_mode = mode
+	if mode=="bag":
+		var backpack := Backpack.new()
+		ui.add_child(backpack)
+		item_window = backpack
+		backpack.setup(self)
+		return
 	item_window = box(340,85,600,470)
 	var header = Label.new()
 	item_window.add_child(header)
@@ -1882,72 +1937,28 @@ func show_items(mode: String):
 		stats_label.position = Vector2(15,421)
 		var defensive := defense_stats()
 		stats_label.text = "Armadura: %s   |   Poder: %d   |   Parry: %.1f%%   Block: %.1f%%" % [ARMOR_TYPES[selected_class],item_power(),defensive.x,defensive.y]
-	else:
-		item_button(item_window,"Vender: "+("SIM" if sell_mode else "NÃO"),Vector2(12,46),Vector2(155,32),toggle_sell)
-		item_button(item_window,"Comprar bolsa (30g)",Vector2(175,46),Vector2(200,32),buy_bag)
-		for i in range(5):
-			var slot_button: Button = item_button(item_window,str(bag_sizes[i])+" espaços" if bag_sizes[i]>0 else "Vazia",Vector2(12+i*114,84),Vector2(108,32),select_bag.bind(i),GOLD if i==bag_page else "ffffff")
-			slot_button.icon = bag_icon if bag_sizes[i]>0 else empty_bag_icon
-			slot_button.add_theme_constant_override("icon_max_width",23)
-			slot_button.add_theme_font_size_override("font_size",12)
-		var start = 0
-		for i in range(bag_page): start += bag_sizes[i]
-		for j in range(bag_sizes[bag_page]):
-			var index = start+j
-			var item = bag_items[index] if index<bag_items.size() else {}
-			var label = "Vazio" if item.is_empty() else item.name
-			var b = item_button(item_window,label,Vector2(12+(j%2)*288,122+(j/2)*38),Vector2(280,35),use_item.bind(index),"777777" if item.is_empty() else RARITY_COLORS[item.rarity])
-			if not item.is_empty(): b.tooltip_text = RARITY_NAMES[item.rarity]+" • "+item.kind+" • "+str(item.price)+" gold"
-		var hint = Label.new()
-		item_window.add_child(hint)
-		hint.position = Vector2(15,440)
-		hint.text = "Clique para equipar, consumir ou vender. Materiais ficam guardados."
 
-func open_bag_slot(index: int):
-	bag_page = index
+func open_bag_slot(_index: int):
+	bag_page = -1
+	bag_search = ""
 	show_items("bag")
 
 func select_bag(index: int):
-	bag_page = index
-	show_items("bag")
-
-func toggle_sell():
-	if not near_merchant():
-		sell_mode = false
-		notice.text = "Procure um comerciante para vender"
-		return
-	sell_mode = not sell_mode
-	show_items("bag")
-
-func buy_bag():
-	if not near_merchant():
-		notice.text = "Procure um comerciante para comprar bolsas"
-		return
-	var index = bag_sizes.find(0)
-	if index<0 or coins<30: return
-	coins -= 30
-	bag_sizes[index] = 12
-	refresh_bags()
+	if index>=0 and bag_sizes[index]==0: return
 	bag_page = index
 	show_items("bag")
 
 func unequip_item(slot: String):
-	if not equipped_items.has(slot) or bag_items.size()>=bag_capacity(): return
+	if not equipped_items.has(slot) or bag_used()>=bag_capacity(): return
 	bag_items.append(equipped_items[slot])
 	equipped_items.erase(slot)
 	save_inventory()
 	show_items("equip")
 
 func use_item(index: int):
-	if index>=bag_items.size(): return
+	if index<0 or index>=bag_items.size(): return
 	var item = bag_items[index]
-	if sell_mode:
-		if not near_merchant():
-			sell_mode = false
-			return
-		coins += item.price
-		bag_items.remove_at(index)
-	elif item.kind=="consume":
+	if item.kind=="consume":
 		hp = minf(120+int(xp/100)*20,hp+item.power)
 		bag_items.remove_at(index)
 	elif item.kind=="equip":
@@ -1959,7 +1970,7 @@ func use_item(index: int):
 		equipped_items[item.slot] = item
 	save_inventory()
 	show_items("bag")
-	if is_instance_valid(bag_status): bag_status.text = "%d/%d   •   %d gold"%[bag_items.size(),bag_capacity(),coins]
+	if is_instance_valid(bag_status): bag_status.text = "%d/%d   •   %d gold"%[bag_used(),bag_capacity(),coins]
 
 func pulse(pos,c,r):
 	var n = MeshInstance3D.new()
@@ -2075,33 +2086,16 @@ var stealth_time = 0.0
 var regen_time = 0.0
 var spirit_time = 0.0
 
+func magic_kind(color: String) -> String:
+	var c := Color(color)
+	if selected_class==6: return "shadow"
+	if selected_class==7: return "nature"
+	if selected_class in [1,5]: return "holy"
+	if c.b>c.r*1.12: return "frost" if c.g>c.r else "arcane"
+	return "fire" if c.r>c.b*1.5 else "arcane"
+
 func skill_visual(pos: Vector3,color: String,radius: float):
-	if selected_class in [1,2,5,6,7]:
-		# A short, open burst: the character stays visible inside the effect.
-		var material := _energy_material(Color(color))
-		var shard := SphereMesh.new()
-		shard.radius = 0.5
-		shard.height = 1.0
-		shard.radial_segments = 8
-		shard.rings = 4
-		for n in 8:
-			var angle := TAU*n/8.0
-			var direction := Vector3(cos(angle),0.6+0.2*sin(angle*3),sin(angle))
-			var spark := _energy_mesh(self,shard,material)
-			spark.global_position = pos+Vector3.UP*0.55
-			spark.scale = Vector3(0.07,0.23,0.07)
-			var motion := create_tween().set_parallel(true)
-			motion.tween_property(spark,"global_position",spark.global_position+direction*minf(radius*0.42,1.4),0.36)
-			motion.tween_property(spark,"scale",Vector3.ZERO,0.36)
-			motion.chain().tween_callback(spark.queue_free)
-		pulse(pos,color,radius)
-		return
-	var fx = part(self,pos+Vector3.UP*0.65,Vector3.ONE*0.3,color,3)
-	var tw = create_tween()
-	tw.tween_property(fx,"scale",Vector3.ONE*radius,0.28)
-	tw.tween_property(fx,"scale",Vector3.ZERO,0.25)
-	tw.tween_callback(fx.queue_free)
-	pulse(pos,color,radius)
+	MagicFX.burst(self,pos,Color(color),radius,magic_kind(color))
 
 func _cast_moving() -> bool:
 	if auto_run or (hold_left and hold_right): return true
@@ -2158,16 +2152,16 @@ func _start_cast(i: int, target):
 		cast_orbs.append(_energy_mesh(cast_fx,ball,bright))
 	for j in 14:
 		cast_sparks.append(_energy_mesh(cast_fx,ball,material))
-	var ring := TorusMesh.new()
-	ring.inner_radius = 0.67
-	ring.outer_radius = 0.70
-	ring.rings = 40
-	ring.ring_segments = 6
-	cast_ring = _energy_mesh(cast_fx,ring,material)
+	cast_ring = MagicFX.circle(cast_fx,color,0.95)
+	cast_halos.clear()
+	for hand in 2:
+		cast_halos.append(MagicFX.glow(cast_fx,color.lerp(Color.WHITE,0.20),0.58))
+	var fill := cast_progress.get_theme_stylebox("fill") as StyleBoxFlat
+	fill.bg_color = color.lerp(Color.WHITE,0.25)
 	cast_progress.max_value = cast_duration
 	cast_progress.value = 0
 	cast_panel.show()
-	notice.text = "Preparando "+SKILL_NAMES[selected_class][i]
+	notice.text = ""
 	_update_cast_fx()
 
 func _update_cast_fx():
@@ -2177,6 +2171,8 @@ func _update_cast_fx():
 	for h in 2:
 		var hand := _hand_world(h==0)
 		cast_orbs[h].global_position = hand
+		cast_halos[h].global_position = hand
+		cast_halos[h].scale = Vector3.ONE*(0.55+progress*0.75+sin(clock*10.0)*0.08)
 		cast_orbs[h].scale = Vector3.ONE*(0.055+progress*0.13+sin(clock*13)*0.012)
 		for j in 7:
 			var spark := cast_sparks[h*7+j]
@@ -2186,6 +2182,7 @@ func _update_cast_fx():
 			spark.scale = Vector3.ONE*(0.025+progress*0.028)
 	cast_ring.global_position = hero.global_position+Vector3.UP*0.055
 	cast_ring.scale = Vector3.ONE*(0.65+progress*0.5)
+	cast_ring.material_override.set_shader_parameter("strength",0.6+progress*0.4)
 
 func _cancel_cast(reason := ""):
 	if casting_slot < 0: return
@@ -2198,6 +2195,7 @@ func _cancel_cast(reason := ""):
 	cast_fx = null
 	cast_orbs.clear()
 	cast_sparks.clear()
+	cast_halos.clear()
 	if not reason.is_empty() and is_instance_valid(notice): notice.text = reason
 
 func _tick_cast(dt: float):
@@ -2221,21 +2219,9 @@ func _tick_cast(dt: float):
 
 func _release_magic(color: String, target):
 	var origin := (_hand_world(true)+_hand_world(false))*0.5
-	var glow := _energy_material(Color(color).lerp(Color.WHITE,0.30))
-	var mesh := SphereMesh.new()
-	mesh.radius = 0.5
-	mesh.height = 1.0
-	mesh.radial_segments = 12
-	mesh.rings = 6
-	var orb := _energy_mesh(self,mesh,glow)
-	orb.global_position = origin
-	orb.scale = Vector3.ONE*0.26
-	var tween := create_tween().set_parallel(true)
-	if target != null:
-		tween.tween_property(orb,"global_position",target.node.global_position+Vector3.UP*0.9,0.22)
-	tween.tween_property(orb,"scale",Vector3.ONE*0.65,0.13)
-	tween.chain().tween_property(orb,"scale",Vector3.ZERO,0.13)
-	tween.chain().tween_callback(orb.queue_free)
+	var destination := origin+Vector3.UP*0.9
+	if target != null: destination = target.node.global_position+Vector3.UP*0.9
+	MagicFX.projectile(self,origin,destination,Color(color))
 
 func cast(i, charged := false, target = null):
 	if menu or swimming or cd[i]>0 or respawn_time>0 or casting_slot >= 0: return
@@ -2800,6 +2786,8 @@ func open_corpse_loot(m):
 		var button := Button.new()
 		button.custom_minimum_size.y = 52
 		button.text = item.name + "  ·  " + RARITY_NAMES[item.rarity]
+		button.icon = ItemIcons.icon(ItemIcons.key_for(item))
+		button.add_theme_constant_override("icon_max_width",36)
 		button.add_theme_color_override("font_color",Color(RARITY_COLORS[item.rarity]))
 		button.pressed.connect(take_corpse_item.bind(m,i))
 		rows.add_child(button)
@@ -2807,6 +2795,8 @@ func open_corpse_loot(m):
 		var gold_button := Button.new()
 		gold_button.custom_minimum_size.y = 52
 		gold_button.text = "%d gold" % m.loot_gold
+		gold_button.icon = ItemIcons.icon("gold")
+		gold_button.add_theme_constant_override("icon_max_width",28)
 		gold_button.pressed.connect(take_corpse_gold.bind(m))
 		rows.add_child(gold_button)
 	var all := Button.new()
@@ -2820,7 +2810,7 @@ func open_corpse_loot(m):
 
 func take_corpse_item(m,index: int):
 	if index >= m.loot.size(): return
-	if bag_items.size() >= bag_capacity():
+	if not bag_has_space(m.loot[index]):
 		notice.text = "Bolsa cheia · item preservado"
 		return
 	bag_items.append(m.loot.pop_at(index))
@@ -2832,8 +2822,8 @@ func take_corpse_gold(m):
 	finish_corpse_loot(m)
 
 func take_corpse_all(m):
-	while not m.loot.is_empty() and bag_items.size() < bag_capacity():
-		bag_items.append(m.loot.pop_front())
+	for i in range(m.loot.size()-1,-1,-1):
+		if bag_has_space(m.loot[i]): bag_items.append(m.loot.pop_at(i))
 	coins += m.loot_gold
 	m.loot_gold = 0
 	finish_corpse_loot(m)
