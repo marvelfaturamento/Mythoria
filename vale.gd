@@ -1,5 +1,7 @@
 extends Node3D
 
+const UnitFrame := preload("res://scripts/ui/unit_frame.gd")
+const WorldIcons := preload("res://scripts/ui/world_icons.gd")
 const Backpack := preload("res://scripts/ui/backpack.gd")
 const Skills := preload("res://scripts/combat/class_skills.gd")
 const ClassVFX := preload("res://scripts/effects/class_vfx.gd")
@@ -104,6 +106,10 @@ var auto_run = false
 var hold_left = false
 var hold_right = false
 var combat_target = null
+var selected_target = null
+var portrait_target = null
+var player_frame: UnitFrame
+var target_frame: UnitFrame
 var combat_cursor: ImageTexture
 var combat_time := 0.0
 var moved = 0.0
@@ -255,10 +261,8 @@ func glove():
 	var image = ImageTexture.create_from_image(img)
 	for shape in [Input.CURSOR_ARROW,Input.CURSOR_POINTING_HAND]:
 		Input.set_custom_mouse_cursor(image,shape,Vector2(3,2))
-	Input.set_custom_mouse_cursor(make_bag_icon(true),Input.CURSOR_CAN_DROP,Vector2(14,12))
-	var bouquet := Image.new()
-	bouquet.load_svg_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36"><path d="M8 33 18 13M8 33 28 10M8 33 8 9" stroke="#9ed17b" stroke-width="3" stroke-linecap="round"/><path d="M10 29Q-1 16 15 23M12 27Q28 20 25 29" fill="#83b956" stroke="#304c28"/><g fill="#f4d082" stroke="#754b32" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><circle cx="20" cy="12" r="7"/><circle cx="28" cy="6" r="5"/></g><g fill="#ea9350"><circle cx="8" cy="8" r="2"/><circle cx="20" cy="12" r="2.5"/><circle cx="28" cy="6" r="2"/></g></svg>')
-	Input.set_custom_mouse_cursor(ImageTexture.create_from_image(bouquet),Input.CURSOR_HELP,Vector2(8,8))
+	Input.set_custom_mouse_cursor(WorldIcons.icon("pouch",true),Input.CURSOR_CAN_DROP,Vector2(1,1))
+	Input.set_custom_mouse_cursor(WorldIcons.icon("flower",true),Input.CURSOR_HELP,Vector2(1,1))
 	var pick := Image.new()
 	pick.load_svg_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36"><path d="M7 32 25 10" stroke="#3a281b" stroke-width="7" stroke-linecap="round"/><path d="M7 32 25 10" stroke="#bd8754" stroke-width="4" stroke-linecap="round"/><path d="M5 9Q18-1 30 7L35 19 26 12Q17 6 5 9Z" fill="#b7c7d5" stroke="#263541" stroke-width="2"/></svg>')
 	Input.set_custom_mouse_cursor(ImageTexture.create_from_image(pick),Input.CURSOR_MOVE,Vector2(6,8))
@@ -483,8 +487,9 @@ func world():
 		var a = pivot(self,p)
 		if big: a.scale = Vector3.ONE*1.75
 		var visual: NPCVisual
+		var kind: String="guardian" if big else ["orc","orc-female","skeleton-warrior","puglin"][initial_index%4]
 		if not big:
-			visual = _new_npc(a,["orc","orc-female","skeleton-warrior","puglin"][initial_index%4])
+			visual = _new_npc(a,kind)
 			if not visual: build_sentinel(a)
 		initial_index+=1
 		if big:
@@ -496,7 +501,7 @@ func world():
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		label.font_size = 40
 		label.modulate = Color("ffd8b1")
-		mobs.append({"node":a,"hp":240 if big else 60,"big":big,"wait":0.5,"label":label,"home":p,"stun":0.0,"visual":visual,"action_wait":0.0})
+		mobs.append({"node":a,"hp":240 if big else 60,"big":big,"wait":0.5,"label":label,"home":p,"stun":0.0,"visual":visual,"kind":kind,"action_wait":0.0})
 
 	build_regional_encounters()
 
@@ -561,7 +566,15 @@ func build_herbs():
 		label.font_size = 28
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		plant.add_child(label)
-		herb_nodes.append({"node":plant,"ready_at":0.0})
+		var marker := Sprite3D.new()
+		marker.texture=WorldIcons.icon("flower")
+		marker.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+		marker.pixel_size=0.012
+		marker.position.y=1.18
+		marker.no_depth_test=false
+		plant.add_child(marker)
+		herb_nodes.append({"node":plant,"ready_at":0.0,"marker":marker})
+		label.hide()
 
 func gather_resource():
 	if not is_instance_valid(hero): return
@@ -601,7 +614,9 @@ func mine_nearby():
 
 func start_gather(kind: String, target: Dictionary):
 	if is_instance_valid(item_window) or not grounded or swimming or gather_left>0 or respawn_time>0: return
-	if hero.global_position.distance_to(target.node.global_position)>2.8: return
+	if hero.global_position.distance_to(target.node.global_position)>2.8:
+		notice.text="Aproxime-se para coletar"
+		return
 	if kind=="herb" and clock<float(target.ready_at): return
 	if kind=="mine":
 		if int(target.remaining)<=0 or clock<float(target.get("next_hit",0.0)): return
@@ -673,6 +688,8 @@ func tick_gather(dt: float):
 func refresh_mining_deposits():
 	for herb in herb_nodes:
 		if clock>=float(herb["ready_at"]): herb["node"].show()
+		if is_instance_valid(herb.get("marker")) and is_instance_valid(hero):
+			herb.marker.visible=not menu and hero.global_position.distance_to(herb.node.global_position)<=45.0
 	if not is_instance_valid(mining_gallery): return
 	for deposit in mining_gallery.deposits:
 		if int(deposit["remaining"])<=0 and clock>=float(deposit.get("restore_at",INF)):
@@ -1550,6 +1567,8 @@ func bar(y,c):
 func play():
 	combat_epoch += 1
 	combat_target = null
+	selected_target=null
+	portrait_target=null
 	combat_time = 0.0
 	if not menu or not hero or entry.disabled: return
 	# Retarget the social animations at the entrance, not in the middle of
@@ -1596,7 +1615,7 @@ func play():
 	stealth_time = 0.0
 	regen_time = 0.0
 	spirit_time = 0.0
-	mp = 100
+	mp = 0 if selected_class==0 else 100
 	vy = 0
 	grounded = true
 	_reset_swimming()
@@ -1612,18 +1631,27 @@ func play():
 		m.stun = 0
 		m.label.hide()
 		reset_enemy(m)
-	box(18,18,306,133)
-	info = txt(37,30,"",17,GOLD)
-	life = bar(58,"48c895")
-	mana = bar(84,"5b9eea")
-	title = txt(38,111,"",15)
+	player_frame=UnitFrame.new()
+	ui.add_child(player_frame)
+	player_frame.position=Vector2(18,18)
+	player_frame.setup(get_world_3d(),true)
+	info=player_frame.heading
+	title=player_frame.subtitle
+	life=player_frame.life
+	mana=player_frame.resource
+	player_frame.capture(hero,hero.global_position+Vector3.UP*(hero.head_height+hero.model_height*0.055),hero.model_height*0.68,Vector3.FORWARD)
+	target_frame=UnitFrame.new()
+	ui.add_child(target_frame)
+	target_frame.position=Vector2(509,18)
+	target_frame.setup(get_world_3d(),false)
+	target_frame.hide()
 	box(946,18,315,145)
 	txt(967,33,"O PORTÃO DE CINZAS",19,GOLD)
 	quest = txt(967,70,"",16)
 	spell_bar = Spells.new()
 	ui.add_child(spell_bar)
-	spell_bar.setup(cast, Skills.TABLE[selected_class])
-	cast_panel = box(480,514,320,34)
+	spell_bar.setup(cast, Skills.TABLE[selected_class],resource_name().to_lower())
+	cast_panel = box(533,522,214,25)
 	var cast_back := StyleBoxFlat.new()
 	cast_back.bg_color = Color("101923dc")
 	cast_back.set_corner_radius_all(7)
@@ -1633,14 +1661,14 @@ func play():
 	cast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cast_label = Label.new()
 	cast_label.position = Vector2(8,1)
-	cast_label.size = Vector2(304,19)
+	cast_label.size = Vector2(198,16)
 	cast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	cast_label.add_theme_font_size_override("font_size",14)
+	cast_label.add_theme_font_size_override("font_size",11)
 	cast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cast_panel.add_child(cast_label)
 	cast_progress = ProgressBar.new()
-	cast_progress.position = Vector2(10,24)
-	cast_progress.size = Vector2(300,6)
+	cast_progress.position = Vector2(8,18)
+	cast_progress.size = Vector2(198,4)
 	cast_progress.show_percentage = false
 	cast_progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var fill := StyleBoxFlat.new()
@@ -1655,19 +1683,19 @@ func play():
 		fill.set_content_margin(side,0)
 	cast_progress.add_theme_stylebox_override("background",track)
 	cast_panel.add_child(cast_progress)
-	cast_progress.size = Vector2(300,6)
+	cast_progress.size = Vector2(198,4)
 	cast_panel.hide()
-	breath_panel = box(478,18,324,64)
+	breath_panel = box(530,101,220,56)
 	breath_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	breath_label = Label.new()
 	breath_label.position = Vector2(10,3)
-	breath_label.size = Vector2(304,22)
+	breath_label.size = Vector2(200,19)
 	breath_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	breath_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	breath_panel.add_child(breath_label)
 	breath_progress = ProgressBar.new()
-	breath_progress.position = Vector2(10,28)
-	breath_progress.size = Vector2(304,12)
+	breath_progress.position = Vector2(10,25)
+	breath_progress.size = Vector2(200,7)
 	breath_progress.max_value = BREATH_MAX
 	breath_progress.show_percentage = false
 	breath_progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1678,8 +1706,8 @@ func play():
 	breath_panel.add_child(breath_progress)
 	var swim_help := Label.new()
 	swim_help.text = "Espaço: subir  •  Ctrl: mergulhar"
-	swim_help.position = Vector2(10,42)
-	swim_help.size = Vector2(304,18)
+	swim_help.position = Vector2(10,36)
+	swim_help.size = Vector2(200,18)
 	swim_help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	swim_help.add_theme_font_size_override("font_size",12)
 	swim_help.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1742,7 +1770,7 @@ func _input(e):
 		if hold_right: face = yaw
 		pitch = clampf(pitch+e.relative.y*0.004,-0.08,1.14)
 	if e is InputEventMouseButton:
-		if e.pressed and get_viewport().gui_get_hovered_control() is Button: return
+		if e.pressed and (get_viewport().gui_get_hovered_control() is Button or get_viewport().gui_get_hovered_control() is ProgressBar): return
 		if e.pressed and e.button_index==MOUSE_BUTTON_RIGHT and not (hold_left or hold_right) and interact_pointer(e.position):
 			get_viewport().set_input_as_handled()
 			return
@@ -1766,6 +1794,8 @@ func _input(e):
 				var picked = mob_at(pointer_origin)
 				if picked != null:
 					combat_target = picked
+					selected_target=picked
+					update_target_hud()
 					combat_time = 12.0
 					face_enemy(picked)
 					if hero.position.distance_to(picked.node.position) <= attack_range(): basic_attack()
@@ -1789,6 +1819,8 @@ func _input(e):
 				bag_search = ""
 				toggle_items("bag")
 			KEY_ESCAPE:
+				selected_target=null
+				combat_target=null
 				cancel_gather()
 				_cancel_cast("Magia cancelada")
 				close_social_menu()
@@ -1931,7 +1963,10 @@ func load_inventory():
 	city_quest_kills = 0
 	inventory_save_path = "user://inventory_"+identity.sha256_text()+".cfg"
 	var cfg := ConfigFile.new()
-	if cfg.load(inventory_save_path)!=OK: return
+	if cfg.load(inventory_save_path)!=OK:
+		if selected_class==3:
+			equipped_items["Arma à distância"]={"name":"Arco de aprendiz","kind":"equip","slot":"Arma à distância","class":3,"power":2,"rarity":1,"price":4,"icon_key":"bow"}
+		return
 	var stored = cfg.get_value("inventory","items",[])
 	if stored is Array:
 		for item in stored:
@@ -2164,7 +2199,7 @@ func damage(m,amount,visual := true):
 	if fury_time>0 or spirit_time>0: dmg = int(dmg*1.35)
 	stealth_time = 0.0
 	m.hp -= dmg
-	if visual: pulse(m.node.position,ICE,1.1)
+	if visual: ClassVFX.impact(self,m.node.global_position+Vector3.UP*0.9,Color("e9c1a0"),"physical")
 	notice.text = "Impacto    ·    %d de dano"%dmg
 	if m.hp<=0:
 		m["respawn_at"] = clock + (180.0 if m.big else 75.0)
@@ -2175,12 +2210,12 @@ func damage(m,amount,visual := true):
 			m.visual.play_clip("Death",0.08,true)
 		else: m.node.rotation.x = -PI/2
 		m.label.hide()
-		var marker := Label3D.new()
+		var marker := Sprite3D.new()
 		m.node.add_child(marker)
 		marker.position = Vector3(0,0.6,0) if is_instance_valid(m.get("visual")) else Vector3(0,0,0.8)
 		marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		marker.text = "◆"
-		marker.modulate = Color(GOLD)
+		marker.texture=WorldIcons.icon("pouch")
+		marker.pixel_size=0.012
 		m["loot_marker"] = marker
 		xp += 100 if m.big else 50
 		gear += 1
@@ -2200,13 +2235,22 @@ func face_enemy(m):
 	if delta.length_squared() > 0.01:
 		face = atan2(-delta.x,-delta.z)
 
+func resource_name() -> String:
+	return "Raiva" if selected_class==0 else ("Foco" if selected_class==3 else ("Energia" if selected_class==4 else "Mana"))
+
+func resource_color() -> Color:
+	return Color("d94e49") if selected_class==0 else (Color("d3b25d") if selected_class==3 else (Color("f2ce5c") if selected_class==4 else Color("649fe7")))
+
+func has_bow() -> bool:
+	if selected_class!=3: return false
+	var item: Dictionary=equipped_items.get("Arma à distância",{})
+	return not item.is_empty() and ItemIcons.key_for(item)=="bow"
+
 func attack_range() -> float:
-	return 18.0 if selected_class == 3 else (16.0 if selected_class in [2,5,6,7] else 3.35)
+	return 18.0 if has_bow() else 3.35
 
 func combat_stance() -> StringName:
-	if selected_class == 3: return &"RangedIdle"
-	if selected_class in [2,5,6,7]: return &"MagicIdle"
-	return &"CombatIdle"
+	return &"RangedIdle" if has_bow() else &"CombatIdle"
 
 func basic_attack():
 	if loot_source!=null or gather_left>0: return
@@ -2218,16 +2262,41 @@ func basic_attack():
 	if victims.is_empty():
 		notice.text = "Aproxime-se para atacar."
 		return
-	face_enemy(victims[0])
-	melee_cd = 1.05 if radius > 3.35 else 0.62
-	if selected_class == 3:
-		animate_action(&"RangedAttack",0.75,1.0)
-	elif radius > 3.35:
-		animate_action(&"MagicAttack",0.75,1.0)
+	var victim=victims[0]
+	face_enemy(victim)
+	var ranged:=has_bow()
+	melee_cd = 1.05 if ranged else 0.72
+	if ranged: animate_action(&"RangedAttack",0.75,1.0)
 	else:
-		animate_action(ATTACKS[combo],0.59,1.15)
-		combo = (combo+1) % ATTACKS.size()
-	damage(victims[0],19)
+		animate_action(&"shared/Sword slash" if equipped_items.has("Arma principal") else ATTACKS[combo],0.62,1.10)
+		combo=(combo+1)%ATTACKS.size()
+	var epoch:=combat_epoch
+	get_tree().create_timer(0.24).timeout.connect(func():
+		if menu or epoch!=combat_epoch or victim.hp<=0 or hp<=0 or hero.position.distance_to(victim.node.position)>radius: return
+		if ranged:
+			if not has_bow(): return
+			launch_physical(victim,"arrow",19)
+		else:
+			ClassVFX.impact(self,victim.node.global_position+Vector3.UP*0.95,Color("efd2a4"),"physical")
+			damage(victim,19,false)
+			if selected_class==0: mp=minf(100,mp+12)
+	)
+
+func launch_physical(victim,key: String,amount: int,variant := ""):
+	var origin:=_hand_world(true)
+	var dest: Vector3=victim.node.global_position+Vector3.UP*0.9
+	var travel:=ClassVFX.flight_time(origin,dest)
+	ClassVFX.physical_projectile(self,key,origin,dest,travel)
+	if variant=="volley":
+		for i in [-1,1]:
+			ClassVFX.physical_projectile(self,key,origin+Vector3.RIGHT*float(i)*0.22,dest+Vector3.RIGHT*float(i)*0.16,travel)
+	var epoch:=combat_epoch
+	get_tree().create_timer(travel).timeout.connect(func():
+		if menu or epoch!=combat_epoch or victim.hp<=0 or victim.node.global_position.distance_to(dest-Vector3.UP*0.9)>3.0: return
+		ClassVFX.impact(self,victim.node.global_position+Vector3.UP*0.9,Color("ffae62") if variant=="explosive" else Color("efd2a4"),"fire" if variant=="explosive" else "physical")
+		if variant=="explosive":
+			ClassVFX.place(self,"shock",victim.node.global_position,0.24,0.75)
+		damage(victim,amount,false))
 
 
 var fury_time = 0.0
@@ -2372,7 +2441,7 @@ func _skill_targets(spec: Array,target = null) -> Array:
 	if delivery=="self": return []
 	var radius: float = spec[Skills.RANGE]
 	if delivery in ["area","melee_area","ranged_area"]: return enemies_in_range(radius,true)
-	var chosen = target if target!=null else combat_target
+	var chosen = target if target!=null else (selected_target if selected_target!=null and selected_target.hp>0 else combat_target)
 	if chosen!=null and chosen.hp>0:
 		return [chosen] if hero.position.distance_to(chosen.node.position)<=radius else []
 	return enemies_in_range(radius)
@@ -2383,9 +2452,12 @@ func cast(i, charged := false, target = null):
 	var spec: Array = Skills.TABLE[selected_class][i]
 	var cost: int = spec[Skills.MANA]
 	if mp<cost:
-		notice.text = "Mana insuficiente"
+		notice.text = resource_name()+" insuficiente"
 		return
 	var mode: String = spec[Skills.DELIVERY]
+	if selected_class==3 and mode in ["ranged","ranged_area"] and not has_bow():
+		notice.text="Equipe um arco primeiro"
+		return
 	var victims := _skill_targets(spec,target)
 	if mode!="self" and victims.is_empty():
 		notice.text = "Aproxime-se do alvo" if mode in ["melee","melee_area"] else "Nenhum inimigo ao alcance"
@@ -2405,6 +2477,7 @@ func cast(i, charged := false, target = null):
 	if not victims.is_empty():
 		face_enemy(victims[0])
 		combat_target = victims[0]
+		selected_target=victims[0]
 		combat_time = 12.0
 	if mode=="dash":
 		var destination: Vector3 = victims[0].node.position
@@ -2423,9 +2496,15 @@ func cast(i, charged := false, target = null):
 				if m.hp>0 and hero.position.distance_to(m.node.position)<=float(3.5 if mode=="dash" else spec[Skills.RANGE])+0.15:
 					_apply_skill_hit(spec,m)
 		)
-	elif mode in ["ranged","ranged_area"]:
-		animate_action(&"RangedAttack",0.7,1.0)
-		for m in victims: _apply_skill_hit(spec,m)
+	elif mode in ["ranged","ranged_area","throw"]:
+		animate_action(&"Attack_Slap" if mode=="throw" else &"RangedAttack",0.7,1.0)
+		var epoch:=combat_epoch
+		get_tree().create_timer(0.22).timeout.connect(func():
+			if menu or epoch!=combat_epoch or hp<=0: return
+			for m in victims:
+				if m.hp>0 and hero.position.distance_to(m.node.position)<=float(spec[Skills.RANGE]):
+					launch_physical(m,"axe" if mode=="throw" else "arrow",int(spec[Skills.DAMAGE]),str(spec[Skills.VFX])))
+
 	else:
 		animate_action(&"MagicAttack" if charged else &"Cast_Spell",0.72,1.15)
 		for m in victims: _apply_skill_hit(spec,m)
@@ -2440,7 +2519,22 @@ func _apply_skill_hit(spec: Array,m) -> void:
 	var origin := (_hand_world(true)+_hand_world(false))*0.5
 	if spec[Skills.DELIVERY] in ["melee","melee_area","dash"]: origin = hero.global_position
 	var dest: Vector3 = m.node.global_position+Vector3.UP*0.8
+	if spec[Skills.DELIVERY]=="projectile":
+		var key: String=spec[Skills.VFX]
+		var color:=Color(spec[Skills.COLOR])
+		var travel:=ClassVFX.flight_time(origin,dest)
+		ClassVFX.impact(self,origin,color,"magic")
+		ClassVFX.projectile(self,"gold_bolt" if key=="holy_bolt" else "dark_bolt" if key=="drain" else key,origin,dest,color)
+		var epoch:=combat_epoch
+		get_tree().create_timer(travel).timeout.connect(func():
+			if menu or epoch!=combat_epoch or m.hp<=0 or m.node.global_position.distance_to(dest-Vector3.UP*0.8)>3.0: return
+			ClassVFX.impact(self,m.node.global_position+Vector3.UP*0.8,color,key)
+			apply_skill_result(spec,m))
+		return
 	ClassVFX.release(self,spec[Skills.VFX],origin,dest,Color(spec[Skills.COLOR]),1.6,hero.rotation.y)
+	apply_skill_result(spec,m)
+
+func apply_skill_result(spec: Array,m) -> void:
 	if int(spec[Skills.DAMAGE])>0: damage(m,int(spec[Skills.DAMAGE]),false)
 	if m.hp<=0: return
 	var duration: float = float(spec[Skills.DURATION])
@@ -2551,6 +2645,9 @@ func _process(dt):
 		respawn_time -= dt
 		if respawn_time<=0:
 			hero.position = spawn_point
+			if selected_class==0: mp=0
+			selected_target=null
+			combat_target=null
 			vy = 0
 			grounded = true
 			_reset_swimming()
@@ -2799,6 +2896,7 @@ func defense_result(roll: float) -> StringName:
 
 func receive_enemy_attack(amount: int, roll: float = -1.0) -> void:
 	if loot_source!=null: close_items()
+	if selected_class==0: mp=minf(100,mp+5)
 	cancel_gather("Coleta interrompida pelo combate")
 	stop_social()
 	close_social_menu()
@@ -2822,6 +2920,32 @@ func receive_enemy_attack(amount: int, roll: float = -1.0) -> void:
 		_:
 			hp -= amount
 			if action_time<=0: animate_action(&"Hit_React",0.42,1.35)
+
+func enemy_attack(m, reach: float):
+	var magical:=reach>2.0
+	var epoch:=combat_epoch
+	var amount:=16 if m.big else 7+maxi(0,int(m.get("level",1))-1)
+	if is_instance_valid(m.get("visual")):
+		m.visual.play_clip("Cast_Spell" if magical else "Attack_Punch",0.08,true)
+		m.action_wait=1.05 if magical else 0.7
+	if magical:
+		var glow_node:=MagicFX.glow(m.node,Color("b278e7"),0.45)
+		glow_node.position=Vector3(0,1.0,0.4)
+		get_tree().create_timer(0.65).timeout.connect(func(): if is_instance_valid(glow_node): glow_node.queue_free())
+	get_tree().create_timer(0.58 if magical else 0.28).timeout.connect(func():
+		if menu or epoch!=combat_epoch or m.hp<=0 or hp<=0 or m.stun>0 or m.get("fear",0.0)>0 or hero.position.distance_to(m.node.position)>reach+0.45: return
+		if magical:
+			var origin: Vector3=m.node.global_position+Vector3.UP*1.1
+			var dest:=hero.global_position+Vector3.UP*0.9
+			var color:=Color("be79ee") if m.get("kind","")=="skeleton-mage" else Color("ff8750")
+			ClassVFX.projectile(self,"dark_bolt" if m.get("kind","")=="skeleton-mage" else "fireball",origin,dest,color)
+			get_tree().create_timer(ClassVFX.flight_time(origin,dest)).timeout.connect(func():
+				if menu or epoch!=combat_epoch or hp<=0 or hero.global_position.distance_to(dest-Vector3.UP*0.9)>2.5: return
+				ClassVFX.impact(self,hero.global_position+Vector3.UP*0.9,color,"magic")
+				receive_enemy_attack(amount))
+		else:
+			ClassVFX.impact(self,hero.global_position+Vector3.UP*0.9,Color("ffd2a2"),"physical")
+			receive_enemy_attack(amount))
 
 func enemies(dt):
 	var p = hero.position
@@ -2869,7 +2993,8 @@ func enemies(dt):
 		if not swimming and stealth_time<=0 and (d<6.25 or (d<15 and m.hp<enemy_max_hp(m))):
 			fighting = true
 			a.rotation.y = atan2(diff.x,diff.z)
-			if d>1.65:
+			var enemy_range:=11.0 if m.get("kind","") in ["skeleton-mage","imp"] else 1.65
+			if d>enemy_range:
 				if m.root>0:
 					m.label.text += "    ENRAIZADO"
 					if is_instance_valid(m.get("visual")): m.visual.play_clip("Idle")
@@ -2884,12 +3009,8 @@ func enemies(dt):
 			else:
 				m.wait -= dt
 				if m.wait<=0:
-					receive_enemy_attack(16 if m.big else 7 + maxi(0,int(m.get("level",1))-1))
-					m.wait = 1.55
-					if is_instance_valid(m.get("visual")):
-						m.visual.play_clip("Cast_Spell" if m.get("kind","")=="skeleton-mage" else "Attack_Punch",0.08,true)
-						m.action_wait=minf(1.4,m.visual.animation_player.current_animation_length)
-					pulse(a.position,"ff743e",2)
+					m.wait=2.4 if enemy_range>2 else 1.55
+					enemy_attack(m,enemy_range)
 				elif is_instance_valid(m.get("visual")) and m.action_wait<=0: m.visual.play_clip("CombatIdle")
 		elif is_instance_valid(m.get("visual")) and m.action_wait<=0: m.visual.play_clip("Idle")
 	if hp<=0:
@@ -2901,15 +3022,45 @@ func enemies(dt):
 		notice.text = "Retornando ao santuário…"
 	elif not fighting and not underwater:
 		hp = minf(120+int(xp/100)*20,hp+dt*8)
-	mp = minf(100,mp+dt*5)
+	if selected_class==0:
+		if not fighting and combat_target==null: mp=maxf(0,mp-dt*3)
+	else: mp=minf(100,mp+dt*(10.0 if selected_class==4 else 7.0 if selected_class==3 else 5.0))
+
+func update_target_hud():
+	if not is_instance_valid(target_frame): return
+	var target=selected_target if selected_target!=null else combat_target
+	if target==null or target.hp<=0 or not is_instance_valid(target.node):
+		target_frame.hide()
+		portrait_target=null
+		if selected_target!=null and selected_target.hp<=0: selected_target=null
+		return
+	target_frame.show()
+	target_frame.heading.text="Guardião das Raízes" if target.big else str(target.get("display_name","Sentinela"))
+	target_frame.subtitle.text="Nv. %d%s"%[int(target.get("level",1))," · Elite" if target.big else ""]
+	target_frame.update_bar(target_frame.life,target.hp,enemy_max_hp(target),"Vida",Color("e56b66"))
+	if portrait_target!=target:
+		portrait_target=target
+		var actor: Node3D=target.node
+		var head:=actor.to_global(Vector3(0,1.78,0))
+		var distance:=0.95*actor.scale.y
+		if target.big:
+			head=actor.to_global(Vector3(0,1.65,0.24))
+			distance=1.25*actor.scale.y
+		elif is_instance_valid(target.get("visual")):
+			var sk: Skeleton3D=target.visual.skeleton
+			var bone:=sk.find_bone("Head")
+			if bone>=0:
+				head=sk.to_global(sk.get_bone_global_pose(bone).origin)+Vector3.UP*0.10
+				distance=0.95
+		target_frame.capture(actor,head,distance,Vector3.BACK)
 
 func update_hud():
 	var maximum = 120+int(xp/100)*20
-	life.max_value = maximum
-	life.value = hp
-	mana.value = mp
-	info.text = nick+"   •   "+CLASSES[selected_class]+"   Nv. "+str(1+xp/100)
-	title.text = "Vida %d/%d    Mana %d    XP %d"%[hp,maximum,mp,xp]
+	player_frame.update_bar(life,hp,maximum,"Vida",Color("49c795"))
+	player_frame.update_bar(mana,mp,100,resource_name(),resource_color())
+	info.text = nick
+	title.text = "%s · Nv. %d"%[CLASSES[selected_class],1+int(xp/100)]
+	update_target_hud()
 	quest.text = "Sentinelas     %d / 4\nGuardião das Raízes     %d / 1\nRunas equipadas     %d"%[kills,int(boss),gear]
 	if boss and kills==4: notice.text = "Vitória! O Vale de Âmbar está livre.   •   F4   Novo herói"
 	spell_bar.refresh(cd,mp)
@@ -2987,8 +3138,8 @@ func pointer_action(pointer: Vector2) -> Dictionary:
 			best=d
 			result={"kind":"npc","entry":entry}
 	for herb in herb_nodes:
-		if clock<float(herb.ready_at) or hero.global_position.distance_to(herb.node.global_position)>2.8: continue
-		var d := pointer_distance(pointer,herb.node.global_position+Vector3.UP*0.3,0.52)
+		if clock<float(herb.ready_at) or hero.global_position.distance_to(herb.node.global_position)>45.0: continue
+		var d := pointer_distance(pointer,herb.node.global_position+Vector3.UP*0.75,0.8)
 		if d<best:
 			best=d
 			result={"kind":"herb","entry":herb}

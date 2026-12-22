@@ -85,12 +85,12 @@ static func projectile(parent: Node3D,origin: Vector3,dest: Vector3,color: Color
 		p.modulate.a = 1.0-i*0.095
 		sprites.append(p)
 	var tw := effect.create_tween()
-	var duration := clampf(origin.distance_to(dest)*0.022,0.18,0.38)
+	var duration := clampf(origin.distance_to(dest)*0.026,0.15,0.55)
 	tw.tween_method(func(t: float):
 		for i in range(sprites.size()):
 			var progress := clampf(t-i*0.045,0.0,1.0)
 			sprites[i].global_position = origin.lerp(dest,progress)+Vector3.UP*sin(progress*PI)*0.18
 			sprites[i].modulate.a = (1.0-i*0.095)*(1.0-smoothstep(1.0,1.4,t))
-	,0.0,1.40,duration+0.10)
+	,0.0,1.40,duration*1.40)
 	tw.tween_callback(effect.queue_free)
 	return effect

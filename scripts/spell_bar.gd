@@ -110,7 +110,7 @@ class SpellButton extends Button:
 		draw_style_box(badge, Rect2(0, 49, 21, 23))
 		draw_string(font, Vector2(0,66), hotkey, HORIZONTAL_ALIGNMENT_CENTER, 21, 16, Color("fff0be"))
 
-func setup(cast: Callable, skills: Array) -> void:
+func setup(cast: Callable, skills: Array, resource_name := "mana") -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	offset_left = -162
@@ -124,7 +124,7 @@ func setup(cast: Callable, skills: Array) -> void:
 		slot.art = _render_icon(skill[Skills.ICON],skill[Skills.COLOR])
 		slot.hotkey = str(i+1)
 		costs.append(int(skill[Skills.MANA]))
-		slot.tooltip_text = "%d · %s — %d mana\n%s\nAlcance: %.1f m · Recarga: %.1f s"%[i+1,skill[Skills.NAME],skill[Skills.MANA],skill[Skills.DESCRIPTION],skill[Skills.RANGE],skill[Skills.COOLDOWN]]
+		slot.tooltip_text = "%d · %s — %d %s\n%s\nAlcance: %.1f m · Recarga: %.1f s"%[i+1,skill[Skills.NAME],skill[Skills.MANA],resource_name,skill[Skills.DESCRIPTION],skill[Skills.RANGE],skill[Skills.COOLDOWN]]
 		slot.tooltip_text += "\nPreparação: %.1f s"%skill[Skills.CAST] if skill[Skills.CAST]>0 else "\nInstantânea"
 		slot.size = Vector2(72,72)
 		slot.position = Vector2(9 + 78*i,9)

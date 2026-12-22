@@ -60,9 +60,10 @@ func run():
 	game.receive_enemy_attack(20,99)
 	assert(game.hp == 68 and game.hero.current == &"Hit_React")
 	game.selected_class = 3
+	game.equipped_items["Arma à distância"]={"slot":"Arma à distância","class":3,"icon_key":"bow"}
 	assert(game.attack_range() == 18.0 and game.combat_stance() == &"RangedIdle")
 	game.selected_class = 2
-	assert(game.attack_range() == 16.0 and game.combat_stance() == &"MagicIdle")
+	assert(game.attack_range() == 3.35 and game.combat_stance() == &"CombatIdle")
 	game.selected_class = 0
 	game.equipped_items["Arma principal"] = {"parry":5.0}
 	assert(game.defense_stats().x == 15.0)

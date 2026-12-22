@@ -6,9 +6,9 @@ const CLASSES := ["Guerreiro","Paladino","Mago","Caçador","Ladino","Sacerdote",
 const TABLE := [
 	[
 		["Ruptura",3.3,55,"",0,"melee",0,3,15,"d99b6b","slash","axe","Golpe físico pesado contra um inimigo próximo."],
-		["Ciclone de Aço",4.5,32,"",0,"melee_area",0,7,18,"c6d4ed","spin","spin","Golpe circular de aço em todos os inimigos próximos."],
+		["Arremesso de Machado",15,32,"",0,"throw",0,7,18,"c6d4ed","axe_throw","spin","Arremessa um machado físico que atinge o alvo à distância."],
 		["Investida Sísmica",13,28,"stun",1.5,"dash",0,10,24,"c8aa7b","shock","charge","Avança ao alvo e interrompe o inimigo pelo impacto."],
-		["Fúria de Batalha",0,0,"fury",8,"self",0,20,25,"ed4937","rage","rage","Aumenta o dano físico por 8 s."]
+		["Fúria de Batalha",0,0,"fury",8,"self",0,20,0,"ed4937","rage","rage","Aumenta o dano físico por 8 s."]
 	],[
 		["Julgamento Solar",14,39,"",0,"projectile",0,3,15,"ffcc40","gold_bolt","sun","Dispara uma centelha de luz contra o alvo."],
 		["Martelo da Aurora",3.25,12,"stun",3,"melee",0,12,18,"ffd578","hammer","hammer","Golpe de contato: atordoa por 3 s. Precisa estar perto."],

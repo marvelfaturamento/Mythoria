@@ -39,7 +39,7 @@ static func place(parent: Node3D,key: String,pos: Vector3,scale_factor: float,se
 	return node
 
 static func projectile(parent: Node3D,key: String,origin: Vector3,dest: Vector3,color: Color) -> void:
-	var imported := instance(key) if key in ["gold_bolt","arrow","fireball","dark_bolt"] else null
+	var imported := instance(key) if key in ["gold_bolt","arrow","fireball"] else null
 	if not imported:
 		Native.projectile(parent,origin,dest,color)
 		return
@@ -47,8 +47,6 @@ static func projectile(parent: Node3D,key: String,origin: Vector3,dest: Vector3,
 	wrapper.name = "MagicProjectile"
 	parent.add_child(wrapper)
 	wrapper.global_position = origin
-	if key=="dark_bolt":
-		imported.set("autoplay",false)
 	wrapper.add_child(imported)
 	var dir := dest-origin
 	if dir.length_squared()>0.001:
@@ -56,12 +54,8 @@ static func projectile(parent: Node3D,key: String,origin: Vector3,dest: Vector3,
 	# Binbun's trail points down local -X. Rotate the model to face -Z.
 	if key in ["gold_bolt","arrow"]: imported.rotation.y = -PI/2
 	imported.scale = Vector3.ONE*(0.40 if key in ["gold_bolt","arrow"] else 0.64)
-	if key=="dark_bolt" and imported.has_method("fire_at"):
-		imported.call("fire_at",dest)
-		wrapper.get_tree().create_timer(1.5).timeout.connect(func(): if is_instance_valid(wrapper): wrapper.queue_free())
-		return
 	var tw := wrapper.create_tween()
-	tw.tween_property(wrapper,"global_position",dest,clampf(dir.length()*0.026,0.15,0.55))
+	tw.tween_property(wrapper,"global_position",dest,flight_time(origin,dest))
 	if key=="fireball" and imported.has_method("stop"):
 		tw.tween_callback(func(): if is_instance_valid(imported): imported.call("stop"))
 		tw.tween_interval(0.7)
@@ -69,9 +63,12 @@ static func projectile(parent: Node3D,key: String,origin: Vector3,dest: Vector3,
 
 static func release(parent: Node3D,key: String,origin: Vector3,dest: Vector3,color: Color,radius: float,angle: float) -> void:
 	match key:
+		"rage":
+			impact(parent,dest,Color("d94e49"),"physical")
 		"slash","spin","dagger","sap","hammer","poison":
 			var slash := place(parent,"slash",origin+Vector3.UP*0.85,0.75 if key in ["dagger","sap","poison"] else 1.0,0.7,angle)
 			if slash and key=="spin": slash.rotation.x = 0.15
+			impact(parent,dest,color,"physical")
 			if key=="hammer":
 				place(parent,"shock",dest-Vector3.UP*0.8,0.22,1.1)
 				Native.burst(parent,dest-Vector3.UP*0.8,color,1.8,"holy")
@@ -84,8 +81,8 @@ static func release(parent: Node3D,key: String,origin: Vector3,dest: Vector3,col
 		"gold_bolt","arrow","fireball","dark_bolt":
 			projectile(parent,key,origin,dest,color)
 			if key=="fireball":
-				# A small impact rather than an oversized duplicate explosion.
-				Native.burst(parent,dest-Vector3.UP*0.8,color,1.15,"fire")
+				parent.get_tree().create_timer(flight_time(origin,dest)).timeout.connect(func():
+					if is_instance_valid(parent): impact(parent,dest,color,key))
 		"ice":
 			projectile(parent,"",origin,dest,color)
 			place(parent,"ice",dest,0.72,1.7)
@@ -114,3 +111,71 @@ static func release(parent: Node3D,key: String,origin: Vector3,dest: Vector3,col
 			if key=="trap": place(parent,"ice",dest,0.70,1.7)
 		_:
 			Native.burst(parent,dest-Vector3.UP*0.8,color,radius,"nature" if key in ["nature","regen","spirit"] else "arcane")
+
+static func flight_time(origin: Vector3,dest: Vector3) -> float:
+	return clampf(origin.distance_to(dest)*0.026,0.15,0.55)
+
+static func solid(parent: Node3D,mesh: Mesh,color: Color,at: Vector3) -> MeshInstance3D:
+	var n:=MeshInstance3D.new()
+	n.mesh=mesh
+	var mat:=StandardMaterial3D.new()
+	mat.albedo_color=color
+	mat.metallic=0.6 if color.b>color.r else 0.1
+	mat.roughness=0.4
+	n.material_override=mat
+	n.position=at
+	parent.add_child(n)
+	return n
+
+static func physical_projectile(parent: Node3D,key: String,origin: Vector3,dest: Vector3,travel: float):
+	var wrapper:=Node3D.new()
+	wrapper.name="PhysicalProjectile_"+key
+	parent.add_child(wrapper)
+	wrapper.global_position=origin
+	if origin.distance_to(dest)>0.001: wrapper.look_at(dest)
+	var obj:=Node3D.new()
+	wrapper.add_child(obj)
+	if key=="axe":
+		var handle:=BoxMesh.new()
+		handle.size=Vector3(0.055,0.49,0.055)
+		solid(obj,handle,Color("795334"),Vector3.ZERO)
+		var head:=BoxMesh.new()
+		head.size=Vector3(0.28,0.22,0.065)
+		solid(obj,head,Color("c1cbd3"),Vector3(0.12,0.18,0))
+		var edge:=BoxMesh.new()
+		edge.size=Vector3(0.045,0.27,0.075)
+		solid(obj,edge,Color("eeeff3"),Vector3(0.26,0.18,0))
+	else:
+		var shaft:=BoxMesh.new()
+		shaft.size=Vector3(0.022,0.022,0.66)
+		solid(obj,shaft,Color("ac7849"),Vector3.ZERO)
+		var tip:=CylinderMesh.new()
+		tip.top_radius=0.0
+		tip.bottom_radius=0.041
+		tip.height=0.12
+		solid(obj,tip,Color("d2e1e6"),Vector3(0,0,-0.39)).rotation.x=-PI/2
+		for i in 3:
+			var feather:=BoxMesh.new()
+			feather.size=Vector3(0.1,0.012,0.13)
+			solid(obj,feather,Color("eee3ca"),Vector3(0,0,0.29)).rotation.z=float(i)*TAU/3
+	var tw:=wrapper.create_tween().set_parallel(true)
+	tw.tween_property(wrapper,"global_position",dest,travel)
+	if key=="axe": tw.tween_property(obj,"rotation:z",TAU*2,travel)
+	tw.chain().tween_callback(wrapper.queue_free)
+
+static func impact(parent: Node3D,pos: Vector3,color: Color,kind: String):
+	# Compact impact centered on the body, never an expanding ground ring.
+	if kind=="ice": place(parent,"ice",pos,0.65,1.0)
+	if kind=="physical":
+		place(parent,"hit",pos,0.75,0.7)
+	var fx:=Node3D.new()
+	fx.name="ContactImpact"
+	parent.add_child(fx)
+	fx.global_position=pos
+	var tw:=fx.create_tween().set_parallel(true)
+	for i in (9 if kind=="physical" else 16):
+		var spark:=Native.glow(fx,color.lerp(Color.WHITE,0.45),0.16 if kind=="physical" else 0.27)
+		var angle:=float(i)*TAU/13
+		tw.tween_property(spark,"position",Vector3(cos(angle)*0.52,randf_range(-0.22,0.55),sin(angle)*0.52),0.24)
+		tw.tween_property(spark,"modulate:a",0.0,0.28)
+	tw.chain().tween_callback(fx.queue_free)

@@ -31,7 +31,7 @@ var female_profile := false
 var human_female := false
 var uses_female_motion := false
 var heavy_gait := false
-const HEAVY_GAIT_RATE := 0.74
+const HEAVY_GAIT_RATE := 0.70
 const FEMALE_RUN_RATE := 0.94
 var base_scene_y := 0.0
 var dance_support := -1
@@ -637,7 +637,7 @@ func _calibrate_heavy_stride() -> void:
 			if bone<0: continue
 			if clip.track_get_type(t)==Animation.TYPE_POSITION_3D: positions[bone]=t
 			elif clip.track_get_type(t)==Animation.TYPE_ROTATION_3D: rotations[bone]=t
-		_refine_female_stride(clip,rotations,positions,0.87,0.14,0.82,12.0 if state==&"Idle" else 19.0)
+		_refine_female_stride(clip,rotations,positions,0.81,0.14,0.93,12.0 if state==&"Idle" else 19.0)
 
 func _refine_female_stride(clip: Animation, rotations: Dictionary, positions: Dictionary, width := 0.70, lift_factor := 0.78, knee_forward := 0.92, minimum_flex := 0.0) -> void:
 	var legs: Array = []

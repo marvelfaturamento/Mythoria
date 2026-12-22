@@ -36,13 +36,17 @@ func run():
 	game._tick_cast(2.0)
 	assert(game.casting_slot==-1 and not game.cast_panel.visible)
 	assert(game.hero.current == &"MagicAttack")
-	assert(mob.hp<hp_before and game.mp==mp_before-15 and game.cd[0]>0)
+	assert(mob.hp==hp_before and game.mp==mp_before-15 and game.cd[0]>0)
+	await create_timer(0.21).timeout
+	assert(mob.hp<hp_before)
 	assert(game.find_children("MagicProjectile*","Node3D",false,false).size()>0)
-	assert(game.find_children("MagicBurst*","Node3D",false,false).size()>0)
+	assert(game.find_children("ContactImpact*","Node3D",false,false).size()>0)
 	var previous_hp: int = mob.hp
 	# Instant spell does not start a preparation timer.
 	game.cast(1)
-	assert(game.casting_slot==-1 and game.cd[1]>0 and mob.hp<previous_hp)
+	assert(game.casting_slot==-1 and game.cd[1]>0 and mob.hp==previous_hp)
+	await create_timer(0.25).timeout
+	assert(mob.hp<previous_hp)
 	await create_timer(1.1).timeout
 	assert(game.find_children("MagicProjectile*","Node3D",false,false).is_empty())
 	assert(game.find_children("MagicBurst*","Node3D",false,false).is_empty())
