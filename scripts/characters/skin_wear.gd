@@ -2,7 +2,7 @@ extends RefCounted
 ## Derive a smooth fitted garment surface from the skinned body. The covered
 ## skin is replaced, not drawn under the clothing. Keep the existing rig.
 const Materials=preload("res://scripts/characters/armor_materials.gd")
-const PAINTED=["Botas","Luvas","Tabardo","Peitoral","Camisa","Calças"]
+const PAINTED=["Botas","Luvas","Cinto","Tabardo","Peitoral","Camisa","Calças"]
 const HOOFED=["minotauro","draenei","draenei_like","draenei_feminina"]
 const DIGITIGRADE=HOOFED+["dragonide","corvo","kitsune","lupareo","felino"]
 const METALS=[Color("575e65"),Color("68727c"),Color("73828a"),Color("576e87"),Color("52636f"),Color("a28a59"),Color("766a90")]
@@ -74,23 +74,32 @@ static func design(slot:String,item:Dictionary,style:String,p:Vector3,n:Vector3,
 			elif x<0.025:c=dark
 		c=c.lerp(dark,rear*0.13)
 
+	elif slot=="Cinto":
+		var integrated:=bool(item.get("integrated",false))
+		c=Color("20242d").lerp(metal,0.30) if integrated else Color("382423").lerp(METALS[rank],0.28+0.06*rank)
+		if not integrated:
+			var dye=item.get("belt_color",item.get("color",null))
+			if dye is Color:c=dye
+			elif dye is String:c=Color.from_string(dye,c)
+		var edge:=absf(y-0.012)
+		if edge>0.013:c=c.lerp(trim,0.38 if integrated else 0.92)
+		elif absf(y-0.012)<0.004 and absf(fposmod(x+0.02,0.04)-0.02)<0.004:c=trim
 	elif slot=="Calças":
-		c=Color("20242d").lerp(metal,front*0.48)
-		if style in ["Placas","Malha"]:
-			var panel:=smoothstep(0.38,0.80,front)
-			c=c.lerp(metal.lightened(0.1),panel*0.64)
-			var line:=absf(sin((y+x*0.10)*PI*9.0))
-			c=c.lerp(Color("19202a"),(1.0-smoothstep(0.07,0.27,line))*panel*0.70)
-		elif x>0.12 and x<0.13:c=trim.darkened(0.22)
-
+		c=Color("20242d").lerp(metal,0.22+front*0.22)
+		var seam:=absf(x-0.115-0.012*cos(y*20.0))
+		c=c.lerp(dark,1.0-smoothstep(0.006,0.02,seam))
+		if seam<0.003:c=c.lerp(trim,0.55)
+		if rank>=2 and front>0.20:
+			var diamond:=absf(x-0.079)/0.043+absf(y+0.173)/0.083
+			if diamond<1.1:c=c.lerp(metal,0.52)
+			if absf(diamond-1.0)<0.095 or absf(diamond-0.4)<0.065:c=trim
+			if absf(y+0.065-0.45*absf(x-0.075))<0.005:c=trim.darkened(0.22)
 	elif slot=="Luvas":
 		# Painted fingers and palms retain their exact original geometry.
 		c=glove_color(item,style)
 	elif slot=="Botas":
 		c=dark.lerp(metal,0.42+front*0.30)
 		if absf(sin(y*PI*18.0))<0.08:c=trim.darkened(0.18)
-	if slot=="Calças" and y> -0.053 and y<0.032:
-		c=Color("27212a").lerp(trim,0.85 if absf(y+0.039)<0.007 or absf(y-0.019)<0.007 else 0.05)
 	return c
 
 # Repack only referenced vertices per material. This is important when a
@@ -127,10 +136,14 @@ static func compact_fields(arrays:Array,selected:PackedInt32Array,count:int)->Ar
 	return result
 
 static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionary,style:String,race:String,hips:Vector3,forward:float,slots:Array,closed_helm:bool=false)->void:
+	if items.has("Calças") and not items.has("Cinto"):
+		items=items.duplicate()
+		items["Cinto"]=items["Calças"].duplicate()
+		items["Cinto"]["integrated"]=true
 	var sigs:Array=[]
 	for slot in PAINTED:
 		if items.has(slot):sigs.append([slot,items[slot]])
-	var signature:=JSON.stringify(["fitted_v8",style,race,sigs,closed_helm])
+	var signature:=JSON.stringify(["fitted_v9",style,race,sigs,closed_helm])
 	if actor.get_meta("skin_wear_signature","")==signature:return
 	if not base:return
 	var blend_values:=PackedFloat32Array()
@@ -304,9 +317,6 @@ static func tailor(arrays:Array,d:Dictionary,buckets:Dictionary,style:String,hip
 		elif slot=="Peitoral" and style=="Placas":
 			var wave:=0.5+0.5*cos((y+0.045*cos(x*14.0))*TAU*6.0)
 			thickness=height*(0.014+0.025*front*wave*wave)
-		elif slot=="Calças":
-			var wave:=0.5+0.5*cos((y+x*0.08)*TAU*4.5)
-			thickness=height*(0.011+0.023*front*wave*wave) if style=="Placas" else height*0.007
 		# Smoothed position replaces the fur; original vertex normal drives
 		# only a small relief. Bounds protect narrow anatomy.
 		var displacement:=p-base_positions[i]
