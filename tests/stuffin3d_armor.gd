@@ -39,6 +39,8 @@ func run():
 	if "--tail" in args:
 		tail=preload("res://scripts/characters/tail_rig.gd").install(model.skeleton,model.model_mesh)
 		assert(tail and tail.tail_bones.size()>=2)
+		assert(int(model.model_mesh.get_meta("tail_distal_vertices",0))>0)
+		assert(int(model.model_mesh.get_meta("tail_distal_legacy_weights",-1))==0)
 	var original_mesh:=model.model_mesh.mesh
 	var race:="kitsune" if "--fox" in args else "minotauro"
 	var time:=Time.get_ticks_msec()
@@ -60,8 +62,8 @@ func run():
 			var indices:PackedInt32Array=arr[Mesh.ARRAY_BONES]
 			var weights:PackedFloat32Array=arr[Mesh.ARRAY_WEIGHTS]
 			for i in range(0,indices.size(),4):
-				assert(indices[i]==indices[0])
-				if child.get_meta("slot","")=="Luvas":
+				if not child.get_meta("flexible_panel",false):assert(indices[i]==indices[0])
+				if child.get_meta("slot","")=="Luvas" or child.get_meta("flexible_panel",false):
 					assert(absf(weights[i]+weights[i+1]+weights[i+2]+weights[i+3]-1.0)<0.002)
 				else:assert(is_equal_approx(weights[i],1.0))
 			assert(child.mesh.surface_get_material(s).albedo_texture!=null)
@@ -69,7 +71,9 @@ func run():
 		assert(active.has(slot),slot)
 		assert(active[slot].has_meta("stuffin3d_asset") or active[slot].has_meta("anatomical_fitting"),"Fallback "+slot)
 	assert(active.Capacete.has_meta("horn_clearance"))
-	assert(not active.has("Peitoral") and not active.has("Calças"))
+	assert(not active.has("Calças"))
+	if race=="kitsune":assert(active.Peitoral.get_meta("flexible_panel",false))
+	else:assert(not active.has("Peitoral"))
 	var worn:Dictionary=model.model_mesh.get_meta("skin_wear_faces",{})
 	for slot in ["Peitoral","Calças","Luvas"]:assert(int(worn.get(slot,0))>0,slot)
 	assert(not worn.has("Botas"))
@@ -107,10 +111,16 @@ func run():
 	var first_cape:PackedVector3Array=cape.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 	cape._rebuild(0.1)
 	var second_cape:PackedVector3Array=cape.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-	assert(first_cape.size()==second_cape.size() and first_cape!=second_cape)
+	assert(first_cape.size()==second_cape.size())
+	for k in first_cape.size():assert(first_cape[k].is_equal_approx(second_cape[k]),"Cape at rest must not wave by itself")
+	model.position.x+=0.20
+	cape._rebuild(0.1)
+	var moving_cape:PackedVector3Array=cape.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	assert(moving_cape!=second_cape,"Cape must react to character travel")
+	model.position.x-=0.20
 	var uv:PackedVector2Array=cape.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]
 	for k in uv.size():
-		if is_zero_approx(uv[k].y):assert(first_cape[k].is_equal_approx(second_cape[k]),"fixed upper cape")
+		if uv[k].y<0.061:assert(first_cape[k].is_equal_approx(moving_cape[k]),"fixed upper cape")
 	var weapons:=model.skeleton.get_node("EquippedAttachments")
 	assert(weapons.get_child_count()==2)
 	for attachment in weapons.get_children():
