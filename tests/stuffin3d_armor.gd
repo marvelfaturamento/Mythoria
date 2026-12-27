@@ -66,6 +66,7 @@ func run():
 	assert(not active.has("Peitoral") and not active.has("Calças"))
 	var worn:Dictionary=model.model_mesh.get_meta("skin_wear_faces",{})
 	for slot in ["Peitoral","Calças","Luvas"]:assert(int(worn.get(slot,0))>0,slot)
+	assert(worn.has("Botas") if race=="kitsune" else not worn.has("Botas"))
 	var total:=0
 	var triangles:=0
 	for i in original_mesh.get_surface_count():triangles+=triangle_count(original_mesh,i)
