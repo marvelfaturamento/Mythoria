@@ -5,7 +5,7 @@ const Catalog = preload("res://scripts/characters/item_catalog.gd")
 const Shared = preload("res://scripts/characters/shared_animations.gd")
 const ARCHIVE := "free-knight-armor-medieval-weapons-3d-glb.zip"
 const FOLDER := "res://assets/equipment/stuffin3d/"
-const EXOTIC := ["minotauro","dragonide","corvo","kitsune","lupareo","felino"]
+const EXOTIC := ["minotauro","draenei","draenei_like","draenei_feminina","dragonide","corvo","kitsune","lupareo","felino"]
 const SUPPORTED := ["Peitoral","Ombreiras","Calças","Cinto","Luvas","Munhequeiras","Botas","Capacete"]
 static var cache: Dictionary = {}
 
@@ -104,7 +104,7 @@ static func source_group(slot:String,p:Vector3,box:AABB,key:String,exotic:bool)-
 	var h:float=(p.y-box.position.y)/maxf(box.size.y,0.00001)
 	var x:float=absf(p.x-box.get_center().x)/maxf(box.size.x*0.5,0.00001)
 	var s:="Left" if p.x>box.get_center().x else "Right"
-	if slot=="Capacete":return "Head" if not exotic or h>=0.58 else ""
+	if slot=="Capacete":return "Head" if not exotic or h>=0.49 else ""
 	if slot=="Luvas":return s+"Hand" if h<0.34 else ""
 	if slot=="Munhequeiras":return s+"LowerArm" if h>=0.34 else ""
 	if slot=="Botas":return s+"Foot" if (not exotic or h>0.24) else ""
@@ -240,9 +240,9 @@ static func plate_bind_name(slot:String,g:String)->String:
 		"Botas":return side_for(g)+"LowerLeg"
 	return g
 
-static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slot:String,item:Dictionary,style:String,race:String,bit:int) -> MeshInstance3D:
+static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slot:String,item:Dictionary,style:String,race:String,bit:int,detail:String="") -> MeshInstance3D:
 	var key:=source_key(slot,item,race,style)
-	var exotic:=race in EXOTIC
+	var exotic:=race in EXOTIC or detail=="greave_only"
 	var src:=source(key)
 	if src.is_empty() or data.is_empty():return null
 	var points:Dictionary={}
@@ -258,15 +258,24 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 	for d in data:
 		var to_rig:Transform3D=d.to_rig
 		for i in d.vertices.size():
-			if (int(d.masks[i]) & bit)==0 and slot!="Capacete" and not (slot=="Botas" and d.names[i].ends_with("LowerLeg")):continue
+			if (int(d.masks[i]) & bit)==0 and slot!="Capacete" and not (slot=="Botas" and d.names[i].ends_with("LowerLeg")) and not (detail in ["glove_cuff","bracer_upper"] and d.names[i].ends_with("LowerArm")):continue
 			var g:=target_group(slot,d.names[i],exotic)
 			if g.is_empty():continue
+			if detail in ["glove_cuff","bracer_upper"]:
+				var side:=side_for(g)
+				var elbow:Vector3=points.get(side+"LowerArm",Vector3.ZERO)
+				var wrist:Vector3=points.get(side+"Hand",elbow+Vector3.DOWN)
+				var p:Vector3=to_rig*d.vertices[i]
+				var along:float=(p-elbow).dot(wrist-elbow)/maxf((wrist-elbow).length_squared(),0.00001)
+				var lo:=0.73 if detail=="glove_cuff" else 0.20
+				var hi:=1.02 if detail=="glove_cuff" else 0.73
+				if along<lo or along>hi:continue
 			if slot=="Capacete" and race=="minotauro":
 				# Open crown: use only the central skull above the eyes,
 				# excluding the wide horns, muzzle and side ears.
 				var p:Vector3=to_rig*d.vertices[i]
 				var head:Vector3=points.get("Head",Vector3.ZERO)
-				if absf(p.x-head.x)>height*0.082 or p.y<head.y+height*0.075:continue
+				if absf(p.x-head.x)>height*0.082 or p.y<head.y+height*0.024:continue
 			if slot=="Ombreiras" and race=="minotauro":
 				# Shoulder skin weights extend into the neck on this rig.
 				# Restrict the fit to the actual outer deltoid.
@@ -295,6 +304,12 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 			var a:=indices[i];var b:=indices[i+1];var c:=indices[i+2]
 			var center:Vector3=(v[a]+v[b]+v[c])/3.0
 			var g:=source_group(slot,center,src.box,key,exotic)
+			if detail=="glove_cuff":
+				var h:float=(center.y-src.box.position.y)/maxf(src.box.size.y,0.00001)
+				if h<0.34 or h>0.52:continue
+			if detail=="bracer_upper":
+				var h:float=(center.y-src.box.position.y)/maxf(src.box.size.y,0.00001)
+				if h<0.52:continue
 			if not groups.has(g):continue
 			if not source_groups.has(g):
 				source_groups[g]={"frame":source_frame(g),"indices":PackedInt32Array(),"map":{},"picked":PackedInt32Array(),"v":PackedVector3Array()}
@@ -315,10 +330,14 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 			if race=="minotauro":
 				if slot=="Luvas":padding=height*0.032
 				elif slot in ["Peitoral","Calças","Botas"]:padding=height*0.026
+			if detail in ["glove_cuff","bracer_upper"]:padding=height*0.014
+			if slot=="Capacete" and race=="minotauro":padding=height*0.009
 			target=target.grow(padding)
 			if slot=="Capacete" and race=="minotauro":
 				# Keep the helmet above the forehead and between the horns.
-				target.size.x=minf(target.size.x,height*0.20)
+				target.size.x=minf(target.size.x,height*0.175)
+				target.size.z*=0.91
+				target.position.z+=height*0.006
 				target.position.x=-target.size.x*0.5
 			if slot=="Ombreiras":
 				# Give ornate pauldrons volume without distorting the hero.
@@ -327,7 +346,7 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 					# In the upper-arm frame x points toward the outside on
 					# one side and inward on the other; use world lateral.
 					var lateral:=Vector3.RIGHT if g.begins_with("Left") else Vector3.LEFT
-					var shift:Vector3=t.frame.basis.inverse()*(lateral*height*0.020+Vector3.UP*height*0.014)
+					var shift:Vector3=t.frame.basis.inverse()*(lateral*height*0.029+Vector3.UP*height*0.022)
 					target.position+=shift
 			if slot=="Botas" and exotic:
 				# No closed sabatons over hoof or paw geometry.
