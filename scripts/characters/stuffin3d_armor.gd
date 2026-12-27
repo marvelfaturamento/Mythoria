@@ -1,6 +1,7 @@
 extends RefCounted
 ## CC0 Stuffin3D armor. Source models are unrigged. Import only the selected
 ## non-raw mesh and preserve its PBR textures; separate slots by anatomical region.
+const Catalog = preload("res://scripts/characters/item_catalog.gd")
 const Shared = preload("res://scripts/characters/shared_animations.gd")
 const ARCHIVE := "free-knight-armor-medieval-weapons-3d-glb.zip"
 const FOLDER := "res://assets/equipment/stuffin3d/"
@@ -15,10 +16,7 @@ static func source_key(slot:String,item:Dictionary,race:String,style:String)->St
 		"Capacete":return "knight-great-helm"
 		"Luvas","Munhequeiras":return "knight-gauntlets"
 		"Botas":return "steel-greaves"
-	var rarity:=int(item.get("rarity",1))
-	if rarity>=4 or (race=="minotauro" and rarity>=3):return "boss-knight-pauldrons"
-	if rarity>=3:return "knight-breastplate-legendary"
-	return "knight-breastplate"
+	return Catalog.plate_set(item)
 
 static func archive_path()->String:
 	for path in ["res://"+ARCHIVE,FOLDER+ARCHIVE,"res://upload/"+ARCHIVE]:
@@ -73,6 +71,7 @@ static func source(key:String)->Dictionary:
 	scene.free()
 	if surfaces.is_empty():return {}
 	var result:Dictionary={"surfaces":surfaces,"box":bounds(complete)}
+	if cache.size()>=8:cache.erase(cache.keys()[0])
 	cache[key]=result
 	return result
 
@@ -215,6 +214,20 @@ static func clear_body(p:Vector3,box:AABB,radii:PackedFloat32Array,pad:float)->V
 		p.z=center.z+d.y
 	return p
 
+static func stable_bind(rig:Skeleton3D,skin:Skin,name:String)->int:
+	var bone:=Shared.target_bone(rig,name)
+	if bone<0:return -1
+	for i in skin.get_bind_count():
+		if skin.get_bind_bone(i)==bone or skin.get_bind_name(i)==rig.get_bone_name(bone):return i
+	return -1
+
+static func plate_bind_name(slot:String,g:String)->String:
+	match slot:
+		"Peitoral":return "Chest"
+		"Cinto":return "Hips"
+		"Botas":return side_for(g)+"LowerLeg"
+	return g
+
 static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slot:String,item:Dictionary,style:String,race:String,bit:int) -> MeshInstance3D:
 	var key:=source_key(slot,item,race,style)
 	var exotic:=race in EXOTIC
@@ -241,25 +254,14 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 			var t:Dictionary=groups[g]
 			var local:Vector3=t.frame.affine_inverse()*(to_rig*d.vertices[i])
 			t.v.append(local)
-			var joints:=PackedInt32Array()
-			var weights:=PackedFloat32Array()
-			# Godot permits 4 or 8 influences. Preserve the original actor's bind indices.
-			for k in d.stride:
-				joints.append(d.joints[i*d.stride+k])
-				weights.append(d.weights[i*d.stride+k])
-			while joints.size()<8:joints.append(0);weights.append(0.0)
-			t.j.append(joints);t.w.append(weights)
+
 	for g in groups.keys():
 		var t:Dictionary=groups[g]
 		if t.v.size()<3:groups.erase(g);continue
 		t.bounds=bounds(t.v)
 		if minf(t.bounds.size.x,minf(t.bounds.size.y,t.bounds.size.z))<height*0.005:groups.erase(g);continue
 		t.envelope=envelope(t.v,t.bounds)
-		t.grid={}
-		for i in t.v.size():
-			var c:=cell(t.v[i],height*0.05)
-			if not t.grid.has(c):t.grid[c]=[]
-			t.grid[c].append(i)
+
 	var out:=ArrayMesh.new()
 	for surface in src.surfaces:
 		var source_groups:Dictionary={}
@@ -294,6 +296,8 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 				# No closed sabatons over hoof or paw geometry.
 				target.position.y=maxf(target.position.y,0.06*height)
 				target.size.y=maxf(target.size.y-0.06*height,0.03*height)
+			var bind:=stable_bind(rig,actor.skin,plate_bind_name(slot,g))
+			if bind<0:continue
 			var ratio:=target.size/sbox.size
 			var vout:=PackedVector3Array()
 			var nout:=PackedVector3Array()
@@ -309,7 +313,7 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 				var p:Vector3=target.position+(sg.v[i]-sbox.position)*ratio
 				if slot in ["Peitoral","Calças","Cinto","Botas"]:
 					p=clear_body(p,t.bounds,t.envelope,height*0.012)
-				var closest:=nearest(p,t.grid,t.v,height*0.05)
+				
 				vout.append(to_actor*(t.frame*p))
 				var index:int=sg.picked[i]
 				var normal:Vector3=(normal_transform*surface.n[index]).normalized()
@@ -320,16 +324,37 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 					tangent=(tangent-normal*tangent.dot(normal)).normalized()
 					tout.append_array(PackedFloat32Array([tangent.x,tangent.y,tangent.z,surface.tangents[k+3]]))
 				uvout.append(surface.uv[sg.picked[i]])
-				jout.append_array(t.j[closest]);wout.append_array(t.w[closest])
+				# Hard metal must not stretch with neighboring joints. Four
+				# weights work reliably in the Compatibility renderer.
+				var joint:=bind
+				if slot=="Botas" and not exotic and p.y<t.bounds.position.y+t.bounds.size.y*0.19:
+					var foot_bind:=stable_bind(rig,actor.skin,g)
+					if foot_bind>=0:joint=foot_bind
+				jout.append_array(PackedInt32Array([joint,0,0,0]))
+				wout.append_array(PackedFloat32Array([1,0,0,0]))
 			var arrays:=[];arrays.resize(Mesh.ARRAY_MAX)
 			arrays[Mesh.ARRAY_VERTEX]=vout;arrays[Mesh.ARRAY_NORMAL]=nout;arrays[Mesh.ARRAY_TEX_UV]=uvout
 			arrays[Mesh.ARRAY_BONES]=jout;arrays[Mesh.ARRAY_WEIGHTS]=wout;arrays[Mesh.ARRAY_INDEX]=sg.indices
 			if tout.size()==vout.size()*4:arrays[Mesh.ARRAY_TANGENT]=tout
 			var previous:=out.get_surface_count()
-			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays,[],{},Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
+			if slot in ["Peitoral","Calças","Cinto","Botas"]:
+				# Projection changes the actual surface. Rebuild the lighting
+				# basis from that geometry, instead of applying stale normals.
+				var temp:=ArrayMesh.new()
+				temp.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+				var st:=SurfaceTool.new()
+				st.create_from(temp,0)
+				st.generate_normals()
+				st.generate_tangents()
+				st.commit(out)
+			else:
+				out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 			if out.get_surface_count()==previous:continue
 			var mat:=surface.material.duplicate() as StandardMaterial3D if surface.material is StandardMaterial3D else StandardMaterial3D.new()
 			mat.cull_mode=BaseMaterial3D.CULL_DISABLED
+			mat.roughness=maxf(mat.roughness,0.52)
+			mat.metallic=minf(mat.metallic,0.72)
+			mat.normal_scale=0.45
 			out.surface_set_material(out.get_surface_count()-1,mat)
 	if out.get_surface_count()==0:return null
 	var node:=MeshInstance3D.new()
@@ -340,4 +365,42 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 	node.skeleton=node.get_path_to(rig)
 	node.custom_aabb=actor.custom_aabb
 	node.set_meta("stuffin3d_asset",key)
+	return node
+
+## Renderable unskinned item geometry for weapon attachments and item thumbnails.
+## For armor only triangles belonging to that slot are included (never a whole suit).
+static func display_mesh(key:String,slot:String="")->MeshInstance3D:
+	var src:=source(key)
+	if src.is_empty():return null
+	var mesh:=ArrayMesh.new()
+	for surface in src.surfaces:
+		var v:PackedVector3Array=surface.v
+		var indices:PackedInt32Array=surface.indices
+		if not slot.is_empty():
+			var selected:=PackedInt32Array()
+			for i in range(0,indices.size()-2,3):
+				var a:=indices[i];var b:=indices[i+1];var c:=indices[i+2]
+				if not source_group(slot,(v[a]+v[b]+v[c])/3.0,src.box,key,false).is_empty():
+					selected.append_array(PackedInt32Array([a,b,c]))
+			indices=selected
+		if indices.is_empty():continue
+		# Compact indices so the bounding box only contains the actual slot.
+		var remap:Dictionary={}
+		var verts:=PackedVector3Array();var normals:=PackedVector3Array();var uvs:=PackedVector2Array();var tangents:=PackedFloat32Array()
+		var out:=PackedInt32Array()
+		for i in indices:
+			if not remap.has(i):
+				remap[i]=verts.size()
+				verts.append(v[i]);normals.append(surface.n[i]);uvs.append(surface.uv[i])
+				if surface.tangents.size()==v.size()*4:
+					for k in 4:tangents.append(surface.tangents[i*4+k])
+			out.append(remap[i])
+		var arrays:=[];arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX]=verts;arrays[Mesh.ARRAY_NORMAL]=normals;arrays[Mesh.ARRAY_TEX_UV]=uvs;arrays[Mesh.ARRAY_INDEX]=out
+		if tangents.size()==verts.size()*4:arrays[Mesh.ARRAY_TANGENT]=tangents
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+		mesh.surface_set_material(mesh.get_surface_count()-1,surface.material)
+	if mesh.get_surface_count()==0:return null
+	var node:=MeshInstance3D.new()
+	node.mesh=mesh
 	return node
