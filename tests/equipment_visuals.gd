@@ -32,6 +32,7 @@ func run():
 	model.model_mesh=actor
 	actor.skin=rig.create_skin_from_rest_transforms()
 	actor.skeleton=actor.get_path_to(rig)
+	var original_mesh:=actor.mesh
 	var items:Dictionary={}
 	for slot in ["Calças","Ombreiras","Peitoral","Botas","Luvas","Cinto","Capacete","Camisa","Capa","Arma principal","Arma secundária","Arma à distância"]:
 		items[slot]={"kind":"equip","name":slot,"rarity":2,"class":1}
@@ -45,22 +46,23 @@ func run():
 		if child.get_meta("dynamic_cape",false):continue
 		assert(child.skin!=null)
 		assert(child.get_node(child.skeleton)==rig)
-	for slot in ["Calças","Ombreiras","Peitoral","Botas","Luvas","Cinto","Capacete","Camisa","Capa"]:
+	for slot in ["Ombreiras","Cinto","Capacete","Capa"]:
 		assert(active.has(slot),"Missing "+slot)
 	assert(attachments.get_child_count()==3)
 	for child in attachments.get_children():
 		assert(child is BoneAttachment3D and child.get_child_count()==1)
-	var pants:Node=active.Calças
+	var previous_mesh:=actor.mesh
 	items.erase("Ombreiras")
 	Visual.apply(model,items,"Placas")
 	assert(not is_instance_valid(active.Ombreiras.get_parent()))
-	assert(active.Calças==pants and pants.get_parent()==holder)
+	assert(actor.mesh==previous_mesh)
 	var previous_count:=holder.get_child_count()
 	items["Calças"]["rarity"]=4
 	Visual.apply(model,items,"Placas")
-	assert(holder.get_child_count()==previous_count and pants.get_parent()==null)
+	assert(holder.get_child_count()==previous_count and actor.mesh!=previous_mesh)
 	Visual.apply(model,{},"Placas")
 	assert(holder.get_child_count()==0 and attachments.get_child_count()==0)
+	assert(actor.mesh==original_mesh)
 	print("EQUIPMENT_VISUALS_OK")
 	model.free()
 	quit()
