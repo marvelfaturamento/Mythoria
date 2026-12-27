@@ -5,6 +5,8 @@ const Shared = preload("res://scripts/characters/shared_animations.gd")
 const Materials = preload("res://scripts/characters/armor_materials.gd")
 const Forge = preload("res://scripts/characters/forged_weapons.gd")
 const Catalog = preload("res://scripts/characters/item_catalog.gd")
+const Occlusion = preload("res://scripts/characters/armor_occlusion.gd")
+const CapeMotion = preload("res://scripts/characters/cape_motion.gd")
 const Stuffin = preload("res://scripts/characters/stuffin3d_armor.gd")
 const SLOTS := ["Capacete","Ombreiras","Peitoral","Camisa","Munhequeiras","Tabardo","Luvas","Cinto","Calças","Botas","Colar","Amuleto 1","Amuleto 2","Anel 1","Anel 2"]
 const WEAPONS := ["Arma principal","Arma secundária","Arma à distância"]
@@ -41,7 +43,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 		if slot not in SLOTS and slot not in WEAPONS and slot!="Capa": continue
 		var item=items[slot]
 		if not item is Dictionary: continue
-		keys[slot]=JSON.stringify(["stuffin3d_v2",armor_type,race,item])
+		keys[slot]=JSON.stringify(["stuffin3d_v3",armor_type,race,item])
 	for group in [holder,attachments]:
 		for child in group.get_children():
 			var slot: String=child.get_meta("slot","")
@@ -81,6 +83,12 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 		if part.get_meta("slot","")=="Peitoral" and part.has_meta("stuffin3d_asset"):chest_plate=true
 	for part in holder.get_children():
 		if part.get_meta("slot","") in ["Camisa","Tabardo"]:part.visible=not chest_plate
+	# Occlusion is initially validated only against the real minotaur rig.
+	# The unmodified, original body is recovered when plates are removed.
+	if race=="minotauro":
+		if data.is_empty():data=geometry(rig,actor)
+		Occlusion.apply(actor,holder,data,true)
+
 
 
 static func mask(slot: String) -> int:
@@ -137,6 +145,7 @@ static func vertex_mask(name: String,p: Vector3,rig: Skeleton3D,hips: Vector3,he
 
 static func geometry(rig: Skeleton3D,actor: MeshInstance3D) -> Array:
 	var result: Array=[]
+	var body:=Occlusion.original(actor)
 	var bind_names: Array[String]=[]
 	var to_rig:=Transform3D.IDENTITY
 	var found:=false
@@ -153,8 +162,8 @@ static func geometry(rig: Skeleton3D,actor: MeshInstance3D) -> Array:
 	for side in ["Left","Right"]:
 		for part in ["UpperArm","LowerArm","Hand","LowerLeg","Foot"]:
 			limits[side+part]=at(rig,side+part,hips)
-	for i in actor.mesh.get_surface_count():
-		var a:=actor.mesh.surface_get_arrays(i)
+	for i in body.get_surface_count():
+		var a:=body.surface_get_arrays(i)
 		if a[Mesh.ARRAY_VERTEX]==null or a[Mesh.ARRAY_NORMAL]==null or a[Mesh.ARRAY_BONES]==null or a[Mesh.ARRAY_WEIGHTS]==null: continue
 		var verts:PackedVector3Array=a[Mesh.ARRAY_VERTEX]
 		var normals:PackedVector3Array=a[Mesh.ARRAY_NORMAL]
@@ -168,16 +177,16 @@ static func geometry(rig: Skeleton3D,actor: MeshInstance3D) -> Array:
 			indices.resize(verts.size())
 			for v in verts.size(): indices[v]=v
 		# Capture the already-selected body shape without changing its source mesh.
-		if actor.mesh is ArrayMesh and actor.mesh.get_blend_shape_count()>0:
-			var shapes: Array=actor.mesh.surface_get_blend_shape_arrays(i)
-			for shape in mini(shapes.size(),actor.mesh.get_blend_shape_count()):
+		if body is ArrayMesh and body.get_blend_shape_count()>0:
+			var shapes: Array=body.surface_get_blend_shape_arrays(i)
+			for shape in mini(shapes.size(),body.get_blend_shape_count()):
 				var weight:=actor.get_blend_shape_value(shape)
 				if absf(weight)<0.00001: continue
 				var shape_verts:PackedVector3Array=shapes[shape][Mesh.ARRAY_VERTEX]
 				if shape_verts.size()!=verts.size(): continue
 				var original:PackedVector3Array=a[Mesh.ARRAY_VERTEX]
 				for v in verts.size():
-					verts[v]+=(shape_verts[v]-original[v] if actor.mesh.blend_shape_mode==Mesh.BLEND_SHAPE_MODE_NORMALIZED else shape_verts[v])*weight
+					verts[v]+=(shape_verts[v]-original[v] if body.blend_shape_mode==Mesh.BLEND_SHAPE_MODE_NORMALIZED else shape_verts[v])*weight
 		var names:=PackedStringArray()
 		var masks:=PackedInt32Array()
 		masks.resize(verts.size())
@@ -326,43 +335,39 @@ static func fitted(rig: Skeleton3D,actor: MeshInstance3D,holder: Node3D,data: Ar
 	part.custom_aabb=actor.custom_aabb
 	return part
 
-static func cape(rig: Skeleton3D,actor: MeshInstance3D,holder: Node3D,item: Dictionary,style: String) -> MeshInstance3D:
-	var chest:=bone(rig,"Chest")
+static func cape(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,item:Dictionary,style:String)->MeshInstance3D:
+	var chest:=bone(rig,"UpperChest")
+	if chest<0:chest=bone(rig,"Chest")
 	var hips:=bone(rig,"Hips")
 	if chest<0 or hips<0:return null
 	var start:=rig.get_bone_global_rest(chest).origin
-	var end:=rig.get_bone_global_rest(hips).origin
-	var height:=maxf(0.1,start.y-end.y)
-	var back:=-1.0 if at(rig,"LeftToes",Vector3.BACK).z>=at(rig,"LeftFoot",Vector3.ZERO).z else 1.0
-	var width:=absf(at(rig,"LeftUpperArm",start+Vector3.LEFT*height).x-at(rig,"RightUpperArm",start+Vector3.RIGHT*height).x)*0.42
-	var st:=SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var col:=garment_color("Capa",style,clampi(int(item.get("rarity",1)),0,PALETTES.size()-1))
-	for row in range(9):
-		var t:=float(row)/8.0
-		for column in range(9):
-			var u:float=float(column)/4.0-1.0
-			var p:=Vector3(start.x+u*width*(0.9+t*0.4),start.y-height*2.2*t,start.z+back*(height*(0.72+t*0.46)+cos(u*PI*3.0)*height*0.06))
-			st.set_color(col.darkened(0.17) if column in [0,8] or row==8 else col)
-			st.set_bones(PackedInt32Array([chest,0,0,0]))
-			st.set_weights(PackedFloat32Array([1,0,0,0]))
-			st.add_vertex(p)
-	for row in range(8):
-		for column in range(8):
-			var i:=row*9+column
-			for index in [i,i+9,i+1,i+1,i+9,i+10]:st.add_index(index)
-	st.generate_normals()
-	st.set_material(material("Capa",item,style))
-	var n:=MeshInstance3D.new()
+	var height:=maxf(0.1,at(rig,"Head",Vector3.UP*1.5).y-at(rig,"LeftFoot",Vector3.ZERO).y)*1.16
+	var back:=Vector3.FORWARD if at(rig,"LeftToes",Vector3.BACK).z>=at(rig,"LeftFoot",Vector3.ZERO).z else Vector3.BACK
+	var width:=absf(at(rig,"LeftUpperArm",start+Vector3.LEFT*height).x-at(rig,"RightUpperArm",start+Vector3.RIGHT*height).x)*0.40
+	var n:=CapeMotion.new()
 	n.name="Cape"
-	n.mesh=st.commit()
-	n.skin=rig.create_skin_from_rest_transforms()
-	rig.add_child(n)
-	# Keep geometry in rig coordinates, even when the source mesh has a transform.
-	n.reparent(holder,true)
-	n.skeleton=n.get_path_to(rig)
+	holder.add_child(n)
+	var mat:=material("Capa",item,style)
+	mat.disable_receive_shadows=true
+	mat.roughness=0.93
+	n.setup(rig,chest,hips,bone(rig,"LeftLowerLeg"),bone(rig,"RightLowerLeg"),height,width,back,mat,garment_color("Capa",style,clampi(int(item.get("rarity",1)),0,PALETTES.size()-1)))
 	n.custom_aabb=actor.custom_aabb
+	n.set_meta("dynamic_cape",true)
 	return n
+
+# Find the handle's local centre in two narrow cross-sections. Generated
+# meshes are often tilted and their overall bounding boxes are not grip pivots.
+static func handle_section(mesh:Mesh,b:AABB,fraction:float)->Vector3:
+	var sample:=PackedVector3Array()
+	var y:=b.position.y+b.size.y*fraction
+	for i in mesh.get_surface_count():
+		var vertices:PackedVector3Array=mesh.surface_get_arrays(i)[Mesh.ARRAY_VERTEX]
+		for v in vertices:
+			if absf(v.y-y)<b.size.y*0.045:sample.append(v)
+	if sample.is_empty():return Vector3(b.get_center().x,y,b.get_center().z)
+	var box:=AABB(sample[0],Vector3.ZERO)
+	for v in sample:box=box.expand(v)
+	return Vector3(box.get_center().x,y,box.get_center().z)
 
 static func weapon_model(key:String,rarity:int)->Node3D:
 	var asset:String=Catalog.WEAPON_ASSETS.get(key,"")
@@ -372,14 +377,20 @@ static func weapon_model(key:String,rarity:int)->Node3D:
 		root.add_child(mesh)
 		var b:=mesh.mesh.get_aabb()
 		var amount:=1.0/maxf(b.size.y,maxf(b.size.x,b.size.z))
-		# Align origin to the middle of the handle, rather than the pommel.
 		var grip:=b.get_center()
+		var rotation:=Basis.IDENTITY
 		if key.begins_with("shield"):
-			grip.z=b.position.z
+			# The rear strap sits above the centre of the shield.
+			grip.y=b.position.y+b.size.y*0.57
+			grip.z=b.position.z+b.size.z*0.12
 		else:
-			grip.y=b.position.y+b.size.y*(0.12 if not key.begins_with("hammer") else 0.21)
-		mesh.scale=Vector3.ONE*amount
-		mesh.position=-grip*amount
+			var f:=0.20 if key.begins_with("hammer") else 0.12
+			grip=handle_section(mesh.mesh,b,f)
+			var upper:=handle_section(mesh.mesh,b,0.37 if key.begins_with("hammer") else 0.21)
+			var axis:=(upper-grip).normalized()
+			if axis.length_squared()>0.01:rotation=Basis(Quaternion(axis,Vector3.UP))
+		mesh.transform=Transform3D(rotation.scaled(Vector3.ONE*amount),-(rotation*grip)*amount)
+		root.set_meta("grip_source",grip)
 		return root
 	return Forge.create(key,rarity)
 
@@ -398,43 +409,62 @@ static func grip_center(rig:Skeleton3D,side:String,data:Array,height:float)->Vec
 				sum+=p;count+=1
 	var center:=sum/float(count) if count>0 else wrist+direction*height*0.045
 	# Keep the grasp close to the base of the fingers rather than the tips.
-	return wrist.lerp(center,0.82)
+	return wrist.lerp(center,1.0)
 
 static func weapon(rig:Skeleton3D,group:Node3D,slot:String,item:Dictionary,data:Array=[])->Node3D:
 	var key:=Catalog.weapon_key(item)
 	var side:="Left" if slot!="Arma principal" else "Right"
+	var is_shield:=key.begins_with("shield")
 	var hand:=bone(rig,side+"Hand")
+	var forearm:=bone(rig,side+"LowerArm")
 	if hand<0:return null
+	var anchor:=forearm if is_shield and forearm>=0 else hand
 	var attachment:=BoneAttachment3D.new()
 	attachment.name="Weapon_"+str(WEAPONS.find(slot))
 	attachment.use_external_skeleton=true
 	group.add_child(attachment)
 	attachment.external_skeleton=attachment.get_path_to(rig)
-	attachment.bone_name=rig.get_bone_name(hand)
+	attachment.bone_name=rig.get_bone_name(anchor)
 	var scene:=weapon_model(key,int(item.get("rarity",1)))
 	attachment.add_child(scene)
 	var height:=maxf(0.1,at(rig,"Head",Vector3.UP*1.5).y-at(rig,"LeftFoot",Vector3.ZERO).y)*1.16
-	var rest:=rig.get_bone_global_rest(hand)
+	var rest:=rig.get_bone_global_rest(anchor)
 	var center:=grip_center(rig,side,data,height)
-	var direction:=(center-rest.origin).normalized()
-	if direction.length_squared()<0.01:direction=Vector3.DOWN
 	var forward:=Vector3.BACK if at(rig,"LeftToes",Vector3.BACK).z>=at(rig,"LeftFoot",Vector3.ZERO).z else Vector3.FORWARD
-	# The shaft crosses the palm, and the hand bone owns that transform.
-	var shaft:=(forward-direction*direction.dot(forward)).normalized()
-	if shaft.length_squared()<0.01:shaft=Vector3.RIGHT
-	var x:=shaft.cross(direction).normalized()
-	var z:=x.cross(shaft).normalized()
-	var orientation:=Basis(x,shaft,z)
-	var amount:=height*0.53
+	var shaft:=(Vector3.UP*0.65+forward*0.76).normalized()
+	# A heavy hammer sits upright/forward; its head no longer points across
+	# the character's body. The calibrated local origin is the actual grip.
+	var x:=shaft.cross(forward).normalized()
+	if x.length_squared()<0.01:x=Vector3.RIGHT
+	var orientation:=Basis(x,shaft,x.cross(shaft).normalized())
+	var amount:=height*0.48
 	if key.begins_with("staff"):amount=height*0.69
 	elif key.begins_with("bow"):
 		orientation=Basis.IDENTITY;amount=height*0.47
-	elif key.begins_with("shield"):
-		orientation=Basis(Vector3.UP,PI) if forward.z<0 else Basis.IDENTITY
-		amount=height*0.37
-		center+=forward*height*0.012
+	elif is_shield:
+		var elbow:=at(rig,side+"LowerArm",rest.origin)
+		var wrist:=at(rig,side+"Hand",elbow+Vector3.DOWN)
+		var up:=(elbow-wrist).normalized()
+		var outward:=Vector3.RIGHT if side=="Left" else Vector3.LEFT
+		var normal:=(outward-up*up.dot(outward)).normalized()
+		if normal.length_squared()<0.01:normal=forward
+		orientation=Basis(up.cross(normal).normalized(),up,normal)
+		# Attach the rear strap flush to the outside of the arm, not to
+		# the fist. Measure the forearm radius along the shield normal.
+		center=elbow.lerp(wrist,0.54)
+		var radius:=height*0.027
+		for d in data:
+			for i in d.vertices.size():
+				if d.names[i]!=side+"LowerArm":continue
+				var p:Vector3=d.to_rig*d.vertices[i]
+				var delta:Vector3=p-center
+				if absf(delta.dot(up))<(elbow-wrist).length()*0.28:
+					radius=maxf(radius,delta.dot(normal))
+		center+=normal*(minf(radius,height*0.085)+height*0.007)
+		amount=height*0.34
 	elif key.begins_with("dagger"):amount=height*0.30
 	elif key.begins_with("wand"):amount=height*0.30
 	scene.transform=Transform3D(rest.basis.inverse()*orientation.scaled(Vector3.ONE*amount),rest.basis.inverse()*(center-rest.origin))
 	attachment.set_meta("weapon_key",key)
+	attachment.set_meta("anchor_bone",rig.get_bone_name(anchor))
 	return attachment
