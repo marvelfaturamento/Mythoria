@@ -23,6 +23,13 @@ static func material(slot:String,item:Dictionary,style:String,height:float)->Sta
 	finish.normal_scale=0.12 if kind=="steel" else 0.25
 	return finish
 
+static func glove_color(item:Dictionary,style:String)->Color:
+	var rank:=clampi(int(item.get("rarity",1)),0,METALS.size()-1)
+	if style=="Placas":return METALS[rank].lerp(Color("303945"),0.40)
+	if style=="Malha":return Color("727b79")
+	if style=="Tecido":return Color("384d74")
+	return Color("685442")
+
 static func design(slot:String,item:Dictionary,style:String,p:Vector3,n:Vector3,hips:Vector3,height:float,forward:float)->Color:
 	var rank:=clampi(int(item.get("rarity",1)),0,METALS.size()-1)
 	var cls:=int(item.get("class",0))
@@ -78,11 +85,12 @@ static func design(slot:String,item:Dictionary,style:String,p:Vector3,n:Vector3,
 
 	elif slot=="Luvas":
 		# Painted fingers and palms retain their exact original geometry.
-		c=dark.lerp(metal,0.52+front*0.33)
-		if style=="Placas" and absf(sin(y*PI*34.0))<0.11:c=dark
+		c=glove_color(item,style)
 	elif slot=="Botas":
 		c=dark.lerp(metal,0.42+front*0.30)
 		if absf(sin(y*PI*18.0))<0.08:c=trim.darkened(0.18)
+	if slot=="Calças" and y> -0.053 and y<0.032:
+		c=Color("27212a").lerp(trim,0.85 if absf(y+0.039)<0.007 or absf(y-0.019)<0.007 else 0.05)
 	return c
 
 # Repack only referenced vertices per material. This is important when a
@@ -118,26 +126,28 @@ static func compact_fields(arrays:Array,selected:PackedInt32Array,count:int)->Ar
 		result[field]=dest
 	return result
 
-static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionary,style:String,race:String,hips:Vector3,forward:float,slots:Array)->void:
+static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionary,style:String,race:String,hips:Vector3,forward:float,slots:Array,closed_helm:bool=false)->void:
 	var sigs:Array=[]
 	for slot in PAINTED:
 		if items.has(slot):sigs.append([slot,items[slot]])
-	var signature:=JSON.stringify(["fitted_v7",style,race,sigs])
+	var signature:=JSON.stringify(["fitted_v8",style,race,sigs,closed_helm])
 	if actor.get_meta("skin_wear_signature","")==signature:return
 	if not base:return
 	var blend_values:=PackedFloat32Array()
 	for i in actor.get_blend_shape_count():blend_values.append(actor.get_blend_shape_value(i))
-	if sigs.is_empty():
+	if sigs.is_empty() and not closed_helm:
 		actor.mesh=base
 		actor.remove_meta("equipment_original_mesh")
 		actor.set_meta("skin_wear_signature",signature)
 		actor.set_meta("skin_wear_faces",{})
+		actor.set_meta("hidden_head_triangles",0)
 		for i in blend_values.size():actor.set_blend_shape_value(i,blend_values[i])
 		return
 	var out:=ArrayMesh.new()
 	for i in base.get_blend_shape_count():out.add_blend_shape(base.get_blend_shape_name(i))
 	out.blend_shape_mode=base.blend_shape_mode
 	var counts:Dictionary={}
+	var hidden:=0
 	var by_surface:Dictionary={}
 	for d in data:by_surface[d.surface]=d
 	for i in base.get_surface_count():
@@ -157,15 +167,18 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 		for k in range(0,idx.size()-2,3):
 			var a:=idx[k];var b:=idx[k+1];var c:=idx[k+2]
 			var chosen:=""
+			if closed_helm and int(d.names[a]=="Head")+int(d.names[b]=="Head")+int(d.names[c]=="Head")>=2:
+				hidden+=1
+				continue
 			var hoof_face:=false
 			for v in [a,b,c]:
 				if d.names[v]=="Tail" or (d.has("protected") and d.protected[v]):hoof_face=true
-			if race in HOOFED:
+			if race in DIGITIGRADE:
 				for v in [a,b,c]:
 					if anatomy(d.names[v]) in ["Foot","Toes"]:hoof_face=true
 			if not hoof_face:
 				for slot in PAINTED:
-					if not buckets.has(slot) or (slot=="Botas" and race in HOOFED):continue
+					if not buckets.has(slot) or (slot=="Botas" and race in DIGITIGRADE):continue
 					var bit:=1<<slots.find(slot)
 					var votes:=int((d.masks[a]&bit)!=0)+int((d.masks[b]&bit)!=0)+int((d.masks[c]&bit)!=0)
 					if votes>=2:
@@ -209,6 +222,7 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 	for i in blend_values.size():actor.set_blend_shape_value(i,blend_values[i])
 	actor.set_meta("skin_wear_signature",signature)
 	actor.set_meta("skin_wear_faces",counts)
+	actor.set_meta("hidden_head_triangles",hidden)
 
 # Smooth each painted region in rig coordinates, not in UV space. This also
 # welds duplicated UV seam vertices into the same neighborhood. No body
@@ -289,10 +303,10 @@ static func tailor(arrays:Array,d:Dictionary,buckets:Dictionary,style:String,hip
 		if slot in ["Luvas","Botas"]:thickness=height*0.004
 		elif slot=="Peitoral" and style=="Placas":
 			var wave:=0.5+0.5*cos((y+0.045*cos(x*14.0))*TAU*6.0)
-			thickness=height*(0.011+0.014*front*wave*wave)
+			thickness=height*(0.014+0.025*front*wave*wave)
 		elif slot=="Calças":
 			var wave:=0.5+0.5*cos((y+x*0.08)*TAU*4.5)
-			thickness=height*(0.009+0.009*front*wave*wave) if style=="Placas" else height*0.007
+			thickness=height*(0.011+0.023*front*wave*wave) if style=="Placas" else height*0.007
 		# Smoothed position replaces the fur; original vertex normal drives
 		# only a small relief. Bounds protect narrow anatomy.
 		var displacement:=p-base_positions[i]
