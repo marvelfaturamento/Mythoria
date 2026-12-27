@@ -172,9 +172,9 @@ func setup(race_id: String, sex: String) -> bool:
 		_rebuild_strike(&"Attack_Slap", 1.0)
 		_rebuild_strike(&"Attack_Punch", -1.0)
 		_refine_action(&"Attack_Kick", 0.10)
-	if uses_fox:
+	if race_id=="kitsune":
 		_setup_tail()
-		if uses_shared_gait: _align_fox_contact()
+		if uses_fox and uses_shared_gait: _align_fox_contact()
 	if not _names.has(&"Idle"):
 		push_error("Rig sem animação compatível: " + path)
 		_scene.free()
@@ -1748,7 +1748,6 @@ func set_look_twist(angle: float) -> void:
 
 func _process(dt: float) -> void:
 	if not uses_reference_gait or not is_instance_valid(skeleton): return
-	if uses_fox: _update_tail(dt)
 	_update_floor_contact(dt)
 	var upper_chest := skeleton.find_bone("UpperChest") >= 0
 	for bone_name in (["Spine","Chest","UpperChest"] if upper_chest else ["Spine","Spine1","Chest"]):
@@ -1769,7 +1768,3 @@ const TailRig=preload("res://scripts/characters/tail_rig.gd")
 func _setup_tail() -> void:
 	var tail:=TailRig.install(skeleton,model_mesh)
 	if not tail:push_warning("Kitsune: no safely identifiable tail mesh or bones; original model preserved")
-
-func _update_tail(_dt:float) -> void:
-	# TailMotion is evaluated by SkeletonModifier3D after the animation.
-	pass
