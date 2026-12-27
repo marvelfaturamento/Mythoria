@@ -35,6 +35,10 @@ func run():
 	if "--mixed" in args:
 		var rarities:Dictionary={"Calças":4,"Ombreiras":4,"Peitoral":2,"Botas":1,"Luvas":2,"Cinto":3,"Munhequeiras":3,"Capacete":2}
 		for slot in rarities:items[slot].rarity=rarities[slot]
+	var tail:SkeletonModifier3D
+	if "--tail" in args:
+		tail=preload("res://scripts/characters/tail_rig.gd").install(model.skeleton,model.model_mesh)
+		assert(tail and tail.tail_bones.size()>=2)
 	var original_mesh:=model.model_mesh.mesh
 	var race:="kitsune" if "--fox" in args else "minotauro"
 	var time:=Time.get_ticks_msec()
@@ -67,12 +71,26 @@ func run():
 	var worn:Dictionary=model.model_mesh.get_meta("skin_wear_faces",{})
 	for slot in ["Peitoral","Calças","Luvas"]:assert(int(worn.get(slot,0))>0,slot)
 	assert(not worn.has("Botas"))
+	assert(worn.has("Cinto"))
+	if race=="kitsune":assert(active.Capacete.get_meta("stuffin3d_asset","")=="knight-great-helm")
 	assert((model.model_mesh.get_meta("hidden_head_triangles",0)>0)==(race=="kitsune"))
 	if race=="kitsune":
 		var palm:=Visual.Grip.palm(model.skeleton,"Right")
 		assert(not palm.is_empty(),"Fox fingers must map to grip")
 		var grip:=model.skeleton.get_node("EquipmentGrip")
 		assert(grip.grip_sides.has("Right"))
+		var thumb:int=palm.fingers.Thumb1
+		grip._process_modification()
+		assert(model.skeleton.get_bone_pose_rotation(thumb).angle_to(model.skeleton.get_bone_rest(thumb).basis.get_rotation_quaternion())>0.05)
+		model.skeleton.reset_bone_pose(thumb)
+		if tail:
+			var tips:Array[Vector3]=[]
+			var sample:=func():tips.append(model.skeleton.get_bone_global_pose(tail.tail_bones[-1]).origin)
+			tail.modification_processed.connect(sample)
+			for frame in 25:await process_frame
+			tail.modification_processed.disconnect(sample)
+			assert(tips.size()>1 and tips[0].distance_to(tips[-1])>0.0001)
+			print("TAIL_EQUIPPED_OK ",tips[0].distance_to(tips[-1]))
 	var total:=0
 	var triangles:=0
 	for i in original_mesh.get_surface_count():triangles+=triangle_count(original_mesh,i)
@@ -131,7 +149,8 @@ func run():
 	# A cloth chest is painted on the torso, with a separate flared hem.
 	var robe_item:Dictionary={"name":"Veste arcana","kind":"equip","rarity":3,"class":2}
 	Visual.apply(model,{"Peitoral":robe_item,"Calças":robe_item},"Tecido",race)
-	assert(holder.get_child_count()==2 and holder.get_node_or_null("TrouserWaist")!=null)
+	assert(holder.get_child_count()==1 and holder.get_node_or_null("TrouserWaist")==null)
+	assert(model.model_mesh.get_meta("skin_wear_faces").has("Cinto"))
 	assert(holder.get_children().any(func(n):return n.get_meta("robe_hem",false)))
 	assert(model.model_mesh.get_meta("skin_wear_faces").has("Peitoral"))
 	Visual.apply(model,{},"Tecido",race)
