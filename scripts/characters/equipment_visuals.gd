@@ -43,7 +43,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 		if slot not in SLOTS and slot not in WEAPONS and slot!="Capa": continue
 		var item=items[slot]
 		if not item is Dictionary: continue
-		keys[slot]=JSON.stringify(["stuffin3d_v3",armor_type,race,item])
+		keys[slot]=JSON.stringify(["stuffin3d_v4",armor_type,race,item])
 	for group in [holder,attachments]:
 		for child in group.get_children():
 			var slot: String=child.get_meta("slot","")
@@ -61,7 +61,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 		var piece: Node3D
 		if slot in WEAPONS:
 			if data.is_empty():data=geometry(rig,actor)
-			piece=weapon(rig,attachments,slot,item,data)
+			piece=weapon(rig,attachments,slot,item,data,race)
 		else:
 			if data.is_empty(): data=geometry(rig,actor)
 			# Prefer the textured CC0 armor for plate items; unsupported styles or
@@ -88,6 +88,10 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 	if race=="minotauro":
 		if data.is_empty():data=geometry(rig,actor)
 		Occlusion.apply(actor,holder,data,true)
+	for part in holder.get_children():
+		if part.get_meta("dynamic_cape",false):
+			if data.is_empty():data=geometry(rig,actor)
+			part.set_obstacles(actor,holder,data)
 
 
 
@@ -382,7 +386,7 @@ static func weapon_model(key:String,rarity:int)->Node3D:
 		if key.begins_with("shield"):
 			# The rear strap sits above the centre of the shield.
 			grip.y=b.position.y+b.size.y*0.57
-			grip.z=b.position.z+b.size.z*0.12
+			grip.z=b.position.z+b.size.z*0.32
 		else:
 			var f:=0.20 if key.begins_with("hammer") else 0.12
 			grip=handle_section(mesh.mesh,b,f)
@@ -411,7 +415,7 @@ static func grip_center(rig:Skeleton3D,side:String,data:Array,height:float)->Vec
 	# Keep the grasp close to the base of the fingers rather than the tips.
 	return wrist.lerp(center,1.0)
 
-static func weapon(rig:Skeleton3D,group:Node3D,slot:String,item:Dictionary,data:Array=[])->Node3D:
+static func weapon(rig:Skeleton3D,group:Node3D,slot:String,item:Dictionary,data:Array=[],race:String="")->Node3D:
 	var key:=Catalog.weapon_key(item)
 	var side:="Left" if slot!="Arma principal" else "Right"
 	var is_shield:=key.begins_with("shield")
@@ -432,6 +436,13 @@ static func weapon(rig:Skeleton3D,group:Node3D,slot:String,item:Dictionary,data:
 	var center:=grip_center(rig,side,data,height)
 	var forward:=Vector3.BACK if at(rig,"LeftToes",Vector3.BACK).z>=at(rig,"LeftFoot",Vector3.ZERO).z else Vector3.FORWARD
 	var shaft:=(Vector3.UP*0.65+forward*0.76).normalized()
+	if race=="minotauro" and key.begins_with("hammer"):
+		# The closed hand has no individual finger bones. Place the grip at
+		# the front of the palm crease, not in the hand's volume centroid.
+		var wrist:=at(rig,side+"Hand",rest.origin)
+		var elbow:=at(rig,side+"LowerArm",wrist+Vector3.UP)
+		center=wrist+(wrist-elbow).normalized()*height*0.053+forward*height*0.047
+		shaft=(Vector3.UP*0.30+forward*0.95).normalized()
 	# A heavy hammer sits upright/forward; its head no longer points across
 	# the character's body. The calibrated local origin is the actual grip.
 	var x:=shaft.cross(forward).normalized()
@@ -460,7 +471,9 @@ static func weapon(rig:Skeleton3D,group:Node3D,slot:String,item:Dictionary,data:
 				var delta:Vector3=p-center
 				if absf(delta.dot(up))<(elbow-wrist).length()*0.28:
 					radius=maxf(radius,delta.dot(normal))
-		center+=normal*(minf(radius,height*0.085)+height*0.007)
+		# For the bulky Tauren, nest the straps into the vambrace so
+		# the shield's back rests against metal instead of hanging in air.
+		center+=normal*(minf(radius,height*0.085)+(height*-0.016 if race=="minotauro" else height*0.004))
 		amount=height*0.34
 	elif key.begins_with("dagger"):amount=height*0.30
 	elif key.begins_with("wand"):amount=height*0.30
