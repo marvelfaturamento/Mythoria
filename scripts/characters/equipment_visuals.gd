@@ -7,6 +7,7 @@ const Forge = preload("res://scripts/characters/forged_weapons.gd")
 const Catalog = preload("res://scripts/characters/item_catalog.gd")
 const Occlusion = preload("res://scripts/characters/armor_occlusion.gd")
 const CapeMotion = preload("res://scripts/characters/cape_motion.gd")
+const Shapes = preload("res://scripts/characters/armor_shapes.gd")
 const SkinWear = preload("res://scripts/characters/skin_wear.gd")
 const Stuffin = preload("res://scripts/characters/stuffin3d_armor.gd")
 const SLOTS := ["Capacete","Ombreiras","Peitoral","Camisa","Munhequeiras","Tabardo","Luvas","Cinto","Calças","Botas","Colar","Amuleto 1","Amuleto 2","Anel 1","Anel 2"]
@@ -44,7 +45,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 		if slot not in SLOTS and slot not in WEAPONS and slot!="Capa": continue
 		var item=items[slot]
 		if not item is Dictionary: continue
-		keys[slot]=JSON.stringify(["body_wear_v6",armor_type,race,item])
+		keys[slot]=JSON.stringify(["tailored_v7",armor_type,race,item])
 	for group in [holder,attachments]:
 		for child in group.get_children():
 			var slot: String=child.get_meta("slot","")
@@ -61,12 +62,12 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 		var item: Dictionary=items[slot]
 		var piece: Node3D
 		if slot in WEAPONS:
-			if data.is_empty():data=geometry(rig,actor)
+			if data.is_empty():data=geometry(rig,actor,race)
 			piece=weapon(rig,attachments,slot,item,data,race)
 		else:
-			if data.is_empty(): data=geometry(rig,actor)
-			# Flat body garments are assigned to the original triangles below.
-			# Only visible accessories get a second, raised mesh.
+			if data.is_empty(): data=geometry(rig,actor,race)
+			# Smooth articulated body garments replace the covered skin below.
+			# Rigid accessories are fitted independently.
 			match slot:
 				"Peitoral":
 					if armor_type=="Tecido" and bool(item.get("robe",int(item.get("class",2)) in [2,5,6])):
@@ -80,8 +81,13 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 					piece=Stuffin.fit(rig,actor,holder,data,slot,item,armor_type,race,mask(slot),"bracer_upper")
 					if not piece:piece=fitted(rig,actor,holder,data,slot,item,armor_type,race,false,false,"bracer_upper")
 				"Botas":
-					piece=Stuffin.fit(rig,actor,holder,data,slot,item,armor_type,race,mask(slot),"greave_only")
+					piece=Shapes.make(rig,actor,holder,data,slot,item,armor_type,race)
 					if not piece:piece=fitted(rig,actor,holder,data,slot,item,armor_type,race,false,false,"greave_only")
+				"Ombreiras":
+					piece=Shapes.make(rig,actor,holder,data,slot,item,armor_type,race)
+				"Capacete":
+					piece=Stuffin.fit(rig,actor,holder,data,slot,item,armor_type,race,mask(slot)) if race not in Stuffin.EXOTIC or race=="minotauro" else null
+					if not piece:piece=Shapes.make(rig,actor,holder,data,slot,item,armor_type,race)
 				"Capa":
 					piece=cape(rig,actor,holder,item,armor_type)
 				_:
@@ -91,9 +97,9 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 			if slot=="Luvas":piece.name="Stuffin3D_GloveCuff" if piece.has_meta("stuffin3d_asset") else "GloveCuff"
 			piece.set_meta("slot",slot)
 			piece.set_meta("signature",keys[slot])
-	# One material per original body triangle. No extra chest, trousers or
-	# finger geometry is drawn over the skin, and no skin triangles are lost.
-	if data.is_empty():data=geometry(rig,actor)
+	# Replace covered regions with smoothed and relieved garment surfaces.
+	# The underlying original is retained for unequip and body customization.
+	if data.is_empty():data=geometry(rig,actor,race)
 	var forward:=1.0 if at(rig,"LeftToes",Vector3.BACK).z>=at(rig,"LeftFoot",Vector3.ZERO).z else -1.0
 	SkinWear.apply(actor,Occlusion.original(actor) as ArrayMesh,data,items,armor_type,race,at(rig,"Hips",Vector3.ZERO),forward,SLOTS)
 	for part in holder.get_children():
@@ -106,6 +112,8 @@ static func mask(slot: String) -> int:
 
 static func anatomy(rig: Skeleton3D, b: int) -> String:
 	while b>=0:
+		var raw:=str(rig.get_bone_name(b)).to_lower()
+		if "tail" in raw or "cauda" in raw: return "Tail"
 		var name:=Shared.source_bone(rig.get_bone_name(b),rig)
 		var part:=name.trim_prefix("Left").trim_prefix("Right")
 		if part in ["Hips","Spine","Chest","UpperChest","Neck","Head","Shoulder","UpperArm","LowerArm","Hand","UpperLeg","LowerLeg","Foot","Toes"]: return name
@@ -156,7 +164,7 @@ static func vertex_mask(name: String,p: Vector3,rig: Skeleton3D,hips: Vector3,he
 			result|=mask("Colar")|mask("Amuleto 1")|mask("Amuleto 2")
 	return result
 
-static func geometry(rig: Skeleton3D,actor: MeshInstance3D) -> Array:
+static func geometry(rig: Skeleton3D,actor: MeshInstance3D,race:String="") -> Array:
 	var result: Array=[]
 	var body:=Occlusion.original(actor)
 	var bind_names: Array[String]=[]
@@ -203,6 +211,8 @@ static func geometry(rig: Skeleton3D,actor: MeshInstance3D) -> Array:
 		var names:=PackedStringArray()
 		var masks:=PackedInt32Array()
 		masks.resize(verts.size())
+		var protected:=PackedByteArray();protected.resize(verts.size())
+		var forward_sign:=1.0 if at(rig,"LeftToes",Vector3.BACK).z>=at(rig,"LeftFoot",Vector3.ZERO).z else -1.0
 		for v in verts.size():
 			var principal:=-1
 			var best:=0.0
@@ -212,8 +222,13 @@ static func geometry(rig: Skeleton3D,actor: MeshInstance3D) -> Array:
 					best=weights[index]
 					principal=joints[index]
 			names.append(bind_names[principal] if principal>=0 else "")
-			if principal>=0: masks[v]=vertex_mask(bind_names[principal],to_rig*verts[v],rig,hips,height,limits)
-		result.append({"surface":i,"vertices":verts,"normals":normals,"joints":joints,"weights":weights,"stride":stride,"indices":indices,"masks":masks,"height":height,"names":names,"to_rig":to_rig})
+			if principal>=0:
+				var p:Vector3=to_rig*verts[v]
+				var name:String=bind_names[principal]
+				if name=="Tail" or (race in ["kitsune","lupareo","felino","dragonide"] and (name=="Hips" or name.ends_with("UpperLeg")) and (p.z-hips.z)*forward_sign < -height*0.135):
+					protected[v]=1
+				else:masks[v]=vertex_mask(name,p,rig,hips,height,limits)
+		result.append({"surface":i,"vertices":verts,"normals":normals,"joints":joints,"weights":weights,"stride":stride,"indices":indices,"masks":masks,"height":height,"names":names,"protected":protected,"to_rig":to_rig})
 	return result
 
 static func material(slot: String,item: Dictionary,style: String,height: float=1.8) -> StandardMaterial3D:
@@ -468,6 +483,7 @@ static func handle_section(mesh:Mesh,b:AABB,fraction:float)->Vector3:
 	return Vector3(box.get_center().x,y,box.get_center().z)
 
 static func weapon_model(key:String,rarity:int)->Node3D:
+	if key.begins_with("hammer") or key.begins_with("shield"):return Forge.create(key,rarity)
 	var asset:String=Catalog.WEAPON_ASSETS.get(key,"")
 	var mesh:=Stuffin.display_mesh(asset)
 	if mesh:
@@ -507,7 +523,7 @@ static func grip_center(rig:Skeleton3D,side:String,data:Array,height:float)->Vec
 				sum+=p;count+=1
 	var center:=sum/float(count) if count>0 else wrist+direction*height*0.045
 	# Keep the grasp close to the base of the fingers rather than the tips.
-	return wrist.lerp(center,1.0)
+	return wrist.lerp(center,0.68)
 
 static func weapon(rig:Skeleton3D,group:Node3D,slot:String,item:Dictionary,data:Array=[],race:String="")->Node3D:
 	var key:=Catalog.weapon_key(item)
@@ -542,7 +558,7 @@ static func weapon(rig:Skeleton3D,group:Node3D,slot:String,item:Dictionary,data:
 	var x:=shaft.cross(forward).normalized()
 	if x.length_squared()<0.01:x=Vector3.RIGHT
 	var orientation:=Basis(x,shaft,x.cross(shaft).normalized())
-	var amount:=height*0.48
+	var amount:=height*0.40 if key.begins_with("hammer") else height*0.48
 	if key.begins_with("staff"):amount=height*0.69
 	elif key.begins_with("bow"):
 		orientation=Basis.IDENTITY;amount=height*0.47
@@ -567,7 +583,7 @@ static func weapon(rig:Skeleton3D,group:Node3D,slot:String,item:Dictionary,data:
 					radius=maxf(radius,delta.dot(normal))
 		# For the bulky Tauren, nest the straps into the vambrace so
 		# the shield's back rests against metal instead of hanging in air.
-		center+=normal*(minf(radius,height*0.085)+(height*-0.016 if race=="minotauro" else height*0.004))
+		center+=normal*(minf(radius,height*0.085)+height*0.005)
 		amount=height*0.34
 	elif key.begins_with("dagger"):amount=height*0.30
 	elif key.begins_with("wand"):amount=height*0.30
