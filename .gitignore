@@ -21,3 +21,9 @@
 
 # Modelos de pacotes externos: recursos instalados localmente.
 /assets/expansion/
+
+# Seahill CC0 armor: keep the original archive local (over 100 MB).
+/seahill-armor-complete.zip
+/Seahill_Armor_Complete_v1.0.0.zip
+/Seahill_Armor_Complete.zip
+/assets/equipment/seahill/*.zip

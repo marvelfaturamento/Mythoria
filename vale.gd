@@ -2162,7 +2162,7 @@ func select_bag(index: int):
 
 func refresh_equipment_visuals():
 	if is_instance_valid(hero) and not menu:
-		EquipmentVisuals.apply(hero,equipped_items,ARMOR_TYPES[selected_class])
+		EquipmentVisuals.apply(hero,equipped_items,ARMOR_TYPES[selected_class],GameState.selected_race)
 
 func unequip_item(slot: String):
 	if not equipped_items.has(slot) or bag_used()>=bag_capacity(): return

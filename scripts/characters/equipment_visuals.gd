@@ -2,6 +2,7 @@ extends RefCounted
 ## Equipment is a separate, skinned layer. No changes to the imported body or
 ## animation library. Items without a wearable asset use fitted original meshes.
 const Shared = preload("res://scripts/characters/shared_animations.gd")
+const Seahill = preload("res://scripts/characters/seahill_armor.gd")
 const ROOT := "res://assets/equipment/weapons/"
 const SLOTS := ["Capacete","Ombreiras","Peitoral","Camisa","Munhequeiras","Tabardo","Luvas","Cinto","Calças","Botas","Colar","Amuleto 1","Amuleto 2","Anel 1","Anel 2"]
 const WEAPONS := ["Arma principal","Arma secundária","Arma à distância"]
@@ -15,7 +16,7 @@ static func at(rig: Skeleton3D, name: String, fallback: Vector3) -> Vector3:
 	var b:=bone(rig,name)
 	return rig.get_bone_global_rest(b).origin if b>=0 else fallback
 
-static func apply(model: Node3D, items: Dictionary, armor_type: String) -> void:
+static func apply(model: Node3D, items: Dictionary, armor_type: String, race: String = "") -> void:
 	if not is_instance_valid(model): return
 	var rig: Skeleton3D=model.skeleton
 	var actor: MeshInstance3D=model.model_mesh
@@ -39,7 +40,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String) -> void:
 		if slot not in SLOTS and slot not in WEAPONS and slot!="Capa": continue
 		var item=items[slot]
 		if not item is Dictionary: continue
-		keys[slot]=JSON.stringify([armor_type,item])
+		keys[slot]=JSON.stringify([armor_type,race,item])
 	for group in [holder,attachments]:
 		for child in group.get_children():
 			var slot: String=child.get_meta("slot","")
@@ -57,11 +58,17 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String) -> void:
 		var piece: Node3D
 		if slot in WEAPONS:
 			piece=weapon(rig,attachments,slot,item)
-		elif slot=="Capa":
-			piece=cape(rig,actor,holder,item,armor_type)
 		else:
 			if data.is_empty(): data=geometry(rig,actor)
-			piece=fitted(rig,actor,holder,data,slot,item,armor_type)
+			if not race.is_empty() and slot in Seahill.SUPPORTED:
+				piece=Seahill.fit(rig,actor,holder,data,slot,item,armor_type,race,mask(slot) if slot!="Capa" else 0)
+			if piece and slot=="Calças":
+				# Seahill leg armor is separate from the pelvis. Keep the existing
+				# fitted pants beneath it so the waist is always covered.
+				var base:=fitted(rig,actor,piece,data,slot,item,"Tecido")
+				if base:base.name="PantsUnderlay"
+			if not piece:
+				piece=cape(rig,actor,holder,item,armor_type) if slot=="Capa" else fitted(rig,actor,holder,data,slot,item,armor_type)
 		if piece:
 			piece.set_meta("slot",slot)
 			piece.set_meta("signature",keys[slot])
@@ -161,6 +168,7 @@ static func geometry(rig: Skeleton3D,actor: MeshInstance3D) -> Array:
 				var original:PackedVector3Array=a[Mesh.ARRAY_VERTEX]
 				for v in verts.size():
 					verts[v]+=(shape_verts[v]-original[v] if actor.mesh.blend_shape_mode==Mesh.BLEND_SHAPE_MODE_NORMALIZED else shape_verts[v])*weight
+		var names:=PackedStringArray()
 		var masks:=PackedInt32Array()
 		masks.resize(verts.size())
 		for v in verts.size():
@@ -171,8 +179,9 @@ static func geometry(rig: Skeleton3D,actor: MeshInstance3D) -> Array:
 				if weights[index]>best and joints[index]>=0 and joints[index]<bind_names.size():
 					best=weights[index]
 					principal=joints[index]
+			names.append(bind_names[principal] if principal>=0 else "")
 			if principal>=0: masks[v]=vertex_mask(bind_names[principal],to_rig*verts[v],rig,hips,height,limits)
-		result.append({"vertices":verts,"normals":normals,"joints":joints,"weights":weights,"stride":stride,"indices":indices,"masks":masks,"height":height})
+		result.append({"vertices":verts,"normals":normals,"joints":joints,"weights":weights,"stride":stride,"indices":indices,"masks":masks,"height":height,"names":names,"to_rig":to_rig})
 	return result
 
 static func material(slot: String,item: Dictionary,style: String) -> StandardMaterial3D:
