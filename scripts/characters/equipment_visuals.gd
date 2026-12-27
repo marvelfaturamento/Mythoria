@@ -46,7 +46,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 		if slot not in SLOTS and slot not in WEAPONS and slot!="Capa": continue
 		var item=items[slot]
 		if not item is Dictionary: continue
-		keys[slot]=JSON.stringify(["tailored_v12",armor_type,race,item,items.get("Luvas",{}) if slot=="Munhequeiras" else ([items.get("Cinto",{}),items.get("Peitoral",{})] if slot=="Calças" else (items.get("Peitoral",{}) if slot=="Camisa" else {}))])
+		keys[slot]=JSON.stringify(["tailored_v13",armor_type,race,item,items.get("Luvas",{}) if slot=="Munhequeiras" else ([items.get("Cinto",{}),items.get("Peitoral",{})] if slot=="Calças" else (items.get("Peitoral",{}) if slot=="Camisa" else {}))])
 	for group in [holder,attachments]:
 		for child in group.get_children():
 			var slot: String=child.get_meta("slot","")
@@ -73,16 +73,9 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 				"Peitoral":
 					if armor_type=="Tecido" and bool(item.get("robe",int(item.get("class",2)) in [2,5,6])):
 						piece=robe(rig,actor,holder,data,item)
-					elif race=="kitsune":
-						piece=breast_panel(rig,actor,holder,data,item,armor_type)
-				"Calças":
-					if race=="kitsune" and not (armor_type=="Tecido" and items.has("Peitoral") and bool(items["Peitoral"].get("robe",int(items["Peitoral"].get("class",2)) in [2,5,6]))):
-						var belt:Dictionary=items.get("Cinto",item).duplicate()
-						belt["integrated"]=not items.has("Cinto")
-						piece=breast_panel(rig,actor,holder,data,belt,armor_type,true)
-				"Camisa":
-					if race=="kitsune" and not items.has("Peitoral"):piece=breast_panel(rig,actor,holder,data,item,armor_type)
-				"Tabardo":
+				"Calças","Camisa","Tabardo":
+					# Cloth and flexible belt are surfaces of the original skinned
+					# body; no standalone sleeve, vest or waist ring.
 					pass
 				"Colar","Amuleto 1","Amuleto 2","Anel 1","Anel 2":
 					# Accessories retain their stats and icon. Never wrap a
@@ -155,7 +148,10 @@ static func vertex_mask(name: String,p: Vector3,rig: Skeleton3D,hips: Vector3,he
 		if y>=-0.007 and y<=0.031: result|=mask("Cinto")
 		if y<=0.031: result|=mask("Calças")
 	elif part in ["UpperLeg","LowerLeg"]:
-		result|=mask("Calças")
+		if y<=0.031 or part=="LowerLeg":result|=mask("Calças")
+		if part=="UpperLeg":
+			if y>=-0.007 and y<=0.031:result|=mask("Cinto")
+			if y>=-0.008:result|=mask("Camisa")|mask("Peitoral")
 		if part=="LowerLeg":
 			var knee:Vector3=limits[side+"LowerLeg"]
 			var foot:Vector3=limits[side+"Foot"]
@@ -168,7 +164,7 @@ static func vertex_mask(name: String,p: Vector3,rig: Skeleton3D,hips: Vector3,he
 		var arm:=elbow-shoulder
 		var along:float=(p-shoulder).dot(arm)/maxf(arm.length_squared(),0.000001)
 		result|=mask("Camisa")
-		if part=="Shoulder" or along<=0.34:
+		if along<=0.34:
 			result|=mask("Peitoral")|mask("Ombreiras")
 	elif part=="LowerArm":
 		result|=mask("Camisa")
@@ -425,92 +421,6 @@ static func fitted(rig: Skeleton3D,actor: MeshInstance3D,holder: Node3D,data: Ar
 # A smooth, flexible torso panel constructed with fresh topology. The
 # original shoulder and sleeve mesh remains intact. This covers the fine
 # fur triangles on the main breastplate without narrowing the limbs.
-static func breast_panel(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,item:Dictionary,style:String="Placas",waist:bool=false)->MeshInstance3D:
-	if data.is_empty():return null
-	var d:Dictionary=data[0]
-	var h:float=d.height
-	var hip:=at(rig,"Hips",Vector3.ZERO)
-	var neck:=at(rig,"Neck",hip+Vector3.UP*h*0.28)
-	var bottom:=hip.y-h*0.006 if waist else hip.y+h*0.028
-	var top:=hip.y+h*0.037 if waist else neck.y-h*0.004
-	if top-bottom<h*0.025:return null
-	var slot:="Cinto" if waist else "Peitoral"
-	var facing:=1.0 if at(rig,"LeftToes",Vector3.BACK).z>=at(rig,"LeftFoot",Vector3.ZERO).z else -1.0
-	const R:=20
-	const C:=48
-	var radii:=PackedFloat32Array();radii.resize(R*C)
-	var samples:Array=[]
-	for surface in data:
-		for i in surface.vertices.size():
-			if surface.protected[i] or surface.names[i] not in ["Hips","Spine","Chest","UpperChest","Neck","LeftShoulder","RightShoulder","LeftUpperLeg","RightUpperLeg"]:continue
-			var p:Vector3=surface.to_rig*surface.vertices[i]
-			if p.y<bottom-h*0.03 or p.y>top+h*0.03:continue
-			var radial:=Vector2(p.x-hip.x,p.z-hip.z)
-			if radial.length()>h*0.14:continue
-			samples.append(Vector3(fposmod(atan2(radial.x,radial.y),TAU),p.y,radial.length()))
-	if samples.size()<60:return null
-	for row in R:
-		var y:=lerpf(bottom,top,float(row)/(R-1))
-		for col in C:
-			var angle:=TAU*col/C
-			var radius:=0.0
-			var best:=INF
-			var nearest:=0.0
-			for sample in samples:
-				var da:=absf(wrapf(sample.x-angle,-PI,PI))
-				var dy:=absf(sample.y-y)
-				var score:=dy/h+da*0.08
-				if score<best:best=score;nearest=sample.z
-				if dy<h*0.018 and da<0.19:radius=maxf(radius,sample.z)
-			radii[row*C+col]=maxf(nearest,radius)
-	# Round the envelope, keeping enough clearance to cover the fur.
-	var smoothed:=radii.duplicate()
-	for row in R:
-		for c in C:
-			var total:=0.0
-			for dr in range(-1,2):
-				for dc in range(-1,2):
-					total+=radii[clampi(row+dr,0,R-1)*C+posmod(c+dc,C)]
-			var r:float=radii[row*C+c]
-			smoothed[row*C+c]=maxf(r-h*0.004,total/9.0)+h*(0.004 if waist else 0.011)
-	var binds:Array[int]=[]
-	var ys:Array[float]=[]
-	for name in ["Hips","Spine","Chest","UpperChest","Neck"]:
-		var bind:=Stuffin.stable_bind(rig,actor.skin,name)
-		if bind<0:continue
-		binds.append(bind);ys.append(at(rig,name,hip).y)
-	if binds.size()<2:return null
-	var st:=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var inv:Transform3D=d.to_rig.affine_inverse()
-	for row in R:
-		var y:=lerpf(bottom,top,float(row)/(R-1))
-		var k:=0
-		while k<ys.size()-2 and y>ys[k+1]:k+=1
-		var mix:=clampf((y-ys[k])/maxf(ys[k+1]-ys[k],0.00001),0,1)
-		for c in C+1:
-			var angle:=TAU*float(c)/C
-			var normal:=Vector3(sin(angle),0,cos(angle))
-			var radius:=smoothed[row*C+c%C]
-			var p:=Vector3(hip.x,y,hip.z)+normal*radius
-			st.set_bones(PackedInt32Array([binds[k],binds[k+1],0,0]))
-			st.set_weights(PackedFloat32Array([1.0-mix,mix,0,0]))
-			st.set_uv(Vector2(float(c)/C,float(row)/(R-1)))
-			st.set_color(SkinWear.design(slot,item,style,p,normal,hip,h,facing,"Chest"))
-			st.add_vertex(inv*p)
-	for row in R-1:
-		for c in C:
-			var i:=row*(C+1)+c
-			for index in [i,i+C+1,i+1,i+1,i+C+1,i+C+2]:st.add_index(index)
-	st.generate_normals();st.generate_tangents()
-	st.set_material(SkinWear.material(slot,item,style,h))
-	var shell:=st.commit()
-	if not waist:
-		for side in ["Left","Right"]:sleeve_surface(shell,rig,actor,data,side,item,style)
-	var n:=MeshInstance3D.new();n.name="TrouserWaist" if waist else "Fitted_BreastPanel";n.mesh=shell;n.skin=actor.skin
-	holder.add_child(n);n.skeleton=n.get_path_to(rig);n.custom_aabb=actor.custom_aabb
-	n.set_meta("anatomical_fitting",slot);n.set_meta("flexible_panel",true)
-	return n
-
 # A small flexible gorget closes the underside of a full helmet. It belongs
 # to the helmet itself, so equipping/unequipping cannot leave a dark neck.
 static func helmet_guard(piece:MeshInstance3D,rig:Skeleton3D,actor:MeshInstance3D,data:Array,item:Dictionary,style:String)->void:
@@ -563,76 +473,6 @@ static func helmet_guard(piece:MeshInstance3D,rig:Skeleton3D,actor:MeshInstance3
 	st.set_material(SkinWear.material("Peitoral",item,style,h))
 	st.commit(piece.mesh as ArrayMesh)
 	piece.set_meta("flexible_panel",true)
-
-static func sleeve_surface(shell:ArrayMesh,rig:Skeleton3D,actor:MeshInstance3D,data:Array,side:String,item:Dictionary,style:String)->void:
-	var d:Dictionary=data[0]
-	var h:float=d.height
-	var a:=at(rig,side+"UpperArm",Vector3.ZERO)
-	var b:=at(rig,side+"LowerArm",a+Vector3.DOWN*h*0.15)
-	var span:=a.distance_to(b)
-	if span<0.001:return
-	var axis:=(b-a).normalized()
-	var cross:=axis.cross(Vector3.FORWARD).normalized()
-	var depth:=axis.cross(cross).normalized()
-	var hip:=at(rig,"Hips",Vector3.ZERO)
-	var facing:=1.0 if at(rig,"LeftToes",Vector3.BACK).z>=at(rig,"LeftFoot",Vector3.ZERO).z else -1.0
-	var bind:=Stuffin.stable_bind(rig,actor.skin,side+"UpperArm")
-	var shoulder:=Stuffin.stable_bind(rig,actor.skin,side+"Shoulder")
-	if bind<0:return
-	if shoulder<0:shoulder=bind
-	var length:=0.36 if Catalog.sleeve_mode(item)=="short" else 0.98
-	var samples:Array[Vector3]=[]
-	for surf in data:
-		for i in surf.vertices.size():
-			if surf.protected[i] or surf.names[i] not in [side+"Shoulder",side+"UpperArm",side+"LowerArm"]:continue
-			var p:Vector3=surf.to_rig*surf.vertices[i]-a
-			var t:=p.dot(axis)/span
-			if t< -0.25 or t>length+0.15:continue
-			var q:=Vector2(p.dot(cross),p.dot(depth))
-			if q.length()<h*0.09:samples.append(Vector3(q.x,q.y,t))
-	if samples.size()<20:return
-	const ROW:=12
-	const COL:=32
-	var st:=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var inv:Transform3D=d.to_rig.affine_inverse()
-	for row in ROW:
-		var f:=float(row)/(ROW-1)
-		var t:=lerpf(-0.13,length,f)
-		var local:=Vector2.ZERO;var count:=0
-		for sample in samples:
-			if absf(sample.z-t)<0.16:local+=Vector2(sample.x,sample.y);count+=1
-		if count>0:local/=count
-		var radial:=PackedFloat32Array();radial.resize(COL)
-		for c in COL:
-			var theta:=TAU*c/COL
-			var direction:=Vector2(cos(theta),sin(theta))
-			var best:=INF;var nearest:=h*0.022;var outer:=0.0
-			for sample in samples:
-				var q:=Vector2(sample.x,sample.y)-local
-				var angle:=absf(q.angle_to(direction))
-				var distance:=absf(sample.z-t)
-				var score:=distance+angle*0.18
-				if score<best:best=score;nearest=q.length()
-				if distance<0.14 and angle<0.25:outer=maxf(outer,q.length())
-			radial[c]=maxf(nearest,outer)+h*0.007
-		for c in COL+1:
-			var theta:=TAU*c/COL
-			var normal:=cross*cos(theta)+depth*sin(theta)
-			var r:=maxf(radial[c%COL]*0.93,(radial[posmod(c-1,COL)]+radial[c%COL]+radial[(c+1)%COL])/3.0)
-			var p:=a+axis*span*t+cross*local.x+depth*local.y+normal*r
-			var mix:=smoothstep(-0.15,0.30,t)
-			st.set_bones(PackedInt32Array([shoulder,bind,0,0]));st.set_weights(PackedFloat32Array([1.0-mix,mix,0,0]))
-			st.set_uv(Vector2(float(c)/COL,f))
-			var color:=SkinWear.design("Peitoral",item,style,p,normal,hip,h,facing,side+"UpperArm")
-			st.set_color(color.darkened(0.20) if row==ROW-1 else color)
-			st.add_vertex(inv*p)
-	for row in ROW-1:
-		for c in COL:
-			var i:=row*(COL+1)+c
-			for index in [i,i+1,i+COL+1,i+1,i+COL+2,i+COL+1]:st.add_index(index)
-	st.generate_normals();st.generate_tangents()
-	st.set_material(SkinWear.material("Peitoral",item,style,h))
-	st.commit(shell)
 
 static func robe(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,item:Dictionary)->MeshInstance3D:
 	if data.is_empty():return null
@@ -716,7 +556,7 @@ static func cape(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,item:Dictiona
 	var mat:=material("Capa",item,style)
 	mat.disable_receive_shadows=true
 	mat.roughness=0.93
-	n.setup(rig,chest,hips,bone(rig,"LeftLowerLeg"),bone(rig,"RightLowerLeg"),height,width,back,mat,garment_color("Capa",style,clampi(int(item.get("rarity",1)),0,PALETTES.size()-1)),0.32 if race=="kitsune" else 0.54)
+	n.setup(rig,chest,hips,bone(rig,"LeftLowerLeg"),bone(rig,"RightLowerLeg"),height,width,back,mat,garment_color("Capa",style,clampi(int(item.get("rarity",1)),0,PALETTES.size()-1)),0.32 if race=="kitsune" else 0.54,actor)
 	n.custom_aabb=actor.custom_aabb
 	n.set_meta("dynamic_cape",true)
 	return n
