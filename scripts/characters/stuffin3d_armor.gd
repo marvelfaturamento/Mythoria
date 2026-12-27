@@ -11,7 +11,7 @@ static var cache: Dictionary = {}
 
 static func source_key(slot:String,item:Dictionary,race:String,style:String)->String:
 	if style!="Placas" or slot not in SUPPORTED:return ""
-	if slot=="Capacete" and race in EXOTIC:return ""
+	if slot=="Capacete" and race in EXOTIC and race!="minotauro":return ""
 	match slot:
 		"Capacete":return "knight-great-helm"
 		"Luvas","Munhequeiras":return "knight-gauntlets"
@@ -104,7 +104,7 @@ static func source_group(slot:String,p:Vector3,box:AABB,key:String,exotic:bool)-
 	var h:float=(p.y-box.position.y)/maxf(box.size.y,0.00001)
 	var x:float=absf(p.x-box.get_center().x)/maxf(box.size.x*0.5,0.00001)
 	var s:="Left" if p.x>box.get_center().x else "Right"
-	if slot=="Capacete":return "Head"
+	if slot=="Capacete":return "Head" if not exotic or h>=0.58 else ""
 	if slot=="Luvas":return s+"Hand" if h<0.34 else ""
 	if slot=="Munhequeiras":return s+"LowerArm" if h>=0.34 else ""
 	if slot=="Botas":return s+"Foot" if (not exotic or h>0.24) else ""
@@ -249,6 +249,12 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 			if (int(d.masks[i]) & bit)==0 and slot!="Capacete" and not (slot=="Botas" and d.names[i].ends_with("LowerLeg")):continue
 			var g:=target_group(slot,d.names[i],exotic)
 			if g.is_empty():continue
+			if slot=="Capacete" and race=="minotauro":
+				# Open crown: use only the central skull above the eyes,
+				# excluding the wide horns, muzzle and side ears.
+				var p:Vector3=to_rig*d.vertices[i]
+				var head:Vector3=points.get("Head",Vector3.ZERO)
+				if absf(p.x-head.x)>height*0.082 or p.y<head.y+height*0.075:continue
 			if not groups.has(g):
 				groups[g]={"frame":axes(points,g,forward),"v":PackedVector3Array(),"j":[],"w":[]}
 			var t:Dictionary=groups[g]
@@ -287,8 +293,12 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 			var sbox:=bounds(sg.v)
 			if minf(sbox.size.x,minf(sbox.size.y,sbox.size.z))<0.0001:continue
 			var target:AABB=t.bounds
-			var padding:=height*(0.010 if slot in ["Luvas","Calças","Cinto"] else 0.018)
+			var padding:=height*(0.014 if slot in ["Luvas","Calças","Cinto"] else 0.025)
 			target=target.grow(padding)
+			if slot=="Capacete" and race=="minotauro":
+				# Keep the helmet above the forehead and between the horns.
+				target.size.x=minf(target.size.x,height*0.20)
+				target.position.x=-target.size.x*0.5
 			if slot=="Ombreiras":
 				# Give ornate pauldrons volume without distorting the hero.
 				target=target.grow(height*0.014)
@@ -354,7 +364,13 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 			mat.cull_mode=BaseMaterial3D.CULL_DISABLED
 			mat.roughness=maxf(mat.roughness,0.52)
 			mat.metallic=minf(mat.metallic,0.72)
-			mat.normal_scale=0.45
+			mat.normal_scale=0.35
+			# The same geometry looks clean in the isolated studio but gets
+			# polygon-shaped self-shadow artifacts under the world sun.
+			# Keep shadow casting, disable receiving on thin cut metal shells.
+			mat.disable_receive_shadows=true
+			mat.metallic=minf(mat.metallic,0.42)
+			mat.roughness=maxf(mat.roughness,0.64)
 			out.surface_set_material(out.get_surface_count()-1,mat)
 	if out.get_surface_count()==0:return null
 	var node:=MeshInstance3D.new()
@@ -365,6 +381,7 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 	node.skeleton=node.get_path_to(rig)
 	node.custom_aabb=actor.custom_aabb
 	node.set_meta("stuffin3d_asset",key)
+	if slot=="Capacete" and race=="minotauro":node.set_meta("horn_clearance",true)
 	return node
 
 ## Renderable unskinned item geometry for weapon attachments and item thumbnails.
