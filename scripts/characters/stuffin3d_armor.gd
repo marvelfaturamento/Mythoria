@@ -267,6 +267,12 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 				var p:Vector3=to_rig*d.vertices[i]
 				var head:Vector3=points.get("Head",Vector3.ZERO)
 				if absf(p.x-head.x)>height*0.082 or p.y<head.y+height*0.075:continue
+			if slot=="Ombreiras" and race=="minotauro":
+				# Shoulder skin weights extend into the neck on this rig.
+				# Restrict the fit to the actual outer deltoid.
+				var p:Vector3=to_rig*d.vertices[i]
+				var pivot:Vector3=points.get(g,Vector3.ZERO)
+				if absf(p.x)<absf(pivot.x)*0.68 or p.y<pivot.y-height*0.08:continue
 			if not groups.has(g):
 				groups[g]={"frame":axes(points,g,forward),"v":PackedVector3Array(),"j":[],"w":[]}
 			var t:Dictionary=groups[g]
@@ -308,7 +314,7 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 			var padding:=height*(0.018 if slot in ["Calças","Cinto"] else 0.025)
 			if race=="minotauro":
 				if slot=="Luvas":padding=height*0.032
-				elif slot in ["Peitoral","Calças","Botas"]:padding=height*0.038
+				elif slot in ["Peitoral","Calças","Botas"]:padding=height*0.026
 			target=target.grow(padding)
 			if slot=="Capacete" and race=="minotauro":
 				# Keep the helmet above the forehead and between the horns.
@@ -321,19 +327,37 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 					# In the upper-arm frame x points toward the outside on
 					# one side and inward on the other; use world lateral.
 					var lateral:=Vector3.RIGHT if g.begins_with("Left") else Vector3.LEFT
-					var shift:Vector3=t.frame.basis.inverse()*(lateral*height*0.045+Vector3.UP*height*0.027)
+					var shift:Vector3=t.frame.basis.inverse()*(lateral*height*0.020+Vector3.UP*height*0.014)
 					target.position+=shift
 			if slot=="Botas" and exotic:
 				# No closed sabatons over hoof or paw geometry.
 				target.position.y=maxf(target.position.y,0.06*height)
 				target.size.y=maxf(target.size.y-0.06*height,0.03*height)
-			var bind:=stable_bind(rig,actor.skin,plate_bind_name(slot,g))
+			if race=="minotauro":
+				var side:=side_for(g)
+				if slot=="Calças":
+					# A fixed thigh plate must stop before the bending knee.
+					var length:float=points[g].distance_to(points.get(side+"LowerLeg",points[g]+Vector3.DOWN*height*0.22))
+					target.size.y=maxf(height*0.10,minf(target.end.y,length*0.86)-target.position.y)
+				elif slot=="Botas":
+					# Leave a controlled seam at the knee, not two bulky
+					# plates fighting for the same space.
+					var length:float=points[g].distance_to(points.get(side+"LowerLeg",points[g]+Vector3.UP*height*0.22))
+					target.size.y=maxf(height*0.09,minf(target.end.y,length+height*0.014)-target.position.y)
+				elif slot=="Cinto":
+					var center_y:=target.get_center().y
+					target.size.y=minf(target.size.y,height*0.085)
+					target.position.y=center_y-target.size.y*0.5
+			var binding:=plate_bind_name(slot,g)
+			if slot=="Ombreiras" and race=="minotauro":binding=side_for(g)+"Shoulder"
+			var bind:=stable_bind(rig,actor.skin,binding)
 			if bind<0:continue
 			var ratio:=target.size/sbox.size
 			if slot in ["Peitoral","Calças","Cinto","Botas","Luvas"]:
 				var mapped:=PackedVector3Array()
 				for p in sg.v:mapped.append(target.position+(p-sbox.position)*ratio)
 				var expansion:=shell_scale(mapped,target,t.bounds,t.envelope,height*0.012)
+				if race=="minotauro" and slot in ["Calças","Botas","Cinto"]:expansion=minf(expansion,1.12)
 				var center:=target.get_center()
 				target.size.x*=expansion;target.size.z*=expansion
 				target.position.x=center.x-target.size.x*0.5
