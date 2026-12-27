@@ -96,12 +96,18 @@ static func create(key:String,rarity:int)->Node3D:
 		ball(root,Vector3(0.16,0.12,0),0.029,brass)
 		blade(root,steel,0.59 if short else 1.0,0.056 if short else 0.071)
 	elif key.begins_with("hammer"):
-		tube(root,Vector3(0,-0.16,0),Vector3(0,0.76,0),0.031,wood)
-		tube(root,Vector3(0,-0.15,0),Vector3(0,0.17,0),0.036,leather)
-		tube(root,Vector3(-0.18,0.74,0),Vector3(0.18,0.74,0),0.10,dark)
+		tube(root,Vector3(0,-0.18,0),Vector3(0,0.70,0),0.026,wood)
+		tube(root,Vector3(0,-0.17,0),Vector3(0,0.16,0),0.030,leather)
+		for i in 7:
+			var y:=-0.15+i*0.045
+			tube(root,Vector3(0,y,0),Vector3(0,y+0.009,0),0.031,brass if i in [0,6] else dark)
+		ball(root,Vector3(0,-0.19,0),0.038,brass,Vector3(1,0.65,1))
+		tube(root,Vector3(-0.16,0.70,0),Vector3(0.16,0.70,0),0.085,dark)
+		tube(root,Vector3(0,0.58,0),Vector3(0,0.79,0),0.054,steel,0.043)
 		for i in [-1.0,1.0]:
-			tube(root,Vector3(i*0.16,0.74,0),Vector3(i*0.22,0.74,0),0.104,steel,0.083)
-			tube(root,Vector3(i*0.12,0.74,0),Vector3(i*0.14,0.74,0),0.104,brass)
+			tube(root,Vector3(i*0.14,0.70,0),Vector3(i*0.20,0.70,0),0.093,steel,0.072)
+			tube(root,Vector3(i*0.115,0.70,0),Vector3(i*0.135,0.70,0),0.094,brass)
+			ball(root,Vector3(i*0.202,0.70,0),0.043,brass,Vector3(0.25,1,1))
 	elif key.begins_with("axe"):
 		tube(root,Vector3(0,-0.17,0),Vector3(0,0.9,0),0.034,wood,0.025)
 		tube(root,Vector3(0,-0.15,0),Vector3(0,0.15,0),0.04,leather)
