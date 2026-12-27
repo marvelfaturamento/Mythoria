@@ -40,7 +40,14 @@ static func rings(mesh:ArrayMesh,actor:MeshInstance3D,rig:Skeleton3D,d:Dictionar
 				var line:=absf(float(i-10))/5.0+absf(float(r-11))/6.0
 				if line<1.2:pigment=pigment.darkened(0.42)
 				if absf(line-1.0)<0.12 or line<0.36:pigment=rows[1][3]
-			c.append(pigment);j.append_array(PackedInt32Array([bind,0,0,0]));w.append_array(PackedFloat32Array([1,0,0,0]))
+			c.append(pigment)
+			var secondary:=-1
+			var mix:=0.0
+			if row.size()>6:
+				secondary=Stuffin.stable_bind(rig,actor.skin,str(row[5]))
+				mix=clampf(float(row[6]),0.0,1.0) if secondary>=0 else 0.0
+			j.append_array(PackedInt32Array([bind,maxi(secondary,0),0,0]))
+			w.append_array(PackedFloat32Array([1.0-mix,mix,0,0]))
 	for r in rows.size()-1:
 		for i in cols:
 			var k:=(i+1)%cols
@@ -126,7 +133,7 @@ static func make(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,sl
 			var x:=up.cross(z).normalized()
 			var frame:=Transform3D(Basis(x,up,x.cross(up).normalized()),start)
 			var bind_name:String=side+("LowerLeg" if legs else "LowerArm")
-			var lo:=0.02 if legs else -0.025
+			var lo:=0.02 if legs else -0.14
 			var hi:=0.82 if legs else (0.57 if slot=="Luvas" else 0.91)
 			if slot=="Munhequeiras":lo=0.57
 			# Every ring is fitted locally, never to the widest point of
@@ -147,17 +154,26 @@ static func make(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,sl
 				var rx:=h*0.014;var rz:=h*0.014
 				if found:
 					center=bounds.get_center();rx=maxf(rx,bounds.size.x*0.5);rz=maxf(rz,bounds.size.y*0.5)
-				var clear:=h*(0.006 if legs else 0.010)
-				var lip:=h*(0.004 if k in [0,1,row_count-2,row_count-1] else 0.0015)
+				var clear:=h*(0.006 if legs else 0.0045)
+				if slot=="Luvas" and k>=row_count-3:
+					clear*=0.40
+				var lip:=h*(0.004 if k in [0,1] else (0.001 if k>=row_count-2 else 0.0015))
 				var tint:=trim if k in [0,1,row_count-2] else main.lerp(dark,0.20)
 				if legs:
 					if k in [2,4,15,18]:tint=dark
 					if k in [3,16]:tint=trim
-					if k==0:rows.append([t*length,rx*0.55,rz*0.55,dark,center])
+					
+				if k==0:rows.append([t*length,rx*0.60,rz*0.60,dark,center])
 				if slot in ["Luvas","Munhequeiras"]:
 					tint=SkinWear.glove_color(item,style) if k not in [0,1,row_count-2] else SkinWear.glove_color(item,style).lightened(0.09)
-				rows.append([t*length,rx+clear+lip,rz+clear+lip,tint,center])
-				if legs and k==row_count-1:rows.append([t*length,rx*0.50,rz*0.50,dark,center])
+				var row:Array=[t*length,rx+clear+lip,rz+clear+lip,tint,center]
+				if slot=="Luvas" and k>=row_count-3:
+					row.append_array([side+"Hand",0.25+0.30*float(k-(row_count-3))])
+				rows.append(row)
+				if k==row_count-1:
+					var inner:Array=[t*length,rx*0.40,rz*0.40,tint,center]
+					if slot=="Luvas":inner.append_array([side+"Hand",0.85])
+					rows.append(inner)
 			rings(mesh,actor,rig,d,bind_name,frame,rows,style)
 	elif slot=="Cinto":
 		var center:=hips+Vector3.UP*h*0.015
