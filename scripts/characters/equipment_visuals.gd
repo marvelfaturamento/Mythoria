@@ -7,6 +7,7 @@ const Forge = preload("res://scripts/characters/forged_weapons.gd")
 const Catalog = preload("res://scripts/characters/item_catalog.gd")
 const Occlusion = preload("res://scripts/characters/armor_occlusion.gd")
 const CapeMotion = preload("res://scripts/characters/cape_motion.gd")
+const Grip = preload("res://scripts/characters/hand_grip.gd")
 const Shapes = preload("res://scripts/characters/armor_shapes.gd")
 const SkinWear = preload("res://scripts/characters/skin_wear.gd")
 const Stuffin = preload("res://scripts/characters/stuffin3d_armor.gd")
@@ -45,7 +46,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 		if slot not in SLOTS and slot not in WEAPONS and slot!="Capa": continue
 		var item=items[slot]
 		if not item is Dictionary: continue
-		keys[slot]=JSON.stringify(["tailored_v7",armor_type,race,item])
+		keys[slot]=JSON.stringify(["tailored_v8",armor_type,race,item,items.get("Luvas",{}) if slot=="Munhequeiras" else {}])
 	for group in [holder,attachments]:
 		for child in group.get_children():
 			var slot: String=child.get_meta("slot","")
@@ -74,19 +75,15 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 						piece=robe(rig,actor,holder,data,item)
 				"Calças","Camisa","Tabardo":
 					pass
-				"Luvas":
-					piece=Stuffin.fit(rig,actor,holder,data,"Munhequeiras",item,armor_type,race,mask("Munhequeiras"),"glove_cuff")
-					if not piece:piece=fitted(rig,actor,holder,data,"Munhequeiras",item,armor_type,race,false,false,"glove_cuff")
-				"Munhequeiras":
-					piece=Stuffin.fit(rig,actor,holder,data,slot,item,armor_type,race,mask(slot),"bracer_upper")
-					if not piece:piece=fitted(rig,actor,holder,data,slot,item,armor_type,race,false,false,"bracer_upper")
+				"Luvas","Munhequeiras":
+					piece=Shapes.make(rig,actor,holder,data,slot,items.get("Luvas",item) if slot=="Munhequeiras" else item,armor_type,race)
 				"Botas":
 					piece=Shapes.make(rig,actor,holder,data,slot,item,armor_type,race)
 					if not piece:piece=fitted(rig,actor,holder,data,slot,item,armor_type,race,false,false,"greave_only")
-				"Ombreiras":
+				"Ombreiras","Cinto":
 					piece=Shapes.make(rig,actor,holder,data,slot,item,armor_type,race)
 				"Capacete":
-					piece=Stuffin.fit(rig,actor,holder,data,slot,item,armor_type,race,mask(slot)) if race not in Stuffin.EXOTIC or race=="minotauro" else null
+					piece=Shapes.make(rig,actor,holder,data,slot,item,armor_type,race) if race=="kitsune" or item.has("helmet_mode") else Stuffin.fit(rig,actor,holder,data,slot,item,armor_type,race,mask(slot))
 					if not piece:piece=Shapes.make(rig,actor,holder,data,slot,item,armor_type,race)
 				"Capa":
 					piece=cape(rig,actor,holder,item,armor_type)
@@ -97,11 +94,34 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 			if slot=="Luvas":piece.name="Stuffin3D_GloveCuff" if piece.has_meta("stuffin3d_asset") else "GloveCuff"
 			piece.set_meta("slot",slot)
 			piece.set_meta("signature",keys[slot])
+	var waist:=holder.get_node_or_null("TrouserWaist")
+	var needs_waist:=items.has("Calças") and not items.has("Cinto")
+	if needs_waist and not waist:
+		if data.is_empty():data=geometry(rig,actor,race)
+		waist=Shapes.make(rig,actor,holder,data,"Cinto",items["Calças"],armor_type,race)
+		if waist:
+			waist.name="TrouserWaist"
+			waist.set_meta("slot","Calças")
+			waist.set_meta("signature",keys["Calças"])
+	elif not needs_waist and waist:
+		holder.remove_child(waist);waist.queue_free()
+	var grip:=rig.get_node_or_null("EquipmentGrip")
+	if not grip:
+		grip=Grip.new();grip.name="EquipmentGrip";rig.add_child(grip)
+	var gripping:Array[String]=[]
+	for child in attachments.get_children():
+		var key:String=child.get_meta("weapon_key","")
+		if key.is_empty() or key.begins_with("shield"):continue
+		gripping.append("Right" if child.get_meta("slot","")=="Arma principal" else "Left")
+	grip.grip_sides=gripping
 	# Replace covered regions with smoothed and relieved garment surfaces.
 	# The underlying original is retained for unequip and body customization.
 	if data.is_empty():data=geometry(rig,actor,race)
 	var forward:=1.0 if at(rig,"LeftToes",Vector3.BACK).z>=at(rig,"LeftFoot",Vector3.ZERO).z else -1.0
-	SkinWear.apply(actor,Occlusion.original(actor) as ArrayMesh,data,items,armor_type,race,at(rig,"Hips",Vector3.ZERO),forward,SLOTS)
+	var closed:=false
+	for part in holder.get_children():
+		if part.get_meta("slot","")=="Capacete":closed=part.get_meta("closed_helm",false)
+	SkinWear.apply(actor,Occlusion.original(actor) as ArrayMesh,data,items,armor_type,race,at(rig,"Hips",Vector3.ZERO),forward,SLOTS,closed)
 	for part in holder.get_children():
 		if part.get_meta("dynamic_cape",false):part.set_obstacles(actor,holder,data)
 
@@ -218,6 +238,7 @@ static func geometry(rig: Skeleton3D,actor: MeshInstance3D,race:String="") -> Ar
 			var best:=0.0
 			for k in stride:
 				var index:=v*stride+k
+				if joints[index]>=0 and joints[index]<bind_names.size() and bind_names[joints[index]]=="Tail" and weights[index]>0.025:protected[v]=1
 				if weights[index]>best and joints[index]>=0 and joints[index]<bind_names.size():
 					best=weights[index]
 					principal=joints[index]
@@ -225,7 +246,7 @@ static func geometry(rig: Skeleton3D,actor: MeshInstance3D,race:String="") -> Ar
 			if principal>=0:
 				var p:Vector3=to_rig*verts[v]
 				var name:String=bind_names[principal]
-				if name=="Tail" or (race in ["kitsune","lupareo","felino","dragonide"] and (name=="Hips" or name.ends_with("UpperLeg")) and (p.z-hips.z)*forward_sign < -height*0.135):
+				if protected[v] or name=="Tail" or (race in ["kitsune","lupareo","felino","dragonide"] and (name=="Hips" or name.ends_with("UpperLeg")) and (p.z-hips.z)*forward_sign < -height*0.135):
 					protected[v]=1
 				else:masks[v]=vertex_mask(name,p,rig,hips,height,limits)
 		result.append({"surface":i,"vertices":verts,"normals":normals,"joints":joints,"weights":weights,"stride":stride,"indices":indices,"masks":masks,"height":height,"names":names,"protected":protected,"to_rig":to_rig})
@@ -546,6 +567,11 @@ static func weapon(rig:Skeleton3D,group:Node3D,slot:String,item:Dictionary,data:
 	var center:=grip_center(rig,side,data,height)
 	var forward:=Vector3.BACK if at(rig,"LeftToes",Vector3.BACK).z>=at(rig,"LeftFoot",Vector3.ZERO).z else Vector3.FORWARD
 	var shaft:=(Vector3.UP*0.65+forward*0.76).normalized()
+	var palm:=Grip.palm(rig,side)
+	if not is_shield and not palm.is_empty():
+		center=palm.center
+		shaft=palm.across
+		if shaft.dot(Vector3.UP+forward)<0:shaft=-shaft
 	if race=="minotauro" and key.begins_with("hammer"):
 		# The closed hand has no individual finger bones. Place the grip at
 		# the front of the palm crease, not in the hand's volume centroid.
@@ -584,7 +610,7 @@ static func weapon(rig:Skeleton3D,group:Node3D,slot:String,item:Dictionary,data:
 		# For the bulky Tauren, nest the straps into the vambrace so
 		# the shield's back rests against metal instead of hanging in air.
 		center+=normal*(minf(radius,height*0.085)+height*0.005)
-		amount=height*0.34
+		amount=height*(0.51 if key=="shield_tower" else (0.43 if key=="shield_bastion" else 0.34))
 	elif key.begins_with("dagger"):amount=height*0.30
 	elif key.begins_with("wand"):amount=height*0.30
 	scene.transform=Transform3D(rest.basis.inverse()*orientation.scaled(Vector3.ONE*amount),rest.basis.inverse()*(center-rest.origin))
