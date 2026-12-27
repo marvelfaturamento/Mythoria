@@ -15,6 +15,7 @@ static func anatomy(name:String)->String:
 static func material(slot:String,item:Dictionary,style:String,height:float)->StandardMaterial3D:
 	var kind:="steel" if style=="Placas" else ("mail" if style=="Malha" else ("leather" if style=="Couro" else "cloth"))
 	if slot in ["Camisa","Tabardo"]:kind="cloth"
+	if slot=="Cinto":kind="leather"
 	if slot=="Calças" and style=="Placas":kind="steel"
 	if slot=="Luvas" and style=="Placas":kind="steel"
 	var finish:=Materials.finish(kind,Color.WHITE,9.0/maxf(height,0.1),true)
@@ -23,7 +24,7 @@ static func material(slot:String,item:Dictionary,style:String,height:float)->Sta
 	finish.cull_mode=BaseMaterial3D.CULL_DISABLED
 	finish.metallic=minf(finish.metallic,0.42)
 	finish.roughness=maxf(finish.roughness,0.57)
-	finish.normal_enabled=false if kind=="steel" or slot=="Luvas" else true
+	finish.normal_enabled=false if kind=="steel" or slot in ["Luvas","Cinto","Camisa","Peitoral"] else true
 	finish.normal_scale=0.075
 	return finish
 
@@ -86,8 +87,8 @@ static func design(slot:String,item:Dictionary,style:String,p:Vector3,n:Vector3,
 			if dye is Color:c=dye
 			elif dye is String:c=Color.from_string(dye,c)
 		var edge:=absf(y-0.012)
-		if edge>0.013:c=c.lerp(trim,0.11 if integrated else 0.80)
-		elif not integrated and absf(y-0.012)<0.0025:c=c.lerp(trim,0.28)
+		if edge>0.015:c=c.lerp(dark,0.55)
+		elif edge>0.012:c=c.lerp(trim,0.18 if integrated else 0.58)
 	elif slot=="Calças":
 		c=Color("20242d").lerp(metal,0.22+front*0.22)
 		var seam:=absf(x-0.115-0.012*cos(y*20.0))
@@ -147,7 +148,7 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 	var sigs:Array=[]
 	for slot in PAINTED:
 		if items.has(slot):sigs.append([slot,items[slot]])
-	var signature:=JSON.stringify(["fitted_v12",style,race,sigs,closed_helm])
+	var signature:=JSON.stringify(["fitted_v13",style,race,sigs,closed_helm])
 	if actor.get_meta("skin_wear_signature","")==signature:return
 	if not base:return
 	var blend_values:=PackedFloat32Array()
@@ -225,7 +226,14 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 					used[v]=1
 					var p:Vector3=d.to_rig*tailored.vertices[v]
 					var n:Vector3=(d.to_rig.basis.inverse().transposed()*tailored.normals[v]).normalized()
-					colors[v]=design(slot,items[slot],style,p,n,hips,d.height,forward,d.names[v])
+					var pigment:=design(slot,items[slot],style,p,n,hips,d.height,forward,d.names[v])
+					if slot in ["Camisa","Peitoral"] and Catalog.sleeve_mode(items[slot])=="short" and anatomy(d.names[v]) in ["UpperArm","Shoulder"]:
+						var side:="Left" if d.names[v].begins_with("Left") else "Right"
+						var start:Vector3=d.limits[side+"UpperArm"]
+						var axis:Vector3=d.limits[side+"LowerArm"]-start
+						var along:float=(p-start).dot(axis)/maxf(axis.length_squared(),0.000001)
+						if absf(along-0.34)<0.035:pigment=pigment.darkened(0.34)
+					colors[v]=pigment
 				assigned[Mesh.ARRAY_COLOR]=colors
 				if shapes.is_empty():assigned[Mesh.ARRAY_TANGENT]=null
 				counts[slot]=int(counts.get(slot,0))+indices.size()/3
@@ -269,13 +277,70 @@ static func tailor(arrays:Array,d:Dictionary,buckets:Dictionary,style:String,hip
 	var normal_xf:=xf.basis.inverse().transposed()
 	var spacing:float=d.height*0.021
 	var shared:Dictionary={}
+	var edge_flags:=PackedInt32Array();edge_flags.resize(count)
+	const BODY:=1
+	const BELT:=2
+	const TROUSERS:=4
+	const TOP:=8
+	const GLOVE:=16
+	for slot in buckets:
+		var bit:=BODY if slot.is_empty() else (BELT if slot=="Cinto" else (TROUSERS if slot=="Calças" else (TOP if slot in ["Camisa","Peitoral","Tabardo"] else (GLOVE if slot=="Luvas" else 0))))
+		if bit==0:continue
+		for v in buckets[slot]:edge_flags[v]|=bit
+	var welded:Dictionary={}
 	for i in count:
 		positions[i]=xf*orig[i]
 		ns[i]=(normal_xf*normals[i]).normalized()
 		var key:=Vector3i((positions[i]*10000.0).round())
 		if border[i]:shared[key]=true
+		welded[key]=int(welded.get(key,0))|edge_flags[i]
+	var seam_positions:=positions.duplicate()
+	var shirt:Dictionary=items.get("Peitoral",items.get("Camisa",{}))
+	var short_sleeve:=not shirt.is_empty() and Catalog.sleeve_mode(shirt)=="short"
 	for i in count:
-		if shared.has(Vector3i((positions[i]*10000.0).round())):border[i]=1
+		var key:=Vector3i((positions[i]*10000.0).round())
+		if shared.has(key):border[i]=1
+		if d.protected[i]:continue
+		var f:int=welded.get(key,0)
+		var p:=positions[i]
+		var h:float=d.height
+		var part:=anatomy(d.names[i])
+		var waist_region:=part in ["Hips","Spine","Chest","UpperChest","UpperLeg"]
+		var y:float=(p.y-hips.y)/h
+		if waist_region and absf(y)<0.075:
+			var plane:=INF
+			if (f&BELT)!=0:
+				if (f&TROUSERS)!=0:plane=-0.007
+				elif (f&(TOP|BODY))!=0:plane=0.031 if y>0.012 else -0.007
+			elif (f&TROUSERS)!=0 and (f&(TOP|BODY))!=0:plane=0.031
+			elif (f&TOP)!=0 and (f&BODY)!=0:plane=-0.008
+			if plane!=INF and absf(y-plane)<0.038:
+				p.y=hips.y+plane*h
+				border[i]=1
+		if (f&TOP)!=0 and (f&(BODY|GLOVE))!=0:
+			if short_sleeve and part in ["Shoulder","UpperArm"]:
+				var side:="Left" if d.names[i].begins_with("Left") else "Right"
+				var start:Vector3=d.limits[side+"UpperArm"]
+				var end:Vector3=d.limits[side+"LowerArm"]
+				var axis:Vector3=end-start
+				var along:float=(p-start).dot(axis)/maxf(axis.length_squared(),0.000001)
+				if absf(along-0.34)<0.18:
+					p+=axis*(0.34-along)
+					border[i]=1
+			elif not short_sleeve and not shirt.is_empty() and part in ["LowerArm","Hand"]:
+				var side:="Left" if d.names[i].begins_with("Left") else "Right"
+				var wrist:Vector3=d.limits[side+"Hand"]
+				var axis:Vector3=d.limits[side+"LowerArm"]-wrist
+				var along:float=(p-wrist).dot(axis)/maxf(axis.length_squared(),0.000001)
+				var cut:=0.20 if (f&GLOVE)!=0 else 0.0
+				if absf(along-cut)<0.17:
+					p+=axis*(cut-along)
+					border[i]=1
+			elif part=="Neck" and absf(p.y-d.limits.Neck.y)<h*0.045:
+				p.y=d.limits.Neck.y-h*0.008
+				border[i]=1
+		seam_positions[i]=p
+	positions=seam_positions.duplicate()
 	# Use a spatial low-pass surface fit in rig coordinates. A local
 	# plane removes fine fur spikes without contracting the silhouette
 	# toward every voxel centroid. Separate hands from coarser body voxels.
@@ -318,7 +383,13 @@ static func tailor(arrays:Array,d:Dictionary,buckets:Dictionary,style:String,hip
 				# Tangential motion is limited to avoid folding triangles
 				# over each other as densely sampled fur is flattened.
 				var name:String=d.names[i]
-				if tags[i]!="Luvas" and anatomy(name) not in ["Hand","Shoulder","UpperArm"]:
+				var tailored_top:=tags[i] in ["Peitoral","Camisa","Cinto"]
+				if tailored_top:
+					# Smooth fur peaks directly on the original skinned surface,
+					# including deltoids; no independent sleeve or corset.
+					var shift:=clampf(delta.dot(smooth_normal)*0.76,-d.height*0.004,d.height*0.004)
+					changed[i]=p+smooth_normal*shift
+				elif tags[i]!="Luvas" and anatomy(name) not in ["Hand","Shoulder","UpperArm"]:
 					var shift:=clampf(delta.dot(smooth_normal)*0.30,-d.height*0.0015,d.height*0.0015)
 					changed[i]=p+smooth_normal*shift
 				ns[i]=ns[i].lerp(smooth_normal,0.82).normalized()
@@ -326,6 +397,8 @@ static func tailor(arrays:Array,d:Dictionary,buckets:Dictionary,style:String,hip
 	# Keep the character's original volume. Finger and shoulder geometry
 	# must never shrink. Small offsets only smooth the garment finish.
 	var result:=orig.duplicate()
+	for i in count:
+		if not seam_positions[i].is_equal_approx(xf*orig[i]):result[i]=inv*seam_positions[i]
 	for i in count:
 		var slot:=tags[i]
 		if slot.is_empty() or border[i]:continue
@@ -336,13 +409,14 @@ static func tailor(arrays:Array,d:Dictionary,buckets:Dictionary,style:String,hip
 		var part:=anatomy(d.names[i])
 		var sensitive:=slot=="Luvas" or part in ["Hand","UpperArm","Shoulder"]
 		var thickness:=h*0.003
-		if slot=="Peitoral" and style=="Placas":
-			var front:=maxf(0.0,n.z*forward)
-			thickness=h*(0.004+0.007*front)
+		if slot in ["Peitoral","Camisa","Cinto"]:thickness=h*0.0015
 		if slot=="Luvas":thickness=h*0.0022
 		# Cap displacement relative to the authored surface. Preserve bones
 		# and exact finger/shoulder contour, smoothing lighting instead.
-		if not sensitive:
+		if slot in ["Peitoral","Camisa","Cinto"]:
+			var change:Vector3=positions[i]-p
+			p+=change.limit_length(h*0.008)
+		elif not sensitive:
 			var shift:float=clampf((positions[i]-p).dot(original_normal),-h*0.002,h*0.003)
 			p+=original_normal*shift
 		# Garment is offset outward after the bounded torso-only fit.
