@@ -1,0 +1,35 @@
+CATÁLOGO DE ITENS — MYTHORIA
+==========================
+
+O inventário armazena as estatísticas do item e a identidade do seu
+modelo separadamente. item_catalog.gd centraliza:
+- item_id: identidade estável da definição do item, não do espaço na bag.
+- visual_id: identidade da aparência; várias estatísticas podem usar a
+  mesma arte.
+- visual_set: variante de armadura de placas; weapon_key: tipo do modelo
+  da arma.
+- slot, class, rarity, power, price: regras de jogo originais.
+
+Os saves antigos são enriquecidos quando lidos, sem substituir itens.
+Novos drops recebem nomes por família/raridade. Cada família deve ter
+modelos de peças reutilizáveis e um mapa de encaixe por raça.
+O mesmo ícone serve para equipamentos, mochila, loot e comércio.
+
+O renderizador item_portraits.gd gera uma miniatura do modelo efetivo
+do GLB ou da arma procedural, com cache por visual. Enquanto carrega,
+mostra a ilustração de categoria. Sem asset disponível, permanece o
+ícone ilustrado, sem bloquear o inventário.
+
+PRÓXIMOS PASSOS:
+1. Cadastrar famílias (ferro, juramento, fortaleza, couro, tecidos...)
+   separadas dos itens e atributos. Um modelo por peça, não por personagem.
+2. Criar perfis de encaixe aprovados por combinação raça/sexo/tipo de corpo.
+   Montar kits modulares no Blender, com pesos e pivôs revisados.
+3. Adicionar modelos autorais de couro, malha e tecido, joias, arcos etc.
+4. Pré-renderizar ícones em lote na importação dos kits; os arquivos
+   novos devem declarar visual_id, slot, path, licença e perfil de encaixe.
+5. Validar cada família em marcha, salto, combate e pose de descanso,
+   com orçamento de triângulos e texturas antes de liberar no jogo.
+
+O pacote Stuffin3D continua sendo CC0 e deve permanecer disponível
+localmente, conforme assets/equipment/stuffin3d/LEIA-ME.txt.
