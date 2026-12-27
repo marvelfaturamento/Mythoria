@@ -72,6 +72,21 @@ func set_obstacles(actor:MeshInstance3D,holder:Node3D,data:Array)->void:
 			var p:Vector3=d.to_rig*d.vertices[i]
 			if p.y>rest_center.y+height*0.18:continue
 			_add_point(names[name],p)
+	# Seat the collar on the body before adding raised armor obstacles.
+	var neck:=Shared.target_bone(rig,"Neck")
+	var rest_top:=rest_center+Vector3.UP*height*0.060
+	if neck>=0:rest_top=rig.get_bone_global_rest(neck).origin-Vector3.UP*height*0.015
+	var rear:float=-INF
+	for b in obstacles:
+		if Shared.source_bone(rig.get_bone_name(b),rig) not in ["Chest","UpperChest","Spine","Neck","LeftShoulder","RightShoulder"]:continue
+		for local in obstacles[b].values():
+			var sample:Vector3=rig.get_bone_global_rest(b)*local
+			if absf(sample.y-rest_top.y)<height*0.017 and absf(sample.x-rest_top.x)<width*0.55:
+				rear=maxf(rear,sample.dot(back))
+	if is_finite(rear):rest_top+=back*(rear-rest_top.dot(back)-height*0.004)
+	else:rest_top+=back*height*0.045
+	anchor_local=rig.get_bone_global_rest(chest).affine_inverse()*rest_top
+	anchor_ready=true
 	# Include actual armor vertices and the bind they will follow, not a
 	# guessed spine radius. Ignore hands and weapons outside the cape.
 	for part in holder.get_children():
@@ -97,20 +112,6 @@ func set_obstacles(actor:MeshInstance3D,holder:Node3D,data:Array)->void:
 				if b<0:continue
 				var p:Vector3=rig.get_bone_global_rest(b)*part.skin.get_bind_pose(bind)*v[i]
 				_add_point(b,p)
-	# Anchor is measured once from the rest back and stored in upper-chest
-	# bone space. It does not slide on the body as different poses change.
-	var rest_top:=rest_center+Vector3.UP*height*0.079
-	var rear:=rest_top.dot(back)+height*0.09
-	for b in obstacles:
-		var name:=Shared.source_bone(rig.get_bone_name(b),rig)
-		if name not in ["Chest","UpperChest","Neck","Spine","LeftShoulder","RightShoulder"]:continue
-		for local in obstacles[b].values():
-			var p:Vector3=rig.get_bone_global_rest(b)*local
-			if absf(p.y-rest_top.y)>height*0.028 or absf(p.x-rest_top.x)>width*0.82:continue
-			rear=maxf(rear,p.dot(back))
-	rest_top+=back*(rear-rest_top.dot(back)+height*0.009)
-	anchor_local=rig.get_bone_global_rest(chest).affine_inverse()*rest_top
-	anchor_ready=true
 	_rebuild(0.0)
 
 func _process(dt:float)->void:
@@ -128,6 +129,7 @@ func _rebuild(dt:float)->void:
 	var chest_pose:=rig.get_bone_global_pose(chest)
 	var upper:=_point(chest,rest_center)+Vector3.UP*height*0.079
 	var top:=chest_pose*anchor_local if anchor_ready else upper+back*height*0.10
+	upper.y=top.y
 	var pelvis:=_point(hips,upper-Vector3.UP*height*0.27)
 	var knees:=(_point(left_knee,pelvis-Vector3.UP*height*0.22)+_point(right_knee,pelvis-Vector3.UP*height*0.22))*0.5
 	var world:=rig.global_position
@@ -151,15 +153,10 @@ func _rebuild(dt:float)->void:
 		profile.append(center.dot(back)+height*(0.09+0.035*t))
 	# Pose the obstacle cloud once. Each point contributes to neighboring
 	# rows, covering plate thickness and seams between sampled vertices.
-	var mount_contact:=-INF
 	for bone in obstacles:
 		var pose:=rig.get_bone_global_pose(bone)
 		for local in obstacles[bone].values():
 			var p:Vector3=pose*local
-			# Mount to the real back plate at shoulder height. Do not let a
-			# protruding belt/knee or a remote shoulder spike move the top.
-			if absf(p.y-upper.y)<height*0.027 and absf(p.x-upper.x)<width*0.78:
-				mount_contact=maxf(mount_contact,p.dot(back))
 			var rowf:float=(upper.y-p.y)/maxf(0.001,upper.y-centers[-1].y)*float(ROWS-1)
 			var center_row:=roundi(rowf)
 			for row in range(maxi(0,center_row-3),mini(ROWS,center_row+4)):
@@ -214,7 +211,7 @@ func _rebuild(dt:float)->void:
 			p.y+=height*0.012*t*u*u
 			if row==0:
 				var chest_x:Vector3=chest_pose.basis*rig.get_bone_global_rest(chest).basis.inverse()*Vector3.RIGHT
-				p=top+chest_x*(u*width*0.84)
+				p=top+chest_x*(u*width*0.84)-chest_pose.basis*rig.get_bone_global_rest(chest).basis.inverse()*back*(height*0.018*u*u)
 			st.set_uv(Vector2((u+1.0)*0.5,t))
 			# Folded reinforced top band visibly joins the cape to the back;
 			# the remaining cloth has a narrow stitched border.
