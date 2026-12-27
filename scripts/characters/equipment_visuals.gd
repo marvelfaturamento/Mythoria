@@ -7,6 +7,7 @@ const Forge = preload("res://scripts/characters/forged_weapons.gd")
 const Catalog = preload("res://scripts/characters/item_catalog.gd")
 const Occlusion = preload("res://scripts/characters/armor_occlusion.gd")
 const CapeMotion = preload("res://scripts/characters/cape_motion.gd")
+const SkinWear = preload("res://scripts/characters/skin_wear.gd")
 const Stuffin = preload("res://scripts/characters/stuffin3d_armor.gd")
 const SLOTS := ["Capacete","Ombreiras","Peitoral","Camisa","Munhequeiras","Tabardo","Luvas","Cinto","Calças","Botas","Colar","Amuleto 1","Amuleto 2","Anel 1","Anel 2"]
 const WEAPONS := ["Arma principal","Arma secundária","Arma à distância"]
@@ -43,7 +44,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 		if slot not in SLOTS and slot not in WEAPONS and slot!="Capa": continue
 		var item=items[slot]
 		if not item is Dictionary: continue
-		keys[slot]=JSON.stringify(["stuffin3d_v5",armor_type,race,item])
+		keys[slot]=JSON.stringify(["body_wear_v6",armor_type,race,item])
 	for group in [holder,attachments]:
 		for child in group.get_children():
 			var slot: String=child.get_meta("slot","")
@@ -64,41 +65,39 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 			piece=weapon(rig,attachments,slot,item,data,race)
 		else:
 			if data.is_empty(): data=geometry(rig,actor)
-			# Prefer the textured CC0 armor for plate items; unsupported styles or
-			# missing files retain the original fitted fallback.
-			if slot!="Capa":
-				piece=Stuffin.fit(rig,actor,holder,data,slot,item,armor_type,race,mask(slot))
-			if not piece:
-				piece=cape(rig,actor,holder,item,armor_type) if slot=="Capa" else fitted(rig,actor,holder,data,slot,item,armor_type,race)
-			if piece and not piece.has_meta("stuffin3d_asset") and slot=="Calças" and armor_type in ["Placas","Malha"]:
-				var guards:=fitted(rig,actor,piece,data,slot,item,armor_type,race,true)
-				if guards:guards.name="ForgedLegGuards"
+			# Flat body garments are assigned to the original triangles below.
+			# Only visible accessories get a second, raised mesh.
+			match slot:
+				"Peitoral":
+					if armor_type=="Tecido" and bool(item.get("robe",int(item.get("class",2)) in [2,5,6])):
+						piece=robe(rig,actor,holder,data,item)
+				"Calças","Camisa","Tabardo":
+					pass
+				"Luvas":
+					piece=Stuffin.fit(rig,actor,holder,data,"Munhequeiras",item,armor_type,race,mask("Munhequeiras"),"glove_cuff")
+					if not piece:piece=fitted(rig,actor,holder,data,"Munhequeiras",item,armor_type,race,false,false,"glove_cuff")
+				"Munhequeiras":
+					piece=Stuffin.fit(rig,actor,holder,data,slot,item,armor_type,race,mask(slot),"bracer_upper")
+					if not piece:piece=fitted(rig,actor,holder,data,slot,item,armor_type,race,false,false,"bracer_upper")
+				"Botas":
+					piece=Stuffin.fit(rig,actor,holder,data,slot,item,armor_type,race,mask(slot),"greave_only")
+					if not piece:piece=fitted(rig,actor,holder,data,slot,item,armor_type,race,false,false,"greave_only")
+				"Capa":
+					piece=cape(rig,actor,holder,item,armor_type)
+				_:
+					piece=Stuffin.fit(rig,actor,holder,data,slot,item,armor_type,race,mask(slot))
+					if not piece:piece=fitted(rig,actor,holder,data,slot,item,armor_type,race)
 		if piece:
+			if slot=="Luvas":piece.name="Stuffin3D_GloveCuff" if piece.has_meta("stuffin3d_asset") else "GloveCuff"
 			piece.set_meta("slot",slot)
 			piece.set_meta("signature",keys[slot])
-			if race=="minotauro" and piece.has_meta("stuffin3d_asset") and slot in ["Peitoral","Calças"]:
-				# A continuous fitted leather liner closes plate seams at the
-				# neck, waist and knees. It bends with the original body rig.
-				var liner:=fitted(rig,actor,piece,data,slot,item,"Couro",race,false,true)
-				if liner:
-					liner.name="FlexibleLining"
-					liner.set_meta("equipment_lining",true)
-	# Shirt/tabard shells hug the same body as the plate; do not draw them
-	# through the breastplate. They remain equipped and visible in the UI.
-	var chest_plate:=false
+	# One material per original body triangle. No extra chest, trousers or
+	# finger geometry is drawn over the skin, and no skin triangles are lost.
+	if data.is_empty():data=geometry(rig,actor)
+	var forward:=1.0 if at(rig,"LeftToes",Vector3.BACK).z>=at(rig,"LeftFoot",Vector3.ZERO).z else -1.0
+	SkinWear.apply(actor,Occlusion.original(actor) as ArrayMesh,data,items,armor_type,race,at(rig,"Hips",Vector3.ZERO),forward,SLOTS)
 	for part in holder.get_children():
-		if part.get_meta("slot","")=="Peitoral" and part.has_meta("stuffin3d_asset"):chest_plate=true
-	for part in holder.get_children():
-		if part.get_meta("slot","") in ["Camisa","Tabardo"]:part.visible=not chest_plate
-	# Occlusion is initially validated only against the real minotaur rig.
-	# The unmodified, original body is recovered when plates are removed.
-	if race=="minotauro":
-		if data.is_empty():data=geometry(rig,actor)
-		Occlusion.apply(actor,holder,data,true)
-	for part in holder.get_children():
-		if part.get_meta("dynamic_cape",false):
-			if data.is_empty():data=geometry(rig,actor)
-			part.set_obstacles(actor,holder,data)
+		if part.get_meta("dynamic_cape",false):part.set_obstacles(actor,holder,data)
 
 
 
@@ -136,7 +135,10 @@ static func vertex_mask(name: String,p: Vector3,rig: Skeleton3D,hips: Vector3,he
 		result|=mask("Camisa")
 		var shoulder:Vector3=limits[side+"UpperArm"]
 		var elbow:Vector3=limits[side+"LowerArm"]
-		if part=="Shoulder" or p.distance_to(shoulder)<shoulder.distance_to(elbow)*0.57: result|=mask("Ombreiras")
+		if part=="Shoulder":
+			result|=mask("Ombreiras")
+			if absf(p.x-hips.x)<height*0.15:result|=mask("Peitoral")
+		elif p.distance_to(shoulder)<shoulder.distance_to(elbow)*0.57: result|=mask("Ombreiras")
 	elif part=="LowerArm":
 		result|=mask("Camisa")
 		var wrist:Vector3=limits[side+"Hand"]
@@ -211,7 +213,7 @@ static func geometry(rig: Skeleton3D,actor: MeshInstance3D) -> Array:
 					principal=joints[index]
 			names.append(bind_names[principal] if principal>=0 else "")
 			if principal>=0: masks[v]=vertex_mask(bind_names[principal],to_rig*verts[v],rig,hips,height,limits)
-		result.append({"vertices":verts,"normals":normals,"joints":joints,"weights":weights,"stride":stride,"indices":indices,"masks":masks,"height":height,"names":names,"to_rig":to_rig})
+		result.append({"surface":i,"vertices":verts,"normals":normals,"joints":joints,"weights":weights,"stride":stride,"indices":indices,"masks":masks,"height":height,"names":names,"to_rig":to_rig})
 	return result
 
 static func material(slot: String,item: Dictionary,style: String,height: float=1.8) -> StandardMaterial3D:
@@ -231,7 +233,7 @@ static func garment_color(slot:String,style:String,rarity:int) -> Color:
 	if slot in ["Camisa","Tabardo","Capa"]:c=Color("383343").lerp(c,0.30)
 	return c
 
-static func fitted(rig: Skeleton3D,actor: MeshInstance3D,holder: Node3D,data: Array,slot: String,item: Dictionary,style: String,race: String="",panel: bool=false,lining: bool=false) -> MeshInstance3D:
+static func fitted(rig: Skeleton3D,actor: MeshInstance3D,holder: Node3D,data: Array,slot: String,item: Dictionary,style: String,race: String="",panel: bool=false,lining: bool=false,detail:String="") -> MeshInstance3D:
 	if slot=="Capacete" and race in ["minotauro","corvo","dragonide","kitsune","lupareo","felino"]:return null
 	var bit:=mask(slot)
 	var mesh:=ArrayMesh.new()
@@ -254,11 +256,22 @@ static func fitted(rig: Skeleton3D,actor: MeshInstance3D,holder: Node3D,data: Ar
 				var axis:=at(rig,"Neck",Vector3.UP)
 				if anatomy=="Shoulder" and absf(p.x-axis.x)<d.height*0.15:masks[i]|=bit
 				if anatomy=="Neck" and p.y<axis.y+d.height*0.012:masks[i]|=bit
-		if slot=="Botas" and race in ["minotauro","corvo","dragonide","kitsune","lupareo","felino"]:
+		if slot=="Botas" and (detail=="greave_only" or race in SkinWear.DIGITIGRADE):
 			for v in masks.size():
 				if d.names[v].ends_with("Foot") or d.names[v].ends_with("Toes"):masks[v]&=~bit
 		var verts:PackedVector3Array=d.vertices
 		var normals:PackedVector3Array=d.normals
+		if detail in ["glove_cuff","bracer_upper"]:
+			for v in masks.size():
+				var name:String=d.names[v]
+				var side:="Left" if name.begins_with("Left") else "Right"
+				var wrist:=at(rig,side+"Hand",Vector3.ZERO)
+				var elbow:=at(rig,side+"LowerArm",wrist+Vector3.UP)
+				var along:float=((d.to_rig*verts[v])-elbow).dot(wrist-elbow)/maxf((wrist-elbow).length_squared(),0.00001)
+				var lo:=0.75 if detail=="glove_cuff" else 0.20
+				var hi:=1.04 if detail=="glove_cuff" else 0.73
+				if name.ends_with("LowerArm") and along>=lo and along<=hi:masks[v]|=bit
+				else:masks[v]&=~bit
 		if panel:
 			var to_rig:Transform3D=d.to_rig
 			var front_sign:=1.0 if at(rig,"LeftToes",Vector3.BACK).z>=at(rig,"LeftFoot",Vector3.ZERO).z else -1.0
@@ -361,6 +374,63 @@ static func fitted(rig: Skeleton3D,actor: MeshInstance3D,holder: Node3D,data: Ar
 	holder.add_child(part)
 	part.skeleton=part.get_path_to(rig)
 	part.custom_aabb=actor.custom_aabb
+	return part
+
+static func robe(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,item:Dictionary)->MeshInstance3D:
+	if data.is_empty():return null
+	var height:float=data[0].height
+	var hip:=at(rig,"Hips",Vector3.UP)
+	var waist:=Vector2(height*0.11,height*0.085)
+	for d in data:
+		for i in d.vertices.size():
+			var p:Vector3=d.to_rig*d.vertices[i]
+			if absf(p.y-hip.y)>height*0.045:continue
+			if d.names[i] not in ["Hips","Spine","LeftUpperLeg","RightUpperLeg"]:continue
+			waist.x=maxf(waist.x,absf(p.x-hip.x))
+			waist.y=maxf(waist.y,absf(p.z-hip.z))
+	waist+=Vector2.ONE*height*0.015
+	var hip_bind:=Stuffin.stable_bind(rig,actor.skin,"Hips")
+	var left:=Stuffin.stable_bind(rig,actor.skin,"LeftUpperLeg")
+	var right:=Stuffin.stable_bind(rig,actor.skin,"RightUpperLeg")
+	if hip_bind<0 or left<0 or right<0:return null
+	var from_rig:Transform3D=data[0].to_rig.affine_inverse()
+	var st:=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var front:=1.0 if at(rig,"LeftToes",Vector3.BACK).z>=at(rig,"LeftFoot",Vector3.ZERO).z else -1.0
+	var color:=SkinWear.design("Peitoral",item,"Tecido",hip,Vector3.BACK,hip,height,front)
+	const ROWS:=12
+	const COLS:=37
+	for row in ROWS:
+		var t:=float(row)/(ROWS-1)
+		for column in COLS:
+			# Open front hem for a natural stride. The waist is a continuous
+			# ring and the outer cloth widens gradually toward the shins.
+			var u:=float(column)/(COLS-1)
+			var gap:=0.30*smoothstep(0.35,1.0,t)
+			var angle:=gap+(TAU-2.0*gap)*u
+			var fold:=1.0+0.045*sin(angle*9.0)*t
+			var x:=sin(angle)*(waist.x+height*0.13*t*t)*fold
+			var z:=cos(angle)*(waist.y+height*0.10*t*t)*fold*front
+			var p:=hip+Vector3(x,height*(0.025-0.48*t),z)
+			var leg:=left if x>=0 else right
+			# Tapered influence: hips anchor the waist; the outer hem
+			# travels partly with each leg instead of staying rigid.
+			var influence:=0.60*smoothstep(0.15,1.0,t)
+			st.set_bones(PackedInt32Array([hip_bind,leg,0,0]))
+			st.set_weights(PackedFloat32Array([1.0-influence,influence,0,0]))
+			st.set_uv(Vector2(u,t))
+			st.set_color(color.lightened(0.25) if row in [0,ROWS-1] or column in [0,COLS-1] else color)
+			st.add_vertex(from_rig*p)
+	for row in ROWS-1:
+		for column in COLS-1:
+			var i:=row*COLS+column
+			for index in [i,i+1,i+COLS,i+1,i+COLS+1,i+COLS]:st.add_index(index)
+	st.generate_normals();st.generate_tangents()
+	var finish:=Materials.finish("cloth",Color.WHITE,6.0,true)
+	finish.cull_mode=BaseMaterial3D.CULL_DISABLED
+	st.set_material(finish)
+	var part:=MeshInstance3D.new();part.name="RobedHem";part.mesh=st.commit();part.skin=actor.skin
+	holder.add_child(part);part.skeleton=part.get_path_to(rig);part.custom_aabb=actor.custom_aabb
+	part.set_meta("robe_hem",true)
 	return part
 
 static func cape(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,item:Dictionary,style:String)->MeshInstance3D:
