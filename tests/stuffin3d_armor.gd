@@ -71,8 +71,12 @@ func run():
 		assert(active.has(slot),slot)
 		assert(active[slot].has_meta("stuffin3d_asset") or active[slot].has_meta("anatomical_fitting"),"Fallback "+slot)
 	assert(active.Capacete.has_meta("horn_clearance"))
-	assert(not active.has("Calças"))
-	if race=="kitsune":assert(active.Peitoral.get_meta("flexible_panel",false))
+	assert(active.has("Calças")== (race=="kitsune"))
+	if race=="kitsune":
+		assert(active.Peitoral.get_meta("flexible_panel",false))
+		assert(active.Peitoral.mesh.get_surface_count()==3,"Torso plus two fitted sleeves")
+		assert(active.Calças.get_meta("flexible_panel",false))
+		assert(active.Capacete.get_meta("flexible_panel",false),"Helmet neck guard")
 	else:assert(not active.has("Peitoral"))
 	var worn:Dictionary=model.model_mesh.get_meta("skin_wear_faces",{})
 	for slot in ["Peitoral","Calças","Luvas"]:assert(int(worn.get(slot,0))>0,slot)
@@ -86,7 +90,13 @@ func run():
 		var grip:=model.skeleton.get_node("EquipmentGrip")
 		assert(grip.grip_sides.has("Right"))
 		var thumb:int=palm.fingers.Thumb1
+		var distances:Dictionary={}
+		for f in ["Index","Middle","Ring","Pinky","Thumb"]:
+			distances[f]=model.skeleton.get_bone_global_pose(palm.fingers[f+"3"]).origin.distance_to(palm.center)
 		grip._process_modification()
+		model.skeleton.force_update_all_bone_transforms()
+		for f in distances:
+			assert(model.skeleton.get_bone_global_pose(palm.fingers[f+"3"]).origin.distance_to(palm.center)<distances[f]*0.8,"Finger must close toward handle: "+f)
 		assert(model.skeleton.get_bone_pose_rotation(thumb).angle_to(model.skeleton.get_bone_rest(thumb).basis.get_rotation_quaternion())>0.05)
 		model.skeleton.reset_bone_pose(thumb)
 		if tail:
