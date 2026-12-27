@@ -4,6 +4,7 @@ extends RefCounted
 const Shared = preload("res://scripts/characters/shared_animations.gd")
 const Materials = preload("res://scripts/characters/armor_materials.gd")
 const Forge = preload("res://scripts/characters/forged_weapons.gd")
+const Catalog = preload("res://scripts/characters/item_catalog.gd")
 const Stuffin = preload("res://scripts/characters/stuffin3d_armor.gd")
 const SLOTS := ["Capacete","Ombreiras","Peitoral","Camisa","Munhequeiras","Tabardo","Luvas","Cinto","Calças","Botas","Colar","Amuleto 1","Amuleto 2","Anel 1","Anel 2"]
 const WEAPONS := ["Arma principal","Arma secundária","Arma à distância"]
@@ -40,7 +41,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 		if slot not in SLOTS and slot not in WEAPONS and slot!="Capa": continue
 		var item=items[slot]
 		if not item is Dictionary: continue
-		keys[slot]=JSON.stringify(["stuffin3d_v1",armor_type,race,item])
+		keys[slot]=JSON.stringify(["stuffin3d_v2",armor_type,race,item])
 	for group in [holder,attachments]:
 		for child in group.get_children():
 			var slot: String=child.get_meta("slot","")
@@ -57,7 +58,8 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 		var item: Dictionary=items[slot]
 		var piece: Node3D
 		if slot in WEAPONS:
-			piece=weapon(rig,attachments,slot,item)
+			if data.is_empty():data=geometry(rig,actor)
+			piece=weapon(rig,attachments,slot,item,data)
 		else:
 			if data.is_empty(): data=geometry(rig,actor)
 			# Prefer the textured CC0 armor for plate items; unsupported styles or
@@ -72,6 +74,14 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 		if piece:
 			piece.set_meta("slot",slot)
 			piece.set_meta("signature",keys[slot])
+	# Shirt/tabard shells hug the same body as the plate; do not draw them
+	# through the breastplate. They remain equipped and visible in the UI.
+	var chest_plate:=false
+	for part in holder.get_children():
+		if part.get_meta("slot","")=="Peitoral" and part.has_meta("stuffin3d_asset"):chest_plate=true
+	for part in holder.get_children():
+		if part.get_meta("slot","") in ["Camisa","Tabardo"]:part.visible=not chest_plate
+
 
 static func mask(slot: String) -> int:
 	return 1 << SLOTS.find(slot)
@@ -323,6 +333,7 @@ static func cape(rig: Skeleton3D,actor: MeshInstance3D,holder: Node3D,item: Dict
 	var start:=rig.get_bone_global_rest(chest).origin
 	var end:=rig.get_bone_global_rest(hips).origin
 	var height:=maxf(0.1,start.y-end.y)
+	var back:=-1.0 if at(rig,"LeftToes",Vector3.BACK).z>=at(rig,"LeftFoot",Vector3.ZERO).z else 1.0
 	var width:=absf(at(rig,"LeftUpperArm",start+Vector3.LEFT*height).x-at(rig,"RightUpperArm",start+Vector3.RIGHT*height).x)*0.42
 	var st:=SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -331,10 +342,10 @@ static func cape(rig: Skeleton3D,actor: MeshInstance3D,holder: Node3D,item: Dict
 		var t:=float(row)/8.0
 		for column in range(9):
 			var u:float=float(column)/4.0-1.0
-			var p:=Vector3(start.x+u*width*(0.9+t*0.4),start.y-height*2.2*t,start.z-height*(0.45+t*0.35)+cos(u*PI*3.0)*height*0.035)
+			var p:=Vector3(start.x+u*width*(0.9+t*0.4),start.y-height*2.2*t,start.z+back*(height*(0.72+t*0.46)+cos(u*PI*3.0)*height*0.06))
 			st.set_color(col.darkened(0.17) if column in [0,8] or row==8 else col)
-			st.set_bones(PackedInt32Array([chest,hips,0,0]))
-			st.set_weights(PackedFloat32Array([1.0-minf(t*1.6,1.0),minf(t*1.6,1.0),0,0]))
+			st.set_bones(PackedInt32Array([chest,0,0,0]))
+			st.set_weights(PackedFloat32Array([1,0,0,0]))
 			st.add_vertex(p)
 	for row in range(8):
 		for column in range(8):
@@ -353,41 +364,77 @@ static func cape(rig: Skeleton3D,actor: MeshInstance3D,holder: Node3D,item: Dict
 	n.custom_aabb=actor.custom_aabb
 	return n
 
-static func weapon(rig: Skeleton3D,group: Node3D,slot: String,item: Dictionary) -> Node3D:
-	var cls:=clampi(int(item.get("class",0)),0,7)
-	var name:=str(item.get("name","")).to_lower()
-	var key:String=["sword_A","hammer_A","staff_A","bow_A_withString","dagger_A","staff_B","wand_A","staff_A"][cls]
-	if slot=="Arma secundária":key="shield_A" if cls in [0,1] else "dagger_A"
-	elif slot=="Arma à distância":key="bow_A_withString"
-	elif "espada" in name:key="sword_C" if int(item.get("rarity",1))>=3 else "sword_A"
-	elif "machado" in name:key="axe_A"
-	elif "adaga" in name:key="dagger_A"
-	elif "cajado" in name:key="staff_B" if cls==5 else "staff_A"
-	elif "escudo" in name:key="shield_A"
+static func weapon_model(key:String,rarity:int)->Node3D:
+	var asset:String=Catalog.WEAPON_ASSETS.get(key,"")
+	var mesh:=Stuffin.display_mesh(asset)
+	if mesh:
+		var root:=Node3D.new()
+		root.add_child(mesh)
+		var b:=mesh.mesh.get_aabb()
+		var amount:=1.0/maxf(b.size.y,maxf(b.size.x,b.size.z))
+		# Align origin to the middle of the handle, rather than the pommel.
+		var grip:=b.get_center()
+		if key.begins_with("shield"):
+			grip.z=b.position.z
+		else:
+			grip.y=b.position.y+b.size.y*(0.12 if not key.begins_with("hammer") else 0.21)
+		mesh.scale=Vector3.ONE*amount
+		mesh.position=-grip*amount
+		return root
+	return Forge.create(key,rarity)
+
+static func grip_center(rig:Skeleton3D,side:String,data:Array,height:float)->Vector3:
+	var wrist:=at(rig,side+"Hand",Vector3.ZERO)
+	var elbow:=at(rig,side+"LowerArm",wrist+Vector3.UP)
+	var direction:=(wrist-elbow).normalized()
+	var sum:=Vector3.ZERO
+	var count:=0
+	for d in data:
+		for i in d.vertices.size():
+			if d.names[i]!=side+"Hand":continue
+			var p:Vector3=d.to_rig*d.vertices[i]
+			var along:float=(p-wrist).dot(direction)
+			if along>0 and along<height*0.12:
+				sum+=p;count+=1
+	var center:=sum/float(count) if count>0 else wrist+direction*height*0.045
+	# Keep the grasp close to the base of the fingers rather than the tips.
+	return wrist.lerp(center,0.82)
+
+static func weapon(rig:Skeleton3D,group:Node3D,slot:String,item:Dictionary,data:Array=[])->Node3D:
+	var key:=Catalog.weapon_key(item)
 	var side:="Left" if slot!="Arma principal" else "Right"
 	var hand:=bone(rig,side+"Hand")
 	if hand<0:return null
 	var attachment:=BoneAttachment3D.new()
 	attachment.name="Weapon_"+str(WEAPONS.find(slot))
-	# BoneAttachment must be a direct child of the rig or explicitly use it.
 	attachment.use_external_skeleton=true
 	group.add_child(attachment)
 	attachment.external_skeleton=attachment.get_path_to(rig)
 	attachment.bone_name=rig.get_bone_name(hand)
-	var scene:=Forge.create(key,int(item.get("rarity",1)))
+	var scene:=weapon_model(key,int(item.get("rarity",1)))
 	attachment.add_child(scene)
-	var head:=at(rig,"Head",Vector3.UP*1.5)
-	var foot:=at(rig,"LeftFoot",Vector3.ZERO)
-	var height:=maxf(0.1,head.y-foot.y)*1.16
+	var height:=maxf(0.1,at(rig,"Head",Vector3.UP*1.5).y-at(rig,"LeftFoot",Vector3.ZERO).y)*1.16
 	var rest:=rig.get_bone_global_rest(hand)
-	var elbow:=at(rig,side+"LowerArm",rest.origin+Vector3.UP)
-	var direction:=(rest.origin-elbow).normalized()
-	var orientation:=Basis(Vector3.RIGHT,PI*0.5)
-	var amount:=height*0.44
-	if key.begins_with("staff"):orientation=Basis.IDENTITY;amount=height*0.64
-	elif key.begins_with("bow"):orientation=Basis(Vector3.BACK,PI*0.5);amount=height*0.47
-	elif key.begins_with("shield"):orientation=Basis.IDENTITY;amount=height*0.36
+	var center:=grip_center(rig,side,data,height)
+	var direction:=(center-rest.origin).normalized()
+	if direction.length_squared()<0.01:direction=Vector3.DOWN
+	var forward:=Vector3.BACK if at(rig,"LeftToes",Vector3.BACK).z>=at(rig,"LeftFoot",Vector3.ZERO).z else Vector3.FORWARD
+	# The shaft crosses the palm, and the hand bone owns that transform.
+	var shaft:=(forward-direction*direction.dot(forward)).normalized()
+	if shaft.length_squared()<0.01:shaft=Vector3.RIGHT
+	var x:=shaft.cross(direction).normalized()
+	var z:=x.cross(shaft).normalized()
+	var orientation:=Basis(x,shaft,z)
+	var amount:=height*0.53
+	if key.begins_with("staff"):amount=height*0.69
+	elif key.begins_with("bow"):
+		orientation=Basis.IDENTITY;amount=height*0.47
+	elif key.begins_with("shield"):
+		orientation=Basis(Vector3.UP,PI) if forward.z<0 else Basis.IDENTITY
+		amount=height*0.37
+		center+=forward*height*0.012
 	elif key.begins_with("dagger"):amount=height*0.30
 	elif key.begins_with("wand"):amount=height*0.30
-	scene.transform=Transform3D(rest.basis.inverse()*orientation.scaled(Vector3.ONE*amount),rest.basis.inverse()*(direction*height*0.035))
+	scene.transform=Transform3D(rest.basis.inverse()*orientation.scaled(Vector3.ONE*amount),rest.basis.inverse()*(center-rest.origin))
+	attachment.set_meta("weapon_key",key)
 	return attachment
