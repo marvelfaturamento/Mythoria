@@ -64,39 +64,11 @@ func set_obstacles(actor:MeshInstance3D,holder:Node3D,data:Array)->void:
 			if d.has("protected") and d.protected[i]:continue
 			var anatomy:=name.trim_prefix("Left").trim_prefix("Right")
 			if anatomy not in ["Hips","Spine","Chest","UpperChest","Shoulder","UpperLeg","LowerLeg","Neck","Head"]:continue
-			if length_ratio<0.30 and anatomy in ["UpperLeg","LowerLeg","Head"]:continue
+			if length_ratio<0.35 and anatomy in ["UpperLeg","LowerLeg","Head"]:continue
 			if not names.has(name):names[name]=Shared.target_bone(rig,name)
 			var p:Vector3=d.to_rig*d.vertices[i]
 			if p.y>rest_center.y+height*0.18:continue
 			_add_point(names[name],p)
-	# Measure the upper edge against the actual trapezius. Each column
-	# has its own attachment, following the contour across both shoulders.
-	var neck:=Shared.target_bone(rig,"Neck")
-	var rest_top:=rest_center+Vector3.UP*height*0.060
-	if neck>=0:rest_top=rig.get_bone_global_rest(neck).origin-Vector3.UP*height*0.019
-	var rest_inv:=rig.get_bone_global_rest(chest).affine_inverse()
-	pinned_rows.clear()
-	for row in 2:
-		for column in COLS:
-			var u:=float(column)/(COLS-1)*2.0-1.0
-			var desired:=rest_top+Vector3.RIGHT*(u*width*0.80)-Vector3.UP*(height*(0.022*u*u+0.027*row))
-			var best:=INF
-			var rear:=rest_top.dot(back)+height*0.03
-			for b in obstacles:
-				if Shared.source_bone(rig.get_bone_name(b),rig) not in ["Chest","UpperChest","Spine","Neck","LeftShoulder","RightShoulder"]:continue
-				for local in obstacles[b].values():
-					var sample:Vector3=rig.get_bone_global_rest(b)*local
-					var offset:=Vector2(sample.x-desired.x,sample.y-desired.y)
-					var dist:=offset.length_squared()
-					if sample.dot(back)<rest_center.dot(back):continue
-					if dist<best-height*height*0.000025:
-						best=dist;rear=sample.dot(back)
-					elif absf(dist-best)<height*height*0.000025:
-						rear=maxf(rear,sample.dot(back))
-			desired+=back*(rear-desired.dot(back)+height*(-0.002 if row==0 else 0.004))
-			pinned_rows.append(rest_inv*desired)
-	anchor_local=pinned_rows[int(COLS/2.0)]
-	anchor_ready=true
 	# Include actual armor vertices and the bind they will follow, not a
 	# guessed spine radius. Ignore hands and weapons outside the cape.
 	for part in holder.get_children():
@@ -122,6 +94,34 @@ func set_obstacles(actor:MeshInstance3D,holder:Node3D,data:Array)->void:
 				if b<0:continue
 				var p:Vector3=rig.get_bone_global_rest(b)*part.skin.get_bind_pose(bind)*v[i]
 				_add_point(b,p)
+	# Measure the upper edge against the actual trapezius. Each column
+	# has its own attachment, following the contour across both shoulders.
+	var neck:=Shared.target_bone(rig,"Neck")
+	var rest_top:=rest_center+Vector3.UP*height*0.060
+	if neck>=0:rest_top=rig.get_bone_global_rest(neck).origin-Vector3.UP*height*0.009
+	var rest_inv:=rig.get_bone_global_rest(chest).affine_inverse()
+	pinned_rows.clear()
+	for row in 2:
+		for column in COLS:
+			var u:=float(column)/(COLS-1)*2.0-1.0
+			var desired:=rest_top+Vector3.RIGHT*(u*width*0.80)-Vector3.UP*(height*(0.022*u*u+0.027*row))
+			var best:=INF
+			var rear:=rest_top.dot(back)+height*0.03
+			for b in obstacles:
+				if Shared.source_bone(rig.get_bone_name(b),rig) not in ["Chest","UpperChest","Spine","Neck","LeftShoulder","RightShoulder"]:continue
+				for local in obstacles[b].values():
+					var sample:Vector3=rig.get_bone_global_rest(b)*local
+					var offset:=Vector2(sample.x-desired.x,sample.y-desired.y)
+					var dist:=offset.length_squared()
+					if sample.dot(back)<rest_center.dot(back):continue
+					if dist<best-height*height*0.000025:
+						best=dist;rear=sample.dot(back)
+					elif absf(dist-best)<height*height*0.000025:
+						rear=maxf(rear,sample.dot(back))
+			desired+=back*(rear-desired.dot(back)+height*(0.003 if row==0 else 0.005))
+			pinned_rows.append(rest_inv*desired)
+	anchor_local=pinned_rows[int(COLS/2.0)]
+	anchor_ready=true
 	_rebuild(0.0)
 
 func _process(dt:float)->void:
@@ -148,7 +148,7 @@ func _rebuild(dt:float)->void:
 	last_world=world;initialized=true
 	var local_v:=rig.global_basis.inverse()*velocity
 	var speed:=Vector2(local_v.x,local_v.z).length()
-	flow=lerpf(flow,clampf(speed*0.022,0.0,0.115),minf(dt*5.0,1.0))
+	flow=lerpf(flow,clampf(speed*0.038,0.0,0.16),minf(dt*5.0,1.0))
 	sway=lerpf(sway,clampf(-local_v.x*0.018,-0.065,0.065),minf(dt*5.0,1.0))
 	var centers:=PackedVector3Array()
 	var profile:=PackedFloat32Array()
@@ -156,7 +156,7 @@ func _rebuild(dt:float)->void:
 		var t:=float(row)/(ROWS-1)
 		var center:Vector3
 		# A continuous curve avoids a hinge at the waist.
-		center=upper.lerp(pelvis,t) if length_ratio<0.30 else upper.lerp(pelvis,t).lerp(pelvis.lerp(knees,t),t)
+		center=upper.lerp(pelvis,t) if length_ratio<0.35 else upper.lerp(pelvis,t).lerp(pelvis.lerp(knees,t),t)
 		center.y=upper.y-height*length_ratio*t
 		centers.append(center)
 		profile.append(center.dot(back)+height*(0.032+0.019*t))
@@ -171,7 +171,7 @@ func _rebuild(dt:float)->void:
 			for row in range(maxi(2,center_row-1),mini(ROWS,center_row+2)):
 				var t:=float(row)/(ROWS-1)
 				if absf(p.y-centers[row].y)>height*0.033:continue
-				if absf(p.x-centers[row].x)>width*(0.80+t*0.22)+height*0.012:continue
+				if absf(p.x-centers[row].x)>width*(0.80+t*0.30)+height*0.012:continue
 				profile[row]=maxf(profile[row],p.dot(back)+height*(0.005+0.009*t))
 	# Build a smooth outward envelope above the actual hard obstacles.
 	# Iterative outward-only smoothing bridges gaps around belt and knees
@@ -215,9 +215,10 @@ func _rebuild(dt:float)->void:
 		center.y+=maxf(0.0,cloth_deflection[row].y)
 		for column in COLS:
 			var u:=float(column)/(COLS-1)*2.0-1.0
-			var fold:=(1.0+cos(u*PI*2.0))*height*0.005*t
-			var p:=center+Vector3.RIGHT*(u*width*(0.80+t*0.22)+cloth_deflection[row].x)+back*fold
+			var fold:=(1.0+cos(u*PI*2.0))*height*0.009*t
+			var p:=center+Vector3.RIGHT*(u*width*(0.80+t*0.30)+cloth_deflection[row].x)+back*fold
 			p.y+=height*0.012*t*u*u
+			if length_ratio<0.35:p.y+=height*0.065*t*t*(1.0-u*u)
 			if row<2 and pinned_rows.size()==2*COLS:
 				p=chest_pose*pinned_rows[row*COLS+column]
 			elif row==0:
