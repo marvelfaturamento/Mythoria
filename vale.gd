@@ -8,6 +8,7 @@ const ClassVFX := preload("res://scripts/effects/class_vfx.gd")
 const MagicFX := preload("res://scripts/effects/magic_fx.gd")
 const ItemIcons := preload("res://scripts/ui/item_icons.gd")
 const Model = preload("res://scripts/characters/character_model.gd")
+const EquipmentVisuals = preload("res://scripts/characters/equipment_visuals.gd")
 const Spells = preload("res://scripts/spell_bar.gd")
 const Forest = preload("res://scripts/maps/forest_map.gd")
 const ExpansionAssets = preload("res://scripts/maps/expansion_assets.gd")
@@ -1760,6 +1761,7 @@ func play():
 	bag_page = -1
 	bag_search = ""
 	load_inventory()
+	refresh_equipment_visuals()
 	bag_status = txt(1000,580,"0/16   •   0 gold",14,GOLD)
 	bag_buttons.clear()
 	for i in range(5):
@@ -2158,10 +2160,15 @@ func select_bag(index: int):
 	if is_trade_open(): open_trade_bag()
 	else: show_items("bag")
 
+func refresh_equipment_visuals():
+	if is_instance_valid(hero) and not menu:
+		EquipmentVisuals.apply(hero,equipped_items,ARMOR_TYPES[selected_class])
+
 func unequip_item(slot: String):
 	if not equipped_items.has(slot) or bag_used()>=bag_capacity(): return
 	bag_items.append(equipped_items[slot])
 	equipped_items.erase(slot)
+	refresh_equipment_visuals()
 	save_inventory()
 	show_items("equip")
 
@@ -2178,6 +2185,7 @@ func use_item(index: int):
 		bag_items.remove_at(index)
 		if equipped_items.has(item.slot): bag_items.append(equipped_items[item.slot])
 		equipped_items[item.slot] = item
+		refresh_equipment_visuals()
 	save_inventory()
 	show_items("bag")
 	if is_instance_valid(bag_status): bag_status.text = "%d/%d   •   %d gold"%[bag_used(),bag_capacity(),coins]
