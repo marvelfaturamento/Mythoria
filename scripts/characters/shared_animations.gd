@@ -86,6 +86,16 @@ static func target_bone(rig: Skeleton3D, anatomical_name: String) -> int:
 	return -1
 
 static func source_bone(target: String, rig: Skeleton3D) -> String:
+	if target.begins_with("mixamorig_") or target.begins_with("mixamorig:"):
+		var name:=target.substr(10)
+		if name=="Spine1":return "Chest"
+		if name=="Spine2":return "UpperChest"
+		for side in ["Left","Right"]:
+			if name.begins_with(side):
+				var part:=name.trim_prefix(side)
+				var map:Dictionary={"Arm":"UpperArm","ForeArm":"LowerArm","UpLeg":"UpperLeg","Leg":"LowerLeg","ToeBase":"Toes","Toe_End":"Toes"}
+				return side+str(map.get(part,part))
+		return name
 	if compact_rig(rig):
 		var parts := {"hips":"Hips","spine":"Spine","chest":"Chest","head":"Head"}
 		if parts.has(target): return parts[target]
@@ -240,3 +250,4 @@ static func _detailed_alignment(target: Skeleton3D, source: Skeleton3D) -> Dicti
 			var local := target.get_bone_rest(child).basis.get_rotation_quaternion()
 			result[child]=(local.inverse()*(result[parent] as Quaternion)*local).normalized()
 	return result
+
