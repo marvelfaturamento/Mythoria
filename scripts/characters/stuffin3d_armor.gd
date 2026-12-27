@@ -11,7 +11,7 @@ static var cache: Dictionary = {}
 
 static func source_key(slot:String,item:Dictionary,race:String,style:String)->String:
 	if style!="Placas" or slot not in SUPPORTED:return ""
-	if slot=="Capacete" and race in EXOTIC and race!="minotauro":return ""
+	if slot=="Capacete" and race in EXOTIC and race not in ["minotauro","kitsune"]:return ""
 	match slot:
 		"Capacete":return "knight-great-helm"
 		"Luvas","Munhequeiras":return "knight-gauntlets"
@@ -242,7 +242,7 @@ static func plate_bind_name(slot:String,g:String)->String:
 
 static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slot:String,item:Dictionary,style:String,race:String,bit:int,detail:String="") -> MeshInstance3D:
 	var key:=source_key(slot,item,race,style)
-	var exotic:=race in EXOTIC or detail=="greave_only"
+	var exotic:=(race in EXOTIC and not (slot=="Capacete" and race=="kitsune")) or detail=="greave_only"
 	var src:=source(key)
 	if src.is_empty() or data.is_empty():return null
 	var points:Dictionary={}
@@ -333,6 +333,9 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 			if detail in ["glove_cuff","bracer_upper"]:padding=height*0.014
 			if slot=="Capacete" and race=="minotauro":padding=height*0.009
 			target=target.grow(padding)
+			if slot=="Capacete" and race=="kitsune":
+				var shell:=Vector3(0.135,0.154,0.149)*height
+				target=AABB(Vector3(0,0.029,0.008)*height-shell*0.5,shell)
 			if slot=="Capacete" and race=="minotauro":
 				# Keep the helmet above the forehead and between the horns.
 				target.size.x=minf(target.size.x,height*0.175)
@@ -440,7 +443,9 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 	node.skeleton=node.get_path_to(rig)
 	node.custom_aabb=actor.custom_aabb
 	node.set_meta("stuffin3d_asset",key)
-	if slot=="Capacete" and race=="minotauro":node.set_meta("horn_clearance",true)
+	if slot=="Capacete" and race in ["minotauro","kitsune"]:
+		node.set_meta("horn_clearance",true)
+		node.set_meta("closed_helm",race=="kitsune")
 	return node
 
 ## Renderable unskinned item geometry for weapon attachments and item thumbnails.
