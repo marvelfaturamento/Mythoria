@@ -2,21 +2,11 @@ SEAHILL ARMOR — MYTHORIA
 Pacote original: https://seehiong.itch.io/seahill-armor
 Licença do arquivo enviado: CC0 1.0 Universal (LICENSE.txt dentro do ZIP).
 
-INSTALAÇÃO (uma vez)
-1. Faça Pull origin na branch main.
-2. Copie o ZIP original para a raiz do Mythoria, ao lado de project.godot.
-   Nome: seahill-armor-complete.zip
-   Também aceita Seahill_Armor_Complete_v1.0.0.zip.
-3. Abra o jogo. Equipe os itens normalmente pelo inventário.
-   Não descompacte, não é necessário fazer commit do ZIP.
+ATUALIZAÇÃO: o pacote estilizado fica desativado no jogo.
+O encaixe automático em personagens realistas produziu peças exageradas e
+buracos. O sistema agora usa armaduras ajustadas à malha de cada personagem,
+acabamentos de metal, couro, malha e tecido, e armas procedurais originais.
 
-O jogo carrega somente os GLBs das peças utilizadas. A aparência depende da
-classe, raça e raridade. O esqueleto de cada personagem permanece inalterado.
-Ombreiras, peitorais, camisas, calças de placas/malha, luvas, botas, capacetes
-e capas usam modelos do pacote quando houver geometria correspondente.
-Calças de tecido/couro, cintos, tabardos e acessórios sem modelo separado
-usam a camada modular existente. Para raças com chifres, bicos e cascos,
-capacetes e botas mantêm a solução anterior, evitando impor a forma humana.
-
-Sem ZIP, o jogo continua funcionando com a armadura modular anterior.
-A adaptação automática precisa de validação visual por raça e animação.
+O ZIP pode continuar na pasta do projeto (não precisa excluir nem extrair).
+Ele não é mais necessário para jogar. O adaptador original permanece no
+projeto para testes ou NPCs estilizados futuros.

@@ -2,12 +2,11 @@ extends RefCounted
 ## Equipment is a separate, skinned layer. No changes to the imported body or
 ## animation library. Items without a wearable asset use fitted original meshes.
 const Shared = preload("res://scripts/characters/shared_animations.gd")
-const Seahill = preload("res://scripts/characters/seahill_armor.gd")
-const ROOT := "res://assets/equipment/weapons/"
+const Materials = preload("res://scripts/characters/armor_materials.gd")
+const Forge = preload("res://scripts/characters/forged_weapons.gd")
 const SLOTS := ["Capacete","Ombreiras","Peitoral","Camisa","Munhequeiras","Tabardo","Luvas","Cinto","Calças","Botas","Colar","Amuleto 1","Amuleto 2","Anel 1","Anel 2"]
 const WEAPONS := ["Arma principal","Arma secundária","Arma à distância"]
-const PALETTES := [Color("777b81"),Color("88716a"),Color("698579"),Color("657fa8"),Color("8162a8"),Color("b58a49")]
-static var weapon_cache: Dictionary={}
+const PALETTES := [Color("343b3d"),Color("545b5c"),Color("68706a"),Color("596b79"),Color("6b626f"),Color("9a8461")]
 
 static func bone(rig: Skeleton3D, name: String) -> int:
 	return Shared.target_bone(rig,name)
@@ -40,7 +39,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 		if slot not in SLOTS and slot not in WEAPONS and slot!="Capa": continue
 		var item=items[slot]
 		if not item is Dictionary: continue
-		keys[slot]=JSON.stringify([armor_type,race,item])
+		keys[slot]=JSON.stringify(["forged_v1",armor_type,race,item])
 	for group in [holder,attachments]:
 		for child in group.get_children():
 			var slot: String=child.get_meta("slot","")
@@ -60,15 +59,12 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 			piece=weapon(rig,attachments,slot,item)
 		else:
 			if data.is_empty(): data=geometry(rig,actor)
-			if not race.is_empty() and slot in Seahill.SUPPORTED:
-				piece=Seahill.fit(rig,actor,holder,data,slot,item,armor_type,race,mask(slot) if slot!="Capa" else 0)
-			if piece and slot=="Calças":
-				# Seahill leg armor is separate from the pelvis. Keep the existing
-				# fitted pants beneath it so the waist is always covered.
-				var base:=fitted(rig,actor,piece,data,slot,item,"Tecido")
-				if base:base.name="PantsUnderlay"
-			if not piece:
-				piece=cape(rig,actor,holder,item,armor_type) if slot=="Capa" else fitted(rig,actor,holder,data,slot,item,armor_type)
+			# The blocky Seahill suits have incompatible proportions. Keep the
+			# archive installed, but never auto-fit it to our realistic heroes.
+			piece=cape(rig,actor,holder,item,armor_type) if slot=="Capa" else fitted(rig,actor,holder,data,slot,item,armor_type,race)
+			if piece and slot=="Calças" and armor_type in ["Placas","Malha"]:
+				var guards:=fitted(rig,actor,piece,data,slot,item,armor_type,race,true)
+				if guards:guards.name="ForgedLegGuards"
 		if piece:
 			piece.set_meta("slot",slot)
 			piece.set_meta("signature",keys[slot])
@@ -184,30 +180,58 @@ static func geometry(rig: Skeleton3D,actor: MeshInstance3D) -> Array:
 		result.append({"vertices":verts,"normals":normals,"joints":joints,"weights":weights,"stride":stride,"indices":indices,"masks":masks,"height":height,"names":names,"to_rig":to_rig})
 	return result
 
-static func material(slot: String,item: Dictionary,style: String) -> StandardMaterial3D:
-	var mat:=StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo=true
-	mat.vertex_color_is_srgb=true
-	mat.roughness=0.87 if style in ["Tecido","Couro"] else 0.48
-	mat.metallic=0.62 if style=="Placas" else (0.25 if style=="Malha" else 0.02)
-	if slot in ["Camisa","Tabardo","Capa","Calças"]: mat.roughness=0.83;mat.metallic*=0.25
+static func material(slot: String,item: Dictionary,style: String,height: float=1.8) -> StandardMaterial3D:
+	var kind:="steel" if style=="Placas" else ("mail" if style=="Malha" else ("leather" if style=="Couro" else "cloth"))
+	if slot in ["Cinto","Luvas"]:kind="leather"
+	if slot in ["Camisa","Tabardo","Capa"]:kind="cloth"
+	if slot=="Calças":kind="leather" if style!="Tecido" else "cloth"
+	var mat:=Materials.finish(kind,Color.WHITE,7.5/maxf(height,0.1),true)
 	mat.cull_mode=BaseMaterial3D.CULL_DISABLED
 	return mat
 
-static func fitted(rig: Skeleton3D,actor: MeshInstance3D,holder: Node3D,data: Array,slot: String,item: Dictionary,style: String) -> MeshInstance3D:
+static func garment_color(slot:String,style:String,rarity:int) -> Color:
+	var c:Color=PALETTES[rarity]
+	if style=="Couro":c=Color("4b3025").lerp(c,0.18)
+	elif style=="Tecido":c=Color("343d45").lerp(c,0.35)
+	if slot in ["Calças","Cinto","Luvas"]:c=Color("302923").lerp(c,0.18)
+	if slot in ["Camisa","Tabardo","Capa"]:c=Color("383343").lerp(c,0.30)
+	return c
+
+static func fitted(rig: Skeleton3D,actor: MeshInstance3D,holder: Node3D,data: Array,slot: String,item: Dictionary,style: String,race: String="",panel: bool=false) -> MeshInstance3D:
+	if slot=="Capacete" and race in ["minotauro","corvo","dragonide","kitsune","lupareo","felino"]:return null
 	var bit:=mask(slot)
 	var mesh:=ArrayMesh.new()
 	var rarity:=clampi(int(item.get("rarity",1)),0,PALETTES.size()-1)
-	var color:Color=PALETTES[rarity]
-	if style=="Couro":color=color.lerp(Color("69472e"),0.55)
-	elif style=="Tecido":color=color.lerp(Color("33465d"),0.35)
-	var thickness:float={"Camisa":0.004,"Calças":0.011,"Peitoral":0.020,"Ombreiras":0.037,"Munhequeiras":0.016,"Luvas":0.009,"Botas":0.017,"Cinto":0.027,"Tabardo":0.026,"Capacete":0.016}.get(slot,0.015)
+	var color:=PALETTES[rarity] as Color if panel else garment_color(slot,style,rarity)
+	var thickness:float={"Camisa":0.006,"Calças":0.010,"Peitoral":0.018,"Ombreiras":0.023,"Munhequeiras":0.014,"Luvas":0.009,"Botas":0.012,"Cinto":0.018,"Tabardo":0.022,"Capacete":0.012}.get(slot,0.015)
 	if style=="Tecido": thickness*=0.65
+	if panel:thickness=0.021
 	for d in data:
 		var indices:PackedInt32Array=d.indices
-		var masks:PackedInt32Array=d.masks
+		var masks:PackedInt32Array=d.masks.duplicate()
+		if slot=="Botas" and race in ["minotauro","corvo","dragonide","kitsune","lupareo","felino"]:
+			for v in masks.size():
+				if d.names[v].ends_with("Foot") or d.names[v].ends_with("Toes"):masks[v]&=~bit
 		var verts:PackedVector3Array=d.vertices
 		var normals:PackedVector3Array=d.normals
+		if panel:
+			var to_rig:Transform3D=d.to_rig
+			var front_sign:=1.0 if at(rig,"LeftToes",Vector3.BACK).z>=at(rig,"LeftFoot",Vector3.ZERO).z else -1.0
+			for v in masks.size():
+				var name:String=d.names[v]
+				var side:="Left" if name.begins_with("Left") else "Right"
+				var upper:=name.ends_with("UpperLeg")
+				var lower:=name.ends_with("LowerLeg")
+				if not upper and not lower:masks[v]&=~bit;continue
+				var p:Vector3=to_rig*verts[v]
+				var a:=at(rig,side+("UpperLeg" if upper else "LowerLeg"),p)
+				var b:=at(rig,side+("LowerLeg" if upper else "Foot"),p)
+				var axis:=b-a
+				var t:float=(p-a).dot(axis)/maxf(axis.length_squared(),0.000001)
+				var n:Vector3=(to_rig.basis.inverse().transposed()*normals[v]).normalized()
+				# Curved thigh and shin armor separate at the knee. Keep
+				# leather at the groin and around articulating joints.
+				if t<0.08 or t>0.89 or n.z*front_sign<0.15:masks[v]&=~bit
 		var joints:PackedInt32Array=d.joints
 		var weights:PackedFloat32Array=d.weights
 		var stride:int=d.stride
@@ -228,12 +252,48 @@ static func fitted(rig: Skeleton3D,actor: MeshInstance3D,holder: Node3D,data: Ar
 		if new_indices.is_empty():continue
 		var out_v:=PackedVector3Array();var out_n:=PackedVector3Array();var out_b:=PackedInt32Array();var out_w:=PackedFloat32Array();var out_c:=PackedColorArray()
 		var amount:float=thickness*d.height
+		var hips:=at(rig,"Hips",Vector3.ZERO)
+		var height:float=d.height
+		var to_rig:Transform3D=d.to_rig
+		var from_rig:=to_rig.affine_inverse()
+		var forward:=1.0
+		if at(rig,"LeftToes",Vector3.BACK).z<at(rig,"LeftFoot",Vector3.ZERO).z:forward=-1.0
 		for v in picked:
 			var n:=normals[v].normalized()
-			out_v.append(verts[v]+n*amount)
+			var p:Vector3=to_rig*verts[v]
+			var y:float=(p.y-hips.y)/height
+			var x:float=absf(p.x-hips.x)/height
+			var normal_rig:Vector3=(to_rig.basis.inverse().transposed()*n).normalized()
+			var front:float=normal_rig.z*forward
+			var relief:=0.0
+			var seam:=0.0
+			var tint:=color
+			# Shaped overlapping bands, muted iron and aged brass; no flat
+			# saturated rarity paint or bulky blocks.
+			if (style in ["Placas","Malha"] and slot in ["Peitoral","Ombreiras","Munhequeiras","Botas"]) or panel:
+				if slot=="Peitoral":
+					var line:=absf(sin((y+0.065*cos(x*13.0))*PI*15.0))
+					if y<0.20:
+						relief=0.0035*line
+						seam=1.0-smoothstep(0.05,0.20,line)
+					else:
+						relief=0.006*maxf(0.0,front)*(1.0-smoothstep(0.0,0.23,x))
+						seam=1.0-smoothstep(0.002,0.010,x)
+				elif slot=="Ombreiras":
+					var line:=absf(sin((y+x*0.4)*PI*19.0))
+					relief=0.004*line
+					seam=1.0-smoothstep(0.05,0.25,line)
+				else:
+					var line:=absf(sin(y*PI*22.0))
+					relief=0.002*line
+					seam=1.0-smoothstep(0.07,0.23,line)
+				tint=tint.darkened(seam*0.32)
+			if edge.has(v):
+				tint=Color("8b7957").lerp(color,0.45) if style in ["Placas","Malha"] and rarity>=2 and slot not in ["Calças","Luvas"] else color.darkened(0.25)
+			# Compute offset in rig-space so unusually scaled imports keep
+			# the real shell distance rather than a huge local-space offset.
+			out_v.append(from_rig*(p+normal_rig*(amount+height*relief)))
 			out_n.append(n)
-			var tint:=color.lightened(0.07*(sin(verts[v].y*40.0)+1.0))
-			if edge.has(v):tint=Color("c5a36a") if style in ["Placas","Malha"] and rarity>=2 else color.darkened(0.24)
 			out_c.append(tint)
 			for k in stride:
 				out_b.append(joints[v*stride+k])
@@ -241,7 +301,7 @@ static func fitted(rig: Skeleton3D,actor: MeshInstance3D,holder: Node3D,data: Ar
 		var arrays:=[];arrays.resize(Mesh.ARRAY_MAX)
 		arrays[Mesh.ARRAY_VERTEX]=out_v;arrays[Mesh.ARRAY_NORMAL]=out_n;arrays[Mesh.ARRAY_COLOR]=out_c;arrays[Mesh.ARRAY_BONES]=out_b;arrays[Mesh.ARRAY_WEIGHTS]=out_w;arrays[Mesh.ARRAY_INDEX]=new_indices
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays,[],{},Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if stride==8 else 0)
-		mesh.surface_set_material(mesh.get_surface_count()-1,material(slot,item,style))
+		mesh.surface_set_material(mesh.get_surface_count()-1,material("Peitoral" if panel else slot,item,style,d.height))
 	if mesh.get_surface_count()==0:return null
 	var part:=MeshInstance3D.new()
 	part.name="Armor_"+str(SLOTS.find(slot))
@@ -262,7 +322,7 @@ static func cape(rig: Skeleton3D,actor: MeshInstance3D,holder: Node3D,item: Dict
 	var width:=absf(at(rig,"LeftUpperArm",start+Vector3.LEFT*height).x-at(rig,"RightUpperArm",start+Vector3.RIGHT*height).x)*0.42
 	var st:=SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var col:Color=PALETTES[clampi(int(item.get("rarity",1)),0,PALETTES.size()-1)]
+	var col:=garment_color("Capa",style,clampi(int(item.get("rarity",1)),0,PALETTES.size()-1))
 	for row in range(9):
 		var t:=float(row)/8.0
 		for column in range(9):
@@ -303,16 +363,6 @@ static func weapon(rig: Skeleton3D,group: Node3D,slot: String,item: Dictionary) 
 	var side:="Left" if slot!="Arma principal" else "Right"
 	var hand:=bone(rig,side+"Hand")
 	if hand<0:return null
-	if not weapon_cache.has(key):
-		var doc:=GLTFDocument.new();var state:=GLTFState.new()
-		if doc.append_from_file(ROOT+key+".glb",state)!=OK:return null
-		var scene:=doc.generate_scene(state)
-		if not scene:return null
-		for child in scene.find_children("*","Node",true,false):child.owner=scene
-		var packed:=PackedScene.new()
-		if packed.pack(scene)!=OK:scene.free();return null
-		scene.free()
-		weapon_cache[key]=packed
 	var attachment:=BoneAttachment3D.new()
 	attachment.name="Weapon_"+str(WEAPONS.find(slot))
 	# BoneAttachment must be a direct child of the rig or explicitly use it.
@@ -320,7 +370,7 @@ static func weapon(rig: Skeleton3D,group: Node3D,slot: String,item: Dictionary) 
 	group.add_child(attachment)
 	attachment.external_skeleton=attachment.get_path_to(rig)
 	attachment.bone_name=rig.get_bone_name(hand)
-	var scene:Node3D=(weapon_cache[key] as PackedScene).instantiate()
+	var scene:=Forge.create(key,int(item.get("rarity",1)))
 	attachment.add_child(scene)
 	var head:=at(rig,"Head",Vector3.UP*1.5)
 	var foot:=at(rig,"LeftFoot",Vector3.ZERO)
@@ -329,11 +379,11 @@ static func weapon(rig: Skeleton3D,group: Node3D,slot: String,item: Dictionary) 
 	var elbow:=at(rig,side+"LowerArm",rest.origin+Vector3.UP)
 	var direction:=(rest.origin-elbow).normalized()
 	var orientation:=Basis(Vector3.RIGHT,PI*0.5)
-	var amount:=height*0.35
-	if key.begins_with("staff"):orientation=Basis.IDENTITY;amount=height*0.72
-	elif key.begins_with("bow"):orientation=Basis(Vector3.BACK,PI*0.5);amount=height*0.46
-	elif key.begins_with("shield"):orientation=Basis.IDENTITY;amount=height*0.4
-	elif key.begins_with("dagger"):amount=height*0.24
-	elif key.begins_with("wand"):amount=height*0.25
+	var amount:=height*0.44
+	if key.begins_with("staff"):orientation=Basis.IDENTITY;amount=height*0.64
+	elif key.begins_with("bow"):orientation=Basis(Vector3.BACK,PI*0.5);amount=height*0.47
+	elif key.begins_with("shield"):orientation=Basis.IDENTITY;amount=height*0.36
+	elif key.begins_with("dagger"):amount=height*0.30
+	elif key.begins_with("wand"):amount=height*0.30
 	scene.transform=Transform3D(rest.basis.inverse()*orientation.scaled(Vector3.ONE*amount),rest.basis.inverse()*(direction*height*0.035))
 	return attachment

@@ -1,15 +1,14 @@
 extends SceneTree
 const Seahill=preload("res://scripts/characters/seahill_armor.gd")
+const Forge=preload("res://scripts/characters/forged_weapons.gd")
 const Visual=preload("res://scripts/characters/equipment_visuals.gd")
 class TestModel extends Node3D:
 	var skeleton:Skeleton3D
 	var model_mesh:MeshInstance3D
 func _initialize():call_deferred("run")
 func run():
-	if Seahill.archive().is_empty():
-		print("SEAHILL_TEST_SKIPPED: install the original ZIP")
-		quit()
-		return
+	if not Seahill.archive().is_empty():
+		assert(not Seahill.source("human_plate.glb").is_empty())
 	var model:=TestModel.new()
 	root.add_child(model)
 	var rig:=Skeleton3D.new()
@@ -51,8 +50,9 @@ func run():
 	for slot in ["Calças","Ombreiras","Peitoral","Botas","Luvas","Cinto","Capacete","Camisa","Capa"]:
 		assert(active.has(slot),"Missing "+slot)
 	for slot in ["Calças","Ombreiras","Peitoral","Botas","Luvas","Capacete","Camisa","Capa"]:
-		assert(active[slot].has_meta("seahill_asset"),"Expected original Seahill geometry: "+slot)
-	assert(active.Calças.has_node("PantsUnderlay"))
+		assert(not active[slot].has_meta("seahill_asset"),"The stylized pack must not override realistic equipment: "+slot)
+	assert(active.Peitoral.mesh.surface_get_material(0).albedo_texture!=null)
+	assert(active.Peitoral.mesh.surface_get_material(0).normal_texture!=null)
 	assert(attachments.get_child_count()==3)
 	for child in attachments.get_children():
 		assert(child is BoneAttachment3D and child.get_child_count()==1)
@@ -67,6 +67,16 @@ func run():
 	assert(holder.get_child_count()==previous_count and pants.get_parent()==null)
 	Visual.apply(model,{},"Placas","humano")
 	assert(holder.get_child_count()==0 and attachments.get_child_count()==0)
-	print("SEAHILL_EQUIPMENT_OK")
+	# Horns and hooves must stay uncovered on the minotaur.
+	Visual.apply(model,items,"Placas","minotauro")
+	for child in holder.get_children():
+		assert(child.get_meta("slot")!="Capacete")
+	for key in ["sword_A","hammer_A","axe_A","shield_A","staff_A","bow_A_withString","dagger_A","wand_A"]:
+		var weapon:=Forge.create(key,3)
+		assert(weapon.get_child_count()>0)
+		for child in weapon.get_children():
+			assert(child is MeshInstance3D and child.mesh!=null and child.material_override!=null)
+		weapon.free()
+	print("REALISTIC_EQUIPMENT_OK")
 	model.free()
 	quit()
