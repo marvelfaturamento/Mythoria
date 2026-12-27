@@ -165,7 +165,8 @@ func _process_modification()->void:
 		var b:=tail_bones[k]
 		var t:=float(k)/maxf(1.0,tail_bones.size()-1)
 		var yaw:=sin(clock*1.7-t*2.3)*(0.045+t*0.045)+sway*(0.35+t*0.65)+flick*t
-		var pitch:=sin(clock*1.05-t*2.1)*0.035
+		var pitch:=sin(clock*1.05-t*2.1)*0.035+minf(velocity.length()*0.005,0.035)
+		var roll:=(sin(clock*1.8-t*1.7)*0.065+sway*0.45+flick*t)*minf(1.0,6.0/tail_bones.size())
 		var rest:=rig.get_bone_rest(b).basis.get_rotation_quaternion()
 		var local_basis:=rig.get_bone_global_rest(b).basis.inverse()
-		rig.set_bone_pose_rotation(b,(rest*Quaternion((local_basis*Vector3.UP).normalized(),yaw)*Quaternion((local_basis*Vector3.RIGHT).normalized(),pitch)).normalized())
+		rig.set_bone_pose_rotation(b,(rest*Quaternion((local_basis*Vector3.UP).normalized(),yaw)*Quaternion((local_basis*Vector3.RIGHT).normalized(),pitch)*Quaternion((local_basis*Vector3.BACK).normalized(),roll)).normalized())
