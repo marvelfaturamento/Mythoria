@@ -46,7 +46,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 		if slot not in SLOTS and slot not in WEAPONS and slot!="Capa": continue
 		var item=items[slot]
 		if not item is Dictionary: continue
-		keys[slot]=JSON.stringify(["tailored_v10",armor_type,race,item,items.get("Luvas",{}) if slot=="Munhequeiras" else {}])
+		keys[slot]=JSON.stringify(["tailored_v11",armor_type,race,item,items.get("Luvas",{}) if slot=="Munhequeiras" else {}])
 	for group in [holder,attachments]:
 		for child in group.get_children():
 			var slot: String=child.get_meta("slot","")
@@ -73,6 +73,8 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 				"Peitoral":
 					if armor_type=="Tecido" and bool(item.get("robe",int(item.get("class",2)) in [2,5,6])):
 						piece=robe(rig,actor,holder,data,item)
+					elif race=="kitsune" and armor_type=="Placas":
+						piece=breast_panel(rig,actor,holder,data,item)
 				"Calças","Camisa","Tabardo":
 					pass
 				"Colar","Amuleto 1","Amuleto 2","Anel 1","Anel 2":
@@ -90,7 +92,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 					piece=Shapes.make(rig,actor,holder,data,slot,item,armor_type,race) if item.get("helmet_mode","")=="open" or (race!="kitsune" and item.has("helmet_mode")) else Stuffin.fit(rig,actor,holder,data,slot,item,armor_type,race,mask(slot))
 					if not piece:piece=Shapes.make(rig,actor,holder,data,slot,item,armor_type,race)
 				"Capa":
-					piece=cape(rig,actor,holder,item,armor_type)
+					piece=cape(rig,actor,holder,item,armor_type,race)
 				_:
 					piece=Stuffin.fit(rig,actor,holder,data,slot,item,armor_type,race,mask(slot))
 					if not piece:piece=fitted(rig,actor,holder,data,slot,item,armor_type,race)
@@ -229,9 +231,12 @@ static func geometry(rig: Skeleton3D,actor: MeshInstance3D,race:String="") -> Ar
 		var masks:=PackedInt32Array()
 		masks.resize(verts.size())
 		var protected:=PackedByteArray();protected.resize(verts.size())
+		var tail_regions:Dictionary=actor.get_meta("tail_region_masks",{})
+		var tail_region:PackedByteArray=tail_regions.get(i,PackedByteArray())
 		var forward_sign:=1.0 if at(rig,"LeftToes",Vector3.BACK).z>=at(rig,"LeftFoot",Vector3.ZERO).z else -1.0
 		for v in verts.size():
 			var principal:=-1
+			if tail_region.size()==verts.size() and tail_region[v]:protected[v]=1
 			var best:=0.0
 			for k in stride:
 				var index:=v*stride+k
@@ -409,6 +414,91 @@ static func fitted(rig: Skeleton3D,actor: MeshInstance3D,holder: Node3D,data: Ar
 	part.custom_aabb=actor.custom_aabb
 	return part
 
+# A smooth, flexible torso panel constructed with fresh topology. The
+# original shoulder and sleeve mesh remains intact. This covers the fine
+# fur triangles on the main breastplate without narrowing the limbs.
+static func breast_panel(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,item:Dictionary)->MeshInstance3D:
+	if data.is_empty():return null
+	var d:Dictionary=data[0]
+	var h:float=d.height
+	var hip:=at(rig,"Hips",Vector3.ZERO)
+	var neck:=at(rig,"Neck",hip+Vector3.UP*h*0.28)
+	var bottom:=hip.y+h*0.028
+	var top:=neck.y-h*0.027
+	if top-bottom<h*0.09:return null
+	var facing:=1.0 if at(rig,"LeftToes",Vector3.BACK).z>=at(rig,"LeftFoot",Vector3.ZERO).z else -1.0
+	const R:=20
+	const C:=48
+	var radii:=PackedFloat32Array();radii.resize(R*C)
+	var samples:Array=[]
+	for surface in data:
+		for i in surface.vertices.size():
+			if surface.protected[i] or surface.names[i] not in ["Hips","Spine","Chest","UpperChest"]:continue
+			var p:Vector3=surface.to_rig*surface.vertices[i]
+			if p.y<bottom-h*0.03 or p.y>top+h*0.03:continue
+			var radial:=Vector2(p.x-hip.x,p.z-hip.z)
+			if radial.length()>h*0.14:continue
+			samples.append(Vector3(fposmod(atan2(radial.x,radial.y),TAU),p.y,radial.length()))
+	if samples.size()<60:return null
+	for row in R:
+		var y:=lerpf(bottom,top,float(row)/(R-1))
+		for col in C:
+			var angle:=TAU*col/C
+			var radius:=0.0
+			var best:=INF
+			var nearest:=0.0
+			for sample in samples:
+				var da:=absf(wrapf(sample.x-angle,-PI,PI))
+				var dy:=absf(sample.y-y)
+				var score:=dy/h+da*0.08
+				if score<best:best=score;nearest=sample.z
+				if dy<h*0.018 and da<0.19:radius=maxf(radius,sample.z)
+			radii[row*C+col]=maxf(nearest,radius)
+	# Round the envelope, keeping enough clearance to cover the fur.
+	var smoothed:=radii.duplicate()
+	for row in R:
+		for c in C:
+			var total:=0.0
+			for dr in range(-1,2):
+				for dc in range(-1,2):
+					total+=radii[clampi(row+dr,0,R-1)*C+posmod(c+dc,C)]
+			var r:float=radii[row*C+c]
+			smoothed[row*C+c]=maxf(r-h*0.005,total/9.0)+h*0.008
+	var binds:Array[int]=[]
+	var ys:Array[float]=[]
+	for name in ["Hips","Spine","Chest","UpperChest","Neck"]:
+		var bind:=Stuffin.stable_bind(rig,actor.skin,name)
+		if bind<0:continue
+		binds.append(bind);ys.append(at(rig,name,hip).y)
+	if binds.size()<2:return null
+	var st:=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var inv:Transform3D=d.to_rig.affine_inverse()
+	for row in R:
+		var y:=lerpf(bottom,top,float(row)/(R-1))
+		var k:=0
+		while k<ys.size()-2 and y>ys[k+1]:k+=1
+		var mix:=clampf((y-ys[k])/maxf(ys[k+1]-ys[k],0.00001),0,1)
+		for c in C+1:
+			var angle:=TAU*float(c)/C
+			var normal:=Vector3(sin(angle),0,cos(angle))
+			var radius:=smoothed[row*C+c%C]
+			var p:=Vector3(hip.x,y,hip.z)+normal*radius
+			st.set_bones(PackedInt32Array([binds[k],binds[k+1],0,0]))
+			st.set_weights(PackedFloat32Array([1.0-mix,mix,0,0]))
+			st.set_uv(Vector2(float(c)/C,float(row)/(R-1)))
+			st.set_color(SkinWear.design("Peitoral",item,"Placas",p,normal,hip,h,facing,"Chest"))
+			st.add_vertex(inv*p)
+	for row in R-1:
+		for c in C:
+			var i:=row*(C+1)+c
+			for index in [i,i+C+1,i+1,i+1,i+C+1,i+C+2]:st.add_index(index)
+	st.generate_normals();st.generate_tangents()
+	st.set_material(SkinWear.material("Peitoral",item,"Placas",h))
+	var n:=MeshInstance3D.new();n.name="Fitted_BreastPanel";n.mesh=st.commit();n.skin=actor.skin
+	holder.add_child(n);n.skeleton=n.get_path_to(rig);n.custom_aabb=actor.custom_aabb
+	n.set_meta("anatomical_fitting","Peitoral");n.set_meta("flexible_panel",true)
+	return n
+
 static func robe(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,item:Dictionary)->MeshInstance3D:
 	if data.is_empty():return null
 	var height:float=data[0].height
@@ -476,7 +566,7 @@ static func robe(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,it
 	part.set_meta("robe_hem",true)
 	return part
 
-static func cape(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,item:Dictionary,style:String)->MeshInstance3D:
+static func cape(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,item:Dictionary,style:String,race:String="")->MeshInstance3D:
 	var chest:=bone(rig,"UpperChest")
 	if chest<0:chest=bone(rig,"Chest")
 	var hips:=bone(rig,"Hips")
@@ -491,7 +581,7 @@ static func cape(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,item:Dictiona
 	var mat:=material("Capa",item,style)
 	mat.disable_receive_shadows=true
 	mat.roughness=0.93
-	n.setup(rig,chest,hips,bone(rig,"LeftLowerLeg"),bone(rig,"RightLowerLeg"),height,width,back,mat,garment_color("Capa",style,clampi(int(item.get("rarity",1)),0,PALETTES.size()-1)))
+	n.setup(rig,chest,hips,bone(rig,"LeftLowerLeg"),bone(rig,"RightLowerLeg"),height,width,back,mat,garment_color("Capa",style,clampi(int(item.get("rarity",1)),0,PALETTES.size()-1)),0.265 if race=="kitsune" else 0.54)
 	n.custom_aabb=actor.custom_aabb
 	n.set_meta("dynamic_cape",true)
 	return n
