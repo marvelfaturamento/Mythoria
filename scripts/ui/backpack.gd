@@ -170,7 +170,7 @@ func make_slot(entry: Dictionary) -> SlotButton:
 	var item: Dictionary = entry.item
 	var rarity := clampi(int(item.get("rarity",1)),0,game.RARITY_COLORS.size()-1)
 	button_skin(b,Color(game.RARITY_COLORS[rarity]).darkened(0.18))
-	b.icon = Icons.icon(Icons.key_for(item))
+	b.icon = Icons.for_item(item,game)
 	b.set_meta("item_name",str(item.name))
 	b.tooltip_text = "%s\n%s • %s"%[item.name,game.RARITY_NAMES[rarity],str(item.get("kind","Item"))]
 	if item.has("power") and int(item.power)>0: b.tooltip_text += "\nPoder +%d"%int(item.power)
@@ -179,7 +179,7 @@ func make_slot(entry: Dictionary) -> SlotButton:
 	if game.is_trade_open(): b.tooltip_text += "\nVender por %d gold (1 unidade)\nBotão direito ou arraste à loja"%int(item.get("price",0))
 	b.tooltip_text += "\nArraste para fora para descartar"
 	var amount := int(entry.count)
-	if amount>1 or item.has("icon_key"):
+	if amount>1 or item.get("kind")=="material":
 		var quantity := Label.new()
 		quantity.text = str(amount)
 		quantity.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -202,3 +202,4 @@ func apply_search(query: String) -> void:
 		var matching := query.strip_edges().is_empty() or item_name.to_lower().contains(query.strip_edges().to_lower())
 		b.modulate = Color.WHITE if matching else Color(1,1,1,0.22)
 		b.disabled = item_name.is_empty() or not matching
+
