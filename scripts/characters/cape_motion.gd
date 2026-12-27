@@ -23,6 +23,8 @@ var elapsed:=0.0
 var obstacles:Dictionary={}
 var obstacle_signature:=""
 var previous_profile:=PackedFloat32Array()
+var anchor_local:=Vector3.ZERO
+var anchor_ready:=false
 const ROWS:=18
 const COLS:=13
 
@@ -57,6 +59,7 @@ func set_obstacles(actor:MeshInstance3D,holder:Node3D,data:Array)->void:
 	if signature==obstacle_signature:return
 	obstacle_signature=signature
 	obstacles.clear()
+	previous_profile.clear()
 	var names:Dictionary={}
 	for d in data:
 		for i in d.vertices.size():
@@ -92,6 +95,20 @@ func set_obstacles(actor:MeshInstance3D,holder:Node3D,data:Array)->void:
 				if b<0:continue
 				var p:Vector3=rig.get_bone_global_rest(b)*part.skin.get_bind_pose(bind)*v[i]
 				_add_point(b,p)
+	# Anchor is measured once from the rest back and stored in upper-chest
+	# bone space. It does not slide on the body as different poses change.
+	var rest_top:=rest_center+Vector3.UP*height*0.079
+	var rear:=rest_top.dot(back)+height*0.09
+	for b in obstacles:
+		var name:=Shared.source_bone(rig.get_bone_name(b),rig)
+		if name not in ["Chest","UpperChest","Neck","Spine","LeftShoulder","RightShoulder"]:continue
+		for local in obstacles[b].values():
+			var p:Vector3=rig.get_bone_global_rest(b)*local
+			if absf(p.y-rest_top.y)>height*0.028 or absf(p.x-rest_top.x)>width*0.82:continue
+			rear=maxf(rear,p.dot(back))
+	rest_top+=back*(rear-rest_top.dot(back)+height*0.009)
+	anchor_local=rig.get_bone_global_rest(chest).affine_inverse()*rest_top
+	anchor_ready=true
 	_rebuild(0.0)
 
 func _process(dt:float)->void:
@@ -106,7 +123,9 @@ func _point(bone:int,fallback:Vector3)->Vector3:
 
 func _rebuild(dt:float)->void:
 	if not is_instance_valid(rig):return
+	var chest_pose:=rig.get_bone_global_pose(chest)
 	var upper:=_point(chest,rest_center)+Vector3.UP*height*0.079
+	var top:=chest_pose*anchor_local if anchor_ready else upper+back*height*0.10
 	var pelvis:=_point(hips,upper-Vector3.UP*height*0.27)
 	var knees:=(_point(left_knee,pelvis-Vector3.UP*height*0.22)+_point(right_knee,pelvis-Vector3.UP*height*0.22))*0.5
 	var world:=rig.global_position
@@ -159,13 +178,11 @@ func _rebuild(dt:float)->void:
 		smooth[row]=maxf(smooth[row],smooth[row-1]-height*0.019)
 	for row in range(ROWS-2,0,-1):
 		smooth[row]=maxf(smooth[row],smooth[row+1]-height*0.019)
-	if mount_contact>-INF:
-		smooth[0]=mount_contact+height*0.004
-		# Keep the first few rows near the fixed mount and let the cape
-		# curve naturally into the free-hanging portion.
-		for row in range(1,4):
-			var t:=float(row)/4.0
-			smooth[row]=maxf(profile[row],lerpf(smooth[0],smooth[4],smoothstep(0.0,1.0,t)))
+	# Top is fixed to the bone; the lower cloth alone reacts to obstacles.
+	smooth[0]=top.dot(back)
+	for row in range(1,4):
+		var t:=float(row)/4.0
+		smooth[row]=maxf(profile[row],lerpf(smooth[0],smooth[4],smoothstep(0.0,1.0,t)))
 	if previous_profile.size()==ROWS and dt>0.0:
 		for row in range(1,ROWS):
 			smooth[row]=maxf(profile[row],lerpf(previous_profile[row],smooth[row],minf(1.0,dt*12.0)))
@@ -182,6 +199,9 @@ func _rebuild(dt:float)->void:
 			var flutter:=(1.0+sin(phase-t*4.0+u*2.2))*height*(0.004+flow*0.05)*t*t
 			var p:=center+Vector3.RIGHT*(u*width*(0.84+t*0.31)+sway*t*t)+back*(fold+flutter)
 			p.y+=height*0.012*t*u*u
+			if row==0:
+				var chest_x:Vector3=chest_pose.basis*rig.get_bone_global_rest(chest).basis.inverse()*Vector3.RIGHT
+				p=top+chest_x*(u*width*0.84)
 			st.set_uv(Vector2((u+1.0)*0.5,t))
 			# Folded reinforced top band visibly joins the cape to the back;
 			# the remaining cloth has a narrow stitched border.
@@ -197,9 +217,9 @@ func _rebuild(dt:float)->void:
 	# Two short forged clips terminate the reinforced cape band. Their
 	# upper ends seat into the back plate; they move with the top row.
 	var mount:=SurfaceTool.new();mount.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var base:=centers[0]+back*(smooth[0]-centers[0].dot(back))
+	var base:=top
 	for side in [-1.0,1.0]:
-		var middle:Vector3=base+Vector3.RIGHT*width*0.61*side
+		var middle:Vector3=base+(chest_pose.basis*rig.get_bone_global_rest(chest).basis.inverse()*Vector3.RIGHT)*width*0.61*side
 		var upper_mount:Vector3=middle+Vector3.UP*height*0.024-back*height*0.014
 		var lower_mount:Vector3=middle-Vector3.UP*height*0.023+back*height*0.009
 		var half:=Vector3.RIGHT*height*0.014
