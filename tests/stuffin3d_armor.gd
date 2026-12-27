@@ -1,9 +1,14 @@
 extends SceneTree
 const Visual=preload("res://scripts/characters/equipment_visuals.gd")
+const PanelUI=preload("res://scripts/ui/equipment_panel.gd")
+const Mock=preload("res://tests/item_catalog_ui.gd")
 const Armor=preload("res://scripts/characters/stuffin3d_armor.gd")
 class TestModel extends Node3D:
 	var skeleton:Skeleton3D
 	var model_mesh:MeshInstance3D
+	var _scene:Node3D
+	var model_height:=1.8
+	var base_scene_y:=0.0
 func _initialize():call_deferred("run")
 func run():
 	var doc:=GLTFDocument.new()
@@ -15,6 +20,7 @@ func run():
 	var model:=TestModel.new()
 	root.add_child(model)
 	model.add_child(scene)
+	model._scene=scene
 	model.skeleton=scene.find_children("*","Skeleton3D",true,false)[0]
 	for child in scene.find_children("*","MeshInstance3D",true,false):
 		if child.skin:
@@ -23,6 +29,8 @@ func run():
 	assert(model.model_mesh!=null)
 	var items:Dictionary={}
 	for slot in ["Calças","Ombreiras","Peitoral","Botas","Luvas","Cinto","Munhequeiras","Capacete"]:items[slot]={"name":slot,"kind":"equip","rarity":4,"class":0}
+	items["Arma principal"]={"name":"Martelo de ferro","kind":"equip","slot":"Arma principal","rarity":3,"class":1}
+	items["Arma secundária"]={"name":"Escudo","kind":"equip","slot":"Arma secundária","rarity":3,"class":1}
 	var time:=Time.get_ticks_msec()
 	Visual.apply(model,items,"Placas","minotauro")
 	var holder:=model.model_mesh.get_node("EquippedArmor")
@@ -35,13 +43,37 @@ func run():
 		for s in child.mesh.get_surface_count():
 			var arr:Array=child.mesh.surface_get_arrays(s)
 			assert(arr[Mesh.ARRAY_VERTEX].size()>0)
-			assert(arr[Mesh.ARRAY_BONES].size()==arr[Mesh.ARRAY_VERTEX].size()*8)
+			assert(arr[Mesh.ARRAY_BONES].size()==arr[Mesh.ARRAY_VERTEX].size()*4)
+			var indices:PackedInt32Array=arr[Mesh.ARRAY_BONES]
+			var weights:PackedFloat32Array=arr[Mesh.ARRAY_WEIGHTS]
+			for i in range(0,indices.size(),4):
+				assert(indices[i]==indices[0])
+				assert(is_equal_approx(weights[i],1.0))
 			assert(child.mesh.surface_get_material(s).albedo_texture!=null)
 	for slot in ["Calças","Ombreiras","Peitoral","Botas","Luvas","Cinto","Munhequeiras"]:
 		assert(active.has(slot),slot)
 		assert(active[slot].has_meta("stuffin3d_asset"),"Fallback "+slot)
 	assert(not active.has("Capacete"))
 	print("FIT_MS ",Time.get_ticks_msec()-time)
+	var weapons:=model.skeleton.get_node("EquippedAttachments")
+	assert(weapons.get_child_count()==2)
+	for attachment in weapons.get_children():
+		assert(attachment.get_child_count()==1)
+		assert(attachment.get_meta("weapon_key") in ["hammer_A","shield_A"])
+		assert(attachment.get_node(attachment.external_skeleton)==model.skeleton)
+		assert(attachment.get_child(0).position.length()<0.25)
+	var game:=Mock.MockGame.new()
+	root.add_child(game)
+	game.hero=model
+	game.equipped_items=items
+	var panel:=PanelUI.new()
+	root.add_child(panel)
+	panel.setup(game)
+	assert(panel.display_root.get_child_count()==1)
+	var copied_rigs:=panel.display_root.find_children("*","Skeleton3D",true,false)
+	assert(copied_rigs.size()>0 and copied_rigs[0]!=model.skeleton)
+	assert(panel.display_root.find_children("Stuffin3D_*","MeshInstance3D",true,false).size()>=7)
+	panel.free();game.free()
 	items.erase("Ombreiras")
 	Visual.apply(model,items,"Placas","minotauro")
 	assert(active.Ombreiras.get_parent()==null)
