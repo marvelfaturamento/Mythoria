@@ -335,7 +335,7 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 			target=target.grow(padding)
 			if slot=="Capacete" and race=="kitsune":
 				var shell:=Vector3(0.164,0.186,0.177)*height
-				target=AABB(Vector3(0,0.035,0.008)*height-shell*0.5,shell)
+				target=AABB(Vector3(0,0.027,-0.021)*height-shell*0.5,shell)
 			if slot=="Capacete" and race=="minotauro":
 				# Keep the helmet above the forehead and between the horns.
 				target.size.x=minf(target.size.x,height*0.175)
