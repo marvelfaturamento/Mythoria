@@ -32,6 +32,9 @@ func run():
 	items["Arma principal"]={"name":"Martelo de ferro","kind":"equip","slot":"Arma principal","rarity":3,"class":1}
 	items["Arma secundária"]={"name":"Escudo","kind":"equip","slot":"Arma secundária","rarity":3,"class":1}
 	items["Capa"]={"name":"Capa","kind":"equip","slot":"Capa","rarity":3,"class":1}
+	if "--mixed" in args:
+		var rarities:Dictionary={"Calças":4,"Ombreiras":4,"Peitoral":2,"Botas":1,"Luvas":2,"Cinto":3,"Munhequeiras":3,"Capacete":2}
+		for slot in rarities:items[slot].rarity=rarities[slot]
 	var original_mesh:=model.model_mesh.mesh
 	var time:=Time.get_ticks_msec()
 	Visual.apply(model,items,"Placas","minotauro")
@@ -59,6 +62,11 @@ func run():
 		assert(active.has(slot),slot)
 		assert(active[slot].has_meta("stuffin3d_asset"),"Fallback "+slot)
 	assert(active.has("Capacete") and active.Capacete.has_meta("horn_clearance"))
+	for slot in ["Peitoral","Calças"]:
+		var liner:MeshInstance3D=active[slot].get_node("FlexibleLining")
+		assert(liner.skin==model.model_mesh.skin)
+		assert(liner.get_node(liner.skeleton)==model.skeleton)
+		assert(liner.mesh.get_surface_count()>0)
 	print("FIT_MS ",Time.get_ticks_msec()-time," hidden triangles ",model.model_mesh.get_meta("equipment_hidden_triangles",0))
 	assert(model.model_mesh.get_meta("equipment_hidden_triangles",0)>0)
 	var cape=active.Capa
