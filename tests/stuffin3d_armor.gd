@@ -62,6 +62,7 @@ func run():
 	print("FIT_MS ",Time.get_ticks_msec()-time," hidden triangles ",model.model_mesh.get_meta("equipment_hidden_triangles",0))
 	assert(model.model_mesh.get_meta("equipment_hidden_triangles",0)>0)
 	var cape=active.Capa
+	assert(not cape.obstacles.is_empty())
 	var first_cape:PackedVector3Array=cape.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 	cape._rebuild(0.1)
 	var second_cape:PackedVector3Array=cape.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
@@ -75,6 +76,15 @@ func run():
 		assert(attachment.bone_name==expected)
 		assert(attachment.get_node(attachment.external_skeleton)==model.skeleton)
 		assert(attachment.get_child(0).position.length()<0.35)
+	# The cape must be rebuilt against the armor in actual posed motion.
+	var anims:=scene.find_children("*","AnimationPlayer",true,false)
+	if not anims.is_empty() and anims[0].has_animation("Jog"):
+		anims[0].play("Jog")
+		anims[0].seek(0.23,true)
+		model.skeleton.force_update_all_bone_transforms()
+		cape._rebuild(0.1)
+		assert(cape.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]!=second_cape)
+		anims[0].stop()
 	var game:=Mock.MockGame.new()
 	root.add_child(game)
 	game.hero=model
