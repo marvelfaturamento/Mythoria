@@ -43,7 +43,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 		if slot not in SLOTS and slot not in WEAPONS and slot!="Capa": continue
 		var item=items[slot]
 		if not item is Dictionary: continue
-		keys[slot]=JSON.stringify(["stuffin3d_v4",armor_type,race,item])
+		keys[slot]=JSON.stringify(["stuffin3d_v5",armor_type,race,item])
 	for group in [holder,attachments]:
 		for child in group.get_children():
 			var slot: String=child.get_meta("slot","")
@@ -76,6 +76,13 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 		if piece:
 			piece.set_meta("slot",slot)
 			piece.set_meta("signature",keys[slot])
+			if race=="minotauro" and piece.has_meta("stuffin3d_asset") and slot in ["Peitoral","Calças"]:
+				# A continuous fitted leather liner closes plate seams at the
+				# neck, waist and knees. It bends with the original body rig.
+				var liner:=fitted(rig,actor,piece,data,slot,item,"Couro",race,false,true)
+				if liner:
+					liner.name="FlexibleLining"
+					liner.set_meta("equipment_lining",true)
 	# Shirt/tabard shells hug the same body as the plate; do not draw them
 	# through the breastplate. They remain equipped and visible in the UI.
 	var chest_plate:=false
@@ -224,7 +231,7 @@ static func garment_color(slot:String,style:String,rarity:int) -> Color:
 	if slot in ["Camisa","Tabardo","Capa"]:c=Color("383343").lerp(c,0.30)
 	return c
 
-static func fitted(rig: Skeleton3D,actor: MeshInstance3D,holder: Node3D,data: Array,slot: String,item: Dictionary,style: String,race: String="",panel: bool=false) -> MeshInstance3D:
+static func fitted(rig: Skeleton3D,actor: MeshInstance3D,holder: Node3D,data: Array,slot: String,item: Dictionary,style: String,race: String="",panel: bool=false,lining: bool=false) -> MeshInstance3D:
 	if slot=="Capacete" and race in ["minotauro","corvo","dragonide","kitsune","lupareo","felino"]:return null
 	var bit:=mask(slot)
 	var mesh:=ArrayMesh.new()
@@ -233,9 +240,20 @@ static func fitted(rig: Skeleton3D,actor: MeshInstance3D,holder: Node3D,data: Ar
 	var thickness:float={"Camisa":0.006,"Calças":0.010,"Peitoral":0.018,"Ombreiras":0.023,"Munhequeiras":0.014,"Luvas":0.009,"Botas":0.012,"Cinto":0.018,"Tabardo":0.022,"Capacete":0.012}.get(slot,0.015)
 	if style=="Tecido": thickness*=0.65
 	if panel:thickness=0.021
+	if lining:thickness=0.005
 	for d in data:
 		var indices:PackedInt32Array=d.indices
 		var masks:PackedInt32Array=d.masks.duplicate()
+		if lining and slot=="Peitoral":
+			# Continue through the collar, abdomen and shoulder roots, without
+			# covering the exposed upper arms or the face.
+			for i in masks.size():
+				var name:String=d.names[i]
+				var anatomy:=name.trim_prefix("Left").trim_prefix("Right")
+				var p:Vector3=d.to_rig*d.vertices[i]
+				var axis:=at(rig,"Neck",Vector3.UP)
+				if anatomy=="Shoulder" and absf(p.x-axis.x)<d.height*0.15:masks[i]|=bit
+				if anatomy=="Neck" and p.y<axis.y+d.height*0.012:masks[i]|=bit
 		if slot=="Botas" and race in ["minotauro","corvo","dragonide","kitsune","lupareo","felino"]:
 			for v in masks.size():
 				if d.names[v].ends_with("Foot") or d.names[v].ends_with("Toes"):masks[v]&=~bit
@@ -294,7 +312,7 @@ static func fitted(rig: Skeleton3D,actor: MeshInstance3D,holder: Node3D,data: Ar
 			var front:float=normal_rig.z*forward
 			var relief:=0.0
 			var seam:=0.0
-			var tint:=color
+			var tint:=Color("686b6c") if lining and slot=="Peitoral" else (Color("393536") if lining else color)
 			# Shaped overlapping bands, muted iron and aged brass; no flat
 			# saturated rarity paint or bulky blocks.
 			if (style in ["Placas","Malha"] and slot in ["Peitoral","Ombreiras","Munhequeiras","Botas"]) or panel:
@@ -328,7 +346,13 @@ static func fitted(rig: Skeleton3D,actor: MeshInstance3D,holder: Node3D,data: Ar
 		var arrays:=[];arrays.resize(Mesh.ARRAY_MAX)
 		arrays[Mesh.ARRAY_VERTEX]=out_v;arrays[Mesh.ARRAY_NORMAL]=out_n;arrays[Mesh.ARRAY_COLOR]=out_c;arrays[Mesh.ARRAY_BONES]=out_b;arrays[Mesh.ARRAY_WEIGHTS]=out_w;arrays[Mesh.ARRAY_INDEX]=new_indices
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays,[],{},Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if stride==8 else 0)
-		mesh.surface_set_material(mesh.get_surface_count()-1,material("Peitoral" if panel else slot,item,style,d.height))
+		var finish:=material("Peitoral" if panel else slot,item,style,d.height)
+		if lining:
+			# Mail is visible between rigid chest pieces. Legs use dark
+			# leather so the bending knee looks like an articulated seam.
+			finish=Materials.finish("mail" if slot=="Peitoral" else "leather",Color.WHITE,22.0 if slot=="Peitoral" else 8.0,true)
+			finish.cull_mode=BaseMaterial3D.CULL_BACK
+		mesh.surface_set_material(mesh.get_surface_count()-1,finish)
 	if mesh.get_surface_count()==0:return null
 	var part:=MeshInstance3D.new()
 	part.name="Armor_"+str(SLOTS.find(slot))
@@ -347,7 +371,7 @@ static func cape(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,item:Dictiona
 	var start:=rig.get_bone_global_rest(chest).origin
 	var height:=maxf(0.1,at(rig,"Head",Vector3.UP*1.5).y-at(rig,"LeftFoot",Vector3.ZERO).y)*1.16
 	var back:=Vector3.FORWARD if at(rig,"LeftToes",Vector3.BACK).z>=at(rig,"LeftFoot",Vector3.ZERO).z else Vector3.BACK
-	var width:=absf(at(rig,"LeftUpperArm",start+Vector3.LEFT*height).x-at(rig,"RightUpperArm",start+Vector3.RIGHT*height).x)*0.40
+	var width:=absf(at(rig,"LeftUpperArm",start+Vector3.LEFT*height).x-at(rig,"RightUpperArm",start+Vector3.RIGHT*height).x)*0.46
 	var n:=CapeMotion.new()
 	n.name="Cape"
 	holder.add_child(n)
