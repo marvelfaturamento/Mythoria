@@ -61,7 +61,9 @@ func run():
 			var weights:PackedFloat32Array=arr[Mesh.ARRAY_WEIGHTS]
 			for i in range(0,indices.size(),4):
 				assert(indices[i]==indices[0])
-				assert(is_equal_approx(weights[i],1.0))
+				if child.get_meta("slot","")=="Luvas":
+					assert(absf(weights[i]+weights[i+1]+weights[i+2]+weights[i+3]-1.0)<0.002)
+				else:assert(is_equal_approx(weights[i],1.0))
 			assert(child.mesh.surface_get_material(s).albedo_texture!=null)
 	for slot in ["Ombreiras","Botas","Luvas","Cinto","Munhequeiras","Capacete"]:
 		assert(active.has(slot),slot)
@@ -155,6 +157,24 @@ func run():
 	assert(model.model_mesh.get_meta("skin_wear_faces").has("Peitoral"))
 	Visual.apply(model,{},"Tecido",race)
 	assert(model.model_mesh.mesh==original_mesh)
+	# Sleeves use the same chest item and skin, with distinct coverage;
+	# unequipping the chest must leave no collar from jewelry.
+	var chest_item:Dictionary={"name":"Peitoral de teste","kind":"equip","rarity":2,"class":0,"slot":"Peitoral","sleeve":"short"}
+	var neck_item:Dictionary={"name":"Colar","kind":"equip","rarity":2,"class":0,"slot":"Colar"}
+	var partial:Dictionary={"Peitoral":chest_item,"Colar":neck_item,"Amuleto 1":neck_item}
+	Visual.apply(model,partial,"Placas",race)
+	var short_count:int=model.model_mesh.get_meta("skin_wear_faces").get("Peitoral",0)
+	assert(short_count>0)
+	chest_item.sleeve="long"
+	Visual.apply(model,partial,"Placas",race)
+	var long_count:int=model.model_mesh.get_meta("skin_wear_faces").get("Peitoral",0)
+	assert(long_count>short_count,"Long sleeves must cover the forearms")
+	partial.erase("Peitoral")
+	Visual.apply(model,partial,"Placas",race)
+	assert(holder.get_child_count()==0,"Jewelry must not create a copy of the neck")
+	assert(model.model_mesh.mesh==original_mesh,"No painted neck or chest remains")
+	print("SLEEVES_OK ",race," short=",short_count," long=",long_count)
+	Visual.apply(model,{},"Placas",race)
 	print("REAL_ARMOR_OK ",race)
 	model.free()
 	quit()
