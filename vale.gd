@@ -6,6 +6,8 @@ const Backpack := preload("res://scripts/ui/backpack.gd")
 const Skills := preload("res://scripts/combat/class_skills.gd")
 const ClassVFX := preload("res://scripts/effects/class_vfx.gd")
 const MagicFX := preload("res://scripts/effects/magic_fx.gd")
+const ItemCatalog := preload("res://scripts/characters/item_catalog.gd")
+const EquipmentPanel := preload("res://scripts/ui/equipment_panel.gd")
 const ItemIcons := preload("res://scripts/ui/item_icons.gd")
 const Model = preload("res://scripts/characters/character_model.gd")
 const EquipmentVisuals = preload("res://scripts/characters/equipment_visuals.gd")
@@ -967,7 +969,7 @@ func open_trade(kind: String):
 		var item: Dictionary=products[i][0]
 		var price: int=products[i][1]
 		var b=item_button(item_window,"%s  ·  %d gold"%[item.name,price],Vector2(20,65+i*55),Vector2(420,48),merchant_buy.bind(item,price))
-		b.icon=ItemIcons.icon(ItemIcons.key_for(item))
+		b.icon=ItemIcons.for_item(item,self)
 		b.add_theme_constant_override("icon_max_width",34)
 		b.tooltip_text="Poder +%d | Comprar por %d gold"%[item.power,price]
 	if kind=="merchant":
@@ -1001,7 +1003,7 @@ func merchant_buy(item: Dictionary, price: int):
 		notice.text = "Ouro insuficiente ou bolsa cheia"
 		return
 	coins -= price
-	bag_items.append(item.duplicate(true))
+	bag_items.append(ItemCatalog.enrich(item.duplicate(true)))
 	refresh_bags()
 	open_trade(active_trade)
 
@@ -1145,7 +1147,7 @@ func forge_recipe(cost: Dictionary, output: String, slot: String):
 		notice.text = "Barra produzida"
 	else:
 		var iron := cost.has("iron_bar")
-		bag_items.append({"name":("Arma de ferro" if iron else "Arma de bronze")+" • "+CLASSES[selected_class],"kind":"equip","slot":slot,"class":selected_class,"power":10 if iron else 6,"rarity":2 if iron else 1,"price":15 if iron else 10})
+		bag_items.append(ItemCatalog.enrich({"name":("Arma de ferro" if iron else "Arma de bronze")+" • "+CLASSES[selected_class],"kind":"equip","slot":slot,"class":selected_class,"power":10 if iron else 6,"rarity":2 if iron else 1,"price":15 if iron else 10}))
 		refresh_bags()
 		notice.text = "Equipamento fabricado"
 	save_mining()
@@ -1950,7 +1952,7 @@ func item_loot(big: bool) -> Array:
 	var item = {"name":slot+" de "+CLASSES[cls],"kind":"equip","slot":slot,"class":cls,"power":(rarity+1)*2,"rarity":rarity,"price":(rarity+1)*5}
 	if slot in ["Arma principal","Luvas","Munhequeiras"]: item["parry"] = float(rarity+1)*0.5
 	if slot in ["Arma secundária","Peitoral"] and cls in [0,1]: item["block"] = float(rarity+1)*0.75
-	drops.append(item)
+	drops.append(ItemCatalog.enrich(item,true))
 	for extra in [{"name":"Poção de vida","kind":"consume","power":45,"rarity":1,"price":4},{"name":"Fragmento rúnico","kind":"material","power":0,"rarity":2,"price":6}]:
 		drops.append(extra)
 	return drops
@@ -1994,16 +1996,16 @@ func load_inventory():
 	var cfg := ConfigFile.new()
 	if cfg.load(inventory_save_path)!=OK:
 		if selected_class==3:
-			equipped_items["Arma à distância"]={"name":"Arco de aprendiz","kind":"equip","slot":"Arma à distância","class":3,"power":2,"rarity":1,"price":4,"icon_key":"bow"}
+			equipped_items["Arma à distância"]=ItemCatalog.enrich({"name":"Arco de aprendiz","kind":"equip","slot":"Arma à distância","class":3,"power":2,"rarity":1,"price":4,"icon_key":"bow"})
 		return
 	var stored = cfg.get_value("inventory","items",[])
 	if stored is Array:
 		for item in stored:
-			if item is Dictionary and item.has("name") and item.has("kind"): bag_items.append(item)
+			if item is Dictionary and item.has("name") and item.has("kind"): bag_items.append(ItemCatalog.enrich(item))
 	var gear = cfg.get_value("inventory","equipped",{})
 	if gear is Dictionary:
 		for slot in gear:
-			if slot in EQUIP_SLOTS and gear[slot] is Dictionary: equipped_items[slot] = gear[slot]
+			if slot in EQUIP_SLOTS and gear[slot] is Dictionary: equipped_items[slot] = ItemCatalog.enrich(gear[slot])
 	coins = maxi(0,int(cfg.get_value("inventory","coins",0)))
 	xp = maxi(0,int(cfg.get_value("progress","xp",0)))
 	supply_quest_stage = clampi(int(cfg.get_value("progress","supply_stage",0)),0,2)
@@ -2129,25 +2131,11 @@ func show_items(mode: String):
 		item_window = backpack
 		backpack.setup(self)
 		return
-	item_window = box(340,85,600,470)
-	var header = Label.new()
-	item_window.add_child(header)
-	header.position = Vector2(15,12)
-	header.text = ("EQUIPAMENTOS • "+CLASSES[selected_class] if mode=="equip" else "INVENTÁRIO • %d gold"%coins)
-	header.add_theme_font_size_override("font_size",20)
-	item_button(item_window,"X",Vector2(550,8),Vector2(38,32),close_items)
 	if mode=="equip":
-		for i in range(EQUIP_SLOTS.size()):
-			var slot = EQUIP_SLOTS[i]
-			var item = equipped_items.get(slot,{})
-			var label = slot if item.is_empty() else item.name
-			var b = item_button(item_window,label,Vector2(12+(i%2)*288,50+(i/2)*36),Vector2(280,33),unequip_item.bind(slot), "aaa9a8" if item.is_empty() else RARITY_COLORS[item.rarity])
-			b.tooltip_text = "Vazio" if item.is_empty() else "+%d poder • Parry +%.1f%% • Block +%.1f%% • clique para remover" % [item.power,item.get("parry",0.0),item.get("block",0.0)]
-		var stats_label = Label.new()
-		item_window.add_child(stats_label)
-		stats_label.position = Vector2(15,421)
-		var defensive := defense_stats()
-		stats_label.text = "Armadura: %s   |   Poder: %d   |   Parry: %.1f%%   Block: %.1f%%" % [ARMOR_TYPES[selected_class],item_power(),defensive.x,defensive.y]
+		var equipment:=EquipmentPanel.new()
+		ui.add_child(equipment)
+		item_window=equipment
+		equipment.setup(self)
 
 func open_bag_slot(_index: int):
 	bag_page = -1
@@ -2174,7 +2162,7 @@ func unequip_item(slot: String):
 
 func use_item(index: int):
 	if index<0 or index>=bag_items.size(): return
-	var item = bag_items[index]
+	var item = ItemCatalog.enrich(bag_items[index])
 	if item.kind=="consume":
 		hp = minf(120+int(xp/100)*20,hp+item.power)
 		bag_items.remove_at(index)
@@ -3518,7 +3506,7 @@ func open_corpse_loot(m):
 		var item: Dictionary=m.loot[i]
 		var b := Button.new()
 		b.custom_minimum_size=Vector2(58,48)
-		b.icon=ItemIcons.icon(ItemIcons.key_for(item))
+		b.icon=ItemIcons.for_item(item,self)
 		b.icon_alignment=HORIZONTAL_ALIGNMENT_CENTER
 		b.add_theme_constant_override("icon_max_width",39)
 		b.tooltip_text=item.name+" · "+RARITY_NAMES[item.rarity]
