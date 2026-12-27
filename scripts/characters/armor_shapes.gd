@@ -27,8 +27,10 @@ static func rings(mesh:ArrayMesh,actor:MeshInstance3D,rig:Skeleton3D,d:Dictionar
 		var row:Array=rows[r]
 		for i in cols:
 			var a:=TAU*float(i)/cols
-			var facet:=1.0+0.045*cos(a*6.0) if angular else 1.0
-			var p:=Vector3(cos(a)*float(row[1])*facet,float(row[0]),sin(a)*float(row[2])*facet)
+			var facet:=1.0+0.10*cos(a*4.0) if angular else 1.0
+			var raised:=0.0
+			if angular:raised=float(row[1])*0.15*cos(a*4.0)*sin(PI*float(r)/maxf(1.0,rows.size()-1))
+			var p:=Vector3(cos(a)*float(row[1])*facet,float(row[0])+raised,sin(a)*float(row[2])*facet)
 			v.append(inv*(frame*p))
 			n.append((inv.basis.inverse().transposed()*frame.basis*Vector3(cos(a),0.2,sin(a))).normalized())
 			c.append(row[3]);j.append_array(PackedInt32Array([bind,0,0,0]));w.append_array(PackedFloat32Array([1,0,0,0]))
@@ -85,7 +87,7 @@ static func make(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,sl
 			rx=minf(rx,h*0.125);rz=minf(rz,h*0.107);top=minf(top,h*0.11)
 			# Rounded layered outer shoulder, above the deltoid. The
 			# pronounced rim is a raised edge, not part of the torso.
-			var rows:Array=[[top,rx*0.16,rz*0.16,trim],[top*0.86,rx*0.49,rz*0.50,main],[top*0.55,rx*0.81,rz*0.83,main],[top*0.23,rx,rz,dark],[top*0.15,rx*1.04,rz*1.04,trim],[top*0.08,rx*1.04,rz*1.04,trim],[-top*0.12,rx*0.97,rz*0.96,dark],[-top*0.32,rx*0.88,rz*0.88,main],[-top*0.40,rx*0.89,rz*0.89,trim],[-top*0.45,rx*0.80,rz*0.80,dark]]
+			var rows:Array=[[top,rx*0.16,rz*0.16,trim],[top*0.86,rx*0.49,rz*0.50,main],[top*0.55,rx*0.81,rz*0.83,main],[top*0.30,rx*0.91,rz*0.93,dark],[top*0.19,rx*1.11,rz*1.06,trim],[top*0.10,rx*1.13,rz*1.08,trim],[-top*0.02,rx*0.87,rz*0.86,dark],[-top*0.15,rx*0.91,rz*0.90,main],[-top*0.23,rx*1.02,rz*0.98,trim],[-top*0.29,rx*1.02,rz*0.98,trim],[-top*0.35,rx*0.78,rz*0.78,dark],[-top*0.45,rx*0.85,rz*0.84,main],[-top*0.52,rx*0.89,rz*0.87,trim],[-top*0.56,rx*0.71,rz*0.71,dark]]
 			var b:String=side+"Shoulder" if Shared.target_bone(rig,side+"Shoulder")>=0 else side+"UpperArm"
 			rings(mesh,actor,rig,d,b,Transform3D(Basis.IDENTITY,center),rows,style,false,true)
 	elif slot=="Botas":
@@ -108,7 +110,7 @@ static func make(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,sl
 					rx=maxf(rx,absf(p.x)+h*0.006);rz=maxf(rz,absf(p.z)+h*0.006)
 			rx=minf(rx,h*0.075);rz=minf(rz,h*0.085)
 			var lo:=length*0.08;var hi:=length*0.75
-			var rows:Array=[[hi,rx*0.98,rz*0.98,trim],[hi-length*0.06,rx*1.02,rz*1.02,main],[hi-length*0.14,rx*0.92,rz*0.93,dark],[length*0.42,rx*0.88,rz*0.91,main],[length*0.23,rx*0.84,rz*0.85,main],[lo+length*0.035,rx*0.89,rz*0.89,trim],[lo,rx*0.82,rz*0.83,dark]]
+			var rows:Array=[[hi,rx*0.96,rz*0.98,trim],[hi-length*0.035,rx*1.06,rz*1.06,trim],[hi-length*0.085,rx*1.04,rz*1.05,main],[hi-length*0.14,rx*0.91,rz*0.93,dark],[length*0.47,rx*0.93,rz*1.02,main],[length*0.30,rx*0.87,rz*0.94,main],[length*0.23,rx*0.83,rz*0.87,dark],[lo+length*0.05,rx*0.92,rz*0.92,trim],[lo,rx*0.83,rz*0.83,dark]]
 			rings(mesh,actor,rig,d,side+"LowerLeg",frame,rows,style)
 	elif slot=="Capacete":
 		var head:=at(rig,"Head",hips+Vector3.UP*h*0.35)
