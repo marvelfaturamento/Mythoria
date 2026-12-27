@@ -31,7 +31,8 @@ var female_profile := false
 var human_female := false
 var uses_female_motion := false
 var heavy_gait := false
-const HEAVY_GAIT_RATE := 0.70
+const HEAVY_GAIT_RATE := 0.64
+const HEAVY_MOVE_MULTIPLIER := 0.66
 const FEMALE_RUN_RATE := 0.94
 var base_scene_y := 0.0
 var dance_support := -1
@@ -637,7 +638,23 @@ func _calibrate_heavy_stride() -> void:
 			if bone<0: continue
 			if clip.track_get_type(t)==Animation.TYPE_POSITION_3D: positions[bone]=t
 			elif clip.track_get_type(t)==Animation.TYPE_ROTATION_3D: rotations[bone]=t
-		_refine_female_stride(clip,rotations,positions,0.81,0.14,0.93,12.0 if state==&"Idle" else 19.0)
+		_refine_female_stride(clip,rotations,positions,0.74 if state==&"Idle" else 0.62,0.14,0.93,12.0 if state==&"Idle" else 19.0)
+		if state!=&"Idle":
+			for b in rotations:
+				var anatomy:=_gait_bone(skeleton.get_bone_name(b))
+				var part:=anatomy.get_slice(".",0)
+				if part not in ["Shoulder","UpperArm","LowerArm"]:continue
+				var side:=1.0 if anatomy.ends_with(".L") else -1.0
+				var rest:=skeleton.get_bone_rest(b).basis.get_rotation_quaternion()
+				var frame:=skeleton.get_bone_global_rest(b).basis.get_rotation_quaternion()
+				var t:int=rotations[b]
+				for k in clip.track_get_key_count(t):
+					var q:Quaternion=clip.track_get_key_value(t,k)
+					var e:Vector3=(frame*(rest.inverse()*q)*frame.inverse()).get_euler()*180.0/PI
+					if part=="Shoulder":e.z*=0.40
+					elif part=="UpperArm":e.z=clampf(e.z*0.45-side*4.0,-12.0,12.0)
+					else:e.z*=0.60
+					clip.track_set_key_value(t,k,(rest*frame.inverse()*Quaternion.from_euler(e*PI/180.0)*frame).normalized())
 
 func _refine_female_stride(clip: Animation, rotations: Dictionary, positions: Dictionary, width := 0.70, lift_factor := 0.78, knee_forward := 0.92, minimum_flex := 0.0) -> void:
 	var legs: Array = []
