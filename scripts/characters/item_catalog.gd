@@ -30,6 +30,14 @@ static func plate_set(item:Dictionary)->String:
 	if explicit in ["knight-breastplate","knight-breastplate-legendary","boss-knight-pauldrons"]:return explicit
 	var rarity:=int(item.get("rarity",1))
 	return "boss-knight-pauldrons" if rarity>=4 else ("knight-breastplate-legendary" if rarity==3 else "knight-breastplate")
+static func sleeve_mode(item:Dictionary)->String:
+	var explicit:=str(item.get("sleeve",""))
+	if explicit in ["short","long"]:return explicit
+	var label:=str(item.get("name","")).to_lower()
+	if "manga longa" in label:return "long"
+	if "manga curta" in label:return "short"
+	return "long" if style(item) in ["Tecido","Malha"] else "short"
+
 static func enrich(item:Dictionary,generated:=false)->Dictionary:
 	if item.get("kind")!="equip":return item
 	var slot:=str(item.get("slot",""))
@@ -39,9 +47,14 @@ static func enrich(item:Dictionary,generated:=false)->Dictionary:
 		item["visual_id"]=item.weapon_key+"_"+str(rarity)
 	else:
 		if style(item)=="Placas":item["visual_set"]=plate_set(item)
+		if slot in ["Peitoral","Camisa"]:
+			if generated and not item.has("sleeve"):item["sleeve"]="long" if randi()%2==0 else "short"
+			else:item["sleeve"]=sleeve_mode(item)
 		item["visual_id"]=str(item.get("visual_set",style(item)))+"|"+slot+"|"+str(rarity)+"|"+str(item.get("class",0))
+	if slot in ["Peitoral","Camisa"]:item["visual_id"]+="|"+item.sleeve
 	if generated:
 		var label:String=WEAPON_LABELS.get(item.get("weapon_key",""),slot.trim_suffix(" 1").trim_suffix(" 2"))
 		item["name"]=label+" "+SET_NAMES[rarity]
+		if slot in ["Peitoral","Camisa"]:item["name"]+=" • Manga longa" if item.sleeve=="long" else " • Manga curta"
 	if not item.has("item_id"):item["item_id"]=(str(item.visual_id)+"|"+str(item.get("name",""))).sha256_text().substr(0,20)
 	return item
