@@ -4,6 +4,7 @@ extends RefCounted
 const Shared = preload("res://scripts/characters/shared_animations.gd")
 const Materials = preload("res://scripts/characters/armor_materials.gd")
 const Forge = preload("res://scripts/characters/forged_weapons.gd")
+const Stuffin = preload("res://scripts/characters/stuffin3d_armor.gd")
 const SLOTS := ["Capacete","Ombreiras","Peitoral","Camisa","Munhequeiras","Tabardo","Luvas","Cinto","Calças","Botas","Colar","Amuleto 1","Amuleto 2","Anel 1","Anel 2"]
 const WEAPONS := ["Arma principal","Arma secundária","Arma à distância"]
 const PALETTES := [Color("343b3d"),Color("545b5c"),Color("68706a"),Color("596b79"),Color("6b626f"),Color("9a8461")]
@@ -39,7 +40,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 		if slot not in SLOTS and slot not in WEAPONS and slot!="Capa": continue
 		var item=items[slot]
 		if not item is Dictionary: continue
-		keys[slot]=JSON.stringify(["forged_v1",armor_type,race,item])
+		keys[slot]=JSON.stringify(["stuffin3d_v1",armor_type,race,item])
 	for group in [holder,attachments]:
 		for child in group.get_children():
 			var slot: String=child.get_meta("slot","")
@@ -59,10 +60,13 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 			piece=weapon(rig,attachments,slot,item)
 		else:
 			if data.is_empty(): data=geometry(rig,actor)
-			# The blocky Seahill suits have incompatible proportions. Keep the
-			# archive installed, but never auto-fit it to our realistic heroes.
-			piece=cape(rig,actor,holder,item,armor_type) if slot=="Capa" else fitted(rig,actor,holder,data,slot,item,armor_type,race)
-			if piece and slot=="Calças" and armor_type in ["Placas","Malha"]:
+			# Prefer the textured CC0 armor for plate items; unsupported styles or
+			# missing files retain the original fitted fallback.
+			if slot!="Capa":
+				piece=Stuffin.fit(rig,actor,holder,data,slot,item,armor_type,race,mask(slot))
+			if not piece:
+				piece=cape(rig,actor,holder,item,armor_type) if slot=="Capa" else fitted(rig,actor,holder,data,slot,item,armor_type,race)
+			if piece and not piece.has_meta("stuffin3d_asset") and slot=="Calças" and armor_type in ["Placas","Malha"]:
 				var guards:=fitted(rig,actor,piece,data,slot,item,armor_type,race,true)
 				if guards:guards.name="ForgedLegGuards"
 		if piece:
