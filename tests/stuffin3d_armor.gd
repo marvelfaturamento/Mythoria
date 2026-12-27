@@ -71,13 +71,9 @@ func run():
 		assert(active.has(slot),slot)
 		assert(active[slot].has_meta("stuffin3d_asset") or active[slot].has_meta("anatomical_fitting"),"Fallback "+slot)
 	assert(active.Capacete.has_meta("horn_clearance"))
-	assert(active.has("Calças")== (race=="kitsune"))
-	if race=="kitsune":
-		assert(active.Peitoral.get_meta("flexible_panel",false))
-		assert(active.Peitoral.mesh.get_surface_count()==3,"Torso plus two fitted sleeves")
-		assert(active.Calças.get_meta("flexible_panel",false))
-		assert(active.Capacete.get_meta("flexible_panel",false),"Helmet neck guard")
-	else:assert(not active.has("Peitoral"))
+	assert(not active.has("Calças"),"No rigid waistband")
+	assert(not active.has("Peitoral"),"Shirts and ordinary chest garments must follow the body skin")
+	if race=="kitsune":assert(active.Capacete.get_meta("flexible_panel",false),"Helmet neck guard")
 	var worn:Dictionary=model.model_mesh.get_meta("skin_wear_faces",{})
 	for slot in ["Peitoral","Calças","Luvas"]:assert(int(worn.get(slot,0))>0,slot)
 	assert(not worn.has("Botas"))
@@ -130,7 +126,31 @@ func run():
 	model.position.x-=0.20
 	var uv:PackedVector2Array=cape.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]
 	for k in uv.size():
-		if uv[k].y<0.061:assert(first_cape[k].is_equal_approx(moving_cape[k]),"fixed upper cape")
+		if uv[k].y<0.18:assert(first_cape[k].is_equal_approx(moving_cape[k]),"fixed upper cape")
+		assert(is_equal_approx(first_cape[k].y,moving_cape[k].y),"No vertical movement in rest space")
+	# All cape vertices are GPU-skinned to the chest, not rebuilt in posed space.
+	var cape_arrays:Array=cape.mesh.surface_get_arrays(0)
+	assert(cape.skin==model.model_mesh.skin and cape.get_node(cape.skeleton)==model.skeleton)
+	for k in range(0,cape_arrays[Mesh.ARRAY_BONES].size(),4):
+		assert(cape_arrays[Mesh.ARRAY_BONES][k]==cape.bind_index)
+		assert(is_equal_approx(cape_arrays[Mesh.ARRAY_WEIGHTS][k],1.0))
+	# Going straight up and down never creates independent jumps in the cloth.
+	cape.flow=0.0;cape.sway=0.0;cape._rebuild(0.0)
+	var settled:PackedVector3Array=cape.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	for frame in 12:
+		model.position.y+=0.05 if frame%2==0 else -0.05
+		cape._rebuild(1.0/60.0)
+		assert(cape.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]==settled)
+	# A torso rotation moves the pinned fabric with the skeleton without
+	# modifying its bind-space vertices.
+	var rest_rot:=model.skeleton.get_bone_pose_rotation(cape.chest)
+	model.skeleton.set_bone_pose_rotation(cape.chest,rest_rot*Quaternion(Vector3.RIGHT,0.2))
+	model.skeleton.force_update_all_bone_transforms()
+	cape._rebuild(0.1)
+	assert(cape.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]==settled)
+	model.skeleton.set_bone_pose_rotation(cape.chest,rest_rot)
+	model.skeleton.force_update_all_bone_transforms()
+	print("CAPE_FIXED_OK ",race)
 	var weapons:=model.skeleton.get_node("EquippedAttachments")
 	assert(weapons.get_child_count()==2)
 	for attachment in weapons.get_children():
@@ -147,7 +167,7 @@ func run():
 		anims[0].seek(0.23,true)
 		model.skeleton.force_update_all_bone_transforms()
 		cape._rebuild(0.1)
-		assert(cape.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]!=second_cape)
+		assert(cape.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]==settled)
 		anims[0].stop()
 	var game:=Mock.MockGame.new()
 	root.add_child(game)
@@ -194,6 +214,14 @@ func run():
 	assert(holder.get_child_count()==0,"Jewelry must not create a copy of the neck")
 	assert(model.model_mesh.mesh==original_mesh,"No painted neck or chest remains")
 	print("SLEEVES_OK ",race," short=",short_count," long=",long_count)
+	var shirt_item:Dictionary={"name":"Camisa de teste","kind":"equip","slot":"Camisa","rarity":2,"sleeve":"short"}
+	var pants_item:Dictionary={"name":"Calça de teste","kind":"equip","slot":"Calças","rarity":2}
+	Visual.apply(model,{"Camisa":shirt_item,"Calças":pants_item},"Couro",race)
+	assert(holder.get_child_count()==0,"No rigid shirt or waistband")
+	var painted:Dictionary=model.model_mesh.get_meta("skin_wear_faces",{})
+	assert(painted.get("Camisa",0)>0 and painted.get("Calças",0)>0 and painted.get("Cinto",0)>0)
+	assert(model.model_mesh.skin!=null)
+	print("FLEXIBLE_GARMENTS_OK ",race)
 	Visual.apply(model,{},"Placas",race)
 	print("REAL_ARMOR_OK ",race)
 	model.free()
