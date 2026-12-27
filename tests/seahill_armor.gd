@@ -36,6 +36,7 @@ func run():
 	model.model_mesh=actor
 	actor.skin=rig.create_skin_from_rest_transforms()
 	actor.skeleton=actor.get_path_to(rig)
+	var original_mesh:=actor.mesh
 	var items:Dictionary={}
 	for slot in ["Calças","Ombreiras","Peitoral","Botas","Luvas","Cinto","Capacete","Camisa","Capa","Arma principal","Arma secundária","Arma à distância"]:
 		items[slot]={"kind":"equip","name":slot,"rarity":2,"class":1}
@@ -49,26 +50,31 @@ func run():
 		if child.get_meta("dynamic_cape",false):continue
 		assert(child.skin!=null)
 		assert(child.get_node(child.skeleton)==rig)
-	for slot in ["Calças","Ombreiras","Peitoral","Botas","Luvas","Cinto","Capacete","Camisa","Capa"]:
+	for slot in ["Ombreiras","Cinto","Capacete","Capa"]:
 		assert(active.has(slot),"Missing "+slot)
-	for slot in ["Calças","Ombreiras","Peitoral","Botas","Luvas","Capacete","Camisa","Capa"]:
+	for slot in active:
 		assert(not active[slot].has_meta("seahill_asset"),"The stylized pack must not override realistic equipment: "+slot)
-	assert(active.Peitoral.mesh.surface_get_material(0).albedo_texture!=null)
-	assert(active.Peitoral.mesh.surface_get_material(0).normal_texture!=null)
+	var painted:Dictionary=actor.get_meta("skin_wear_faces",{})
+	for slot in ["Calças","Peitoral","Botas","Luvas"]:assert(int(painted.get(slot,0))>0,slot)
+	for i in actor.mesh.get_surface_count():
+		if actor.mesh.surface_get_name(i)=="Wear_Peitoral":
+			assert(actor.mesh.surface_get_material(i).albedo_texture!=null)
+			assert(actor.mesh.surface_get_material(i).normal_texture!=null)
 	assert(attachments.get_child_count()==3)
 	for child in attachments.get_children():
 		assert(child is BoneAttachment3D and child.get_child_count()==1)
-	var pants:Node=active.Calças
+	var previous_mesh:=actor.mesh
 	items.erase("Ombreiras")
 	Visual.apply(model,items,"Placas","humano")
 	assert(not is_instance_valid(active.Ombreiras.get_parent()))
-	assert(active.Calças==pants and pants.get_parent()==holder)
+	assert(actor.mesh==previous_mesh)
 	var previous_count:=holder.get_child_count()
 	items["Calças"]["rarity"]=4
 	Visual.apply(model,items,"Placas","humano")
-	assert(holder.get_child_count()==previous_count and pants.get_parent()==null)
+	assert(holder.get_child_count()==previous_count and actor.mesh!=previous_mesh)
 	Visual.apply(model,{},"Placas","humano")
 	assert(holder.get_child_count()==0 and attachments.get_child_count()==0)
+	assert(actor.mesh==original_mesh)
 	# Horns and hooves must stay uncovered on the minotaur.
 	Visual.apply(model,items,"Placas","minotauro")
 	for child in holder.get_children():
