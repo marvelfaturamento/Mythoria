@@ -58,23 +58,27 @@ func run():
 				assert(indices[i]==indices[0])
 				assert(is_equal_approx(weights[i],1.0))
 			assert(child.mesh.surface_get_material(s).albedo_texture!=null)
-	for slot in ["Calças","Ombreiras","Peitoral","Botas","Luvas","Cinto","Munhequeiras","Capacete"]:
+	for slot in ["Ombreiras","Botas","Luvas","Cinto","Munhequeiras","Capacete"]:
 		assert(active.has(slot),slot)
 		assert(active[slot].has_meta("stuffin3d_asset"),"Fallback "+slot)
-	assert(active.has("Capacete") and active.Capacete.has_meta("horn_clearance"))
-	for slot in ["Peitoral","Calças"]:
-		var liner:MeshInstance3D=active[slot].get_node("FlexibleLining")
-		assert(liner.skin==model.model_mesh.skin)
-		assert(liner.get_node(liner.skeleton)==model.skeleton)
-		assert(liner.mesh.get_surface_count()>0)
-	print("FIT_MS ",Time.get_ticks_msec()-time," hidden triangles ",model.model_mesh.get_meta("equipment_hidden_triangles",0))
-	assert(model.model_mesh.get_meta("equipment_hidden_triangles",0)>0)
+	assert(active.Capacete.has_meta("horn_clearance"))
+	assert(not active.has("Peitoral") and not active.has("Calças"))
+	var worn:Dictionary=model.model_mesh.get_meta("skin_wear_faces",{})
+	for slot in ["Peitoral","Calças","Luvas","Botas"]:assert(int(worn.get(slot,0))>0,slot)
+	var total:=0
+	var triangles:=0
+	for i in original_mesh.get_surface_count():triangles+=triangle_count(original_mesh,i)
+	for i in model.model_mesh.mesh.get_surface_count():total+=triangle_count(model.model_mesh.mesh,i)
+	assert(total==triangles,"Body triangles must be conserved")
+	assert(model.model_mesh.mesh.get_blend_shape_count()==original_mesh.get_blend_shape_count())
+	print("FIT_MS ",Time.get_ticks_msec()-time," painted ",worn," triangles ",total)
 	var cape=active.Capa
-	assert(not cape.obstacles.is_empty())
+	assert(not cape.obstacles.is_empty() and cape.anchor_ready)
 	var first_cape:PackedVector3Array=cape.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 	cape._rebuild(0.1)
 	var second_cape:PackedVector3Array=cape.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 	assert(first_cape.size()==second_cape.size() and first_cape!=second_cape)
+	for k in cape.COLS:assert(first_cape[k].is_equal_approx(second_cape[k]),"fixed upper cape")
 	var weapons:=model.skeleton.get_node("EquippedAttachments")
 	assert(weapons.get_child_count()==2)
 	for attachment in weapons.get_children():
@@ -103,15 +107,26 @@ func run():
 	assert(panel.display_root.get_child_count()==1)
 	var copied_rigs:=panel.display_root.find_children("*","Skeleton3D",true,false)
 	assert(copied_rigs.size()>0 and copied_rigs[0]!=model.skeleton)
-	assert(panel.display_root.find_children("Stuffin3D_*","MeshInstance3D",true,false).size()>=7)
+	assert(panel.display_root.find_children("Stuffin3D_*","MeshInstance3D",true,false).size()>=6)
 	panel.free();game.free()
 	items.erase("Ombreiras")
 	Visual.apply(model,items,"Placas","minotauro")
 	assert(active.Ombreiras.get_parent()==null)
-	assert(active.Peitoral.get_parent()==holder)
+	assert(model.model_mesh.get_meta("skin_wear_faces").has("Peitoral"))
 	Visual.apply(model,{},"Placas","minotauro")
 	assert(holder.get_child_count()==0)
+	assert(model.model_mesh.mesh==original_mesh)
+	# A cloth chest is painted on the torso, with a separate flared hem.
+	var robe_item:Dictionary={"name":"Veste arcana","kind":"equip","rarity":3,"class":2}
+	Visual.apply(model,{"Peitoral":robe_item,"Calças":robe_item},"Tecido","minotauro")
+	assert(holder.get_child_count()==1 and holder.get_child(0).get_meta("robe_hem",false))
+	assert(model.model_mesh.get_meta("skin_wear_faces").has("Peitoral"))
+	Visual.apply(model,{},"Tecido","minotauro")
 	assert(model.model_mesh.mesh==original_mesh)
 	print("STUFFIN3D_REAL_TAUREN_OK")
 	model.free()
 	quit()
+
+func triangle_count(mesh:Mesh,s:int)->int:
+	var arr:Array=mesh.surface_get_arrays(s)
+	return int((arr[Mesh.ARRAY_INDEX].size() if arr[Mesh.ARRAY_INDEX]!=null else arr[Mesh.ARRAY_VERTEX].size())/3)
