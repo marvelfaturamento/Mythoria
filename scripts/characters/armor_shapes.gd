@@ -35,7 +35,12 @@ static func rings(mesh:ArrayMesh,actor:MeshInstance3D,rig:Skeleton3D,d:Dictionar
 			if row.size()>4:p+=Vector3(row[4].x,0,row[4].y)
 			v.append(inv*(frame*p))
 			n.append((inv.basis.inverse().transposed()*frame.basis*Vector3(cos(a),0.2,sin(a))).normalized())
-			c.append(row[3]);j.append_array(PackedInt32Array([bind,0,0,0]));w.append_array(PackedFloat32Array([1,0,0,0]))
+			var pigment:Color=row[3]
+			if bind_name.ends_with("LowerLeg") and r>5 and r<17:
+				var line:=absf(float(i-10))/5.0+absf(float(r-11))/6.0
+				if line<1.2:pigment=pigment.darkened(0.42)
+				if absf(line-1.0)<0.12 or line<0.36:pigment=rows[1][3]
+			c.append(pigment);j.append_array(PackedInt32Array([bind,0,0,0]));w.append_array(PackedFloat32Array([1,0,0,0]))
 	for r in rows.size()-1:
 		for i in cols:
 			var k:=(i+1)%cols
@@ -127,7 +132,7 @@ static func make(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,sl
 			# Every ring is fitted locally, never to the widest point of
 			# the whole calf. Tapered ankle and wrist follow the skin.
 			var rows:Array=[]
-			var row_count:=13
+			var row_count:=21 if legs else 13
 			for k in row_count:
 				var t:=lerpf(hi,lo,float(k)/(row_count-1))
 				var center:=Vector2.ZERO
@@ -139,28 +144,32 @@ static func make(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,sl
 						if absf(p.y-length*t)>length*0.105:continue
 						var q:=Vector2(p.x,p.z)
 						bounds=bounds.expand(q) if found else Rect2(q,Vector2.ZERO);found=true
-				var rx:=h*0.022;var rz:=h*0.022
+				var rx:=h*0.014;var rz:=h*0.014
 				if found:
 					center=bounds.get_center();rx=maxf(rx,bounds.size.x*0.5);rz=maxf(rz,bounds.size.y*0.5)
-				var clear:=h*(0.009 if legs else 0.010)
+				var clear:=h*(0.006 if legs else 0.010)
 				var lip:=h*(0.004 if k in [0,1,row_count-2,row_count-1] else 0.0015)
 				var tint:=trim if k in [0,1,row_count-2] else main.lerp(dark,0.20)
+				if legs:
+					if k in [2,4,15,18]:tint=dark
+					if k in [3,16]:tint=trim
+					if k==0:rows.append([t*length,rx*0.55,rz*0.55,dark,center])
 				if slot in ["Luvas","Munhequeiras"]:
 					tint=SkinWear.glove_color(item,style) if k not in [0,1,row_count-2] else SkinWear.glove_color(item,style).lightened(0.09)
 				rows.append([t*length,rx+clear+lip,rz+clear+lip,tint,center])
+				if legs and k==row_count-1:rows.append([t*length,rx*0.50,rz*0.50,dark,center])
 			rings(mesh,actor,rig,d,bind_name,frame,rows,style)
 	elif slot=="Cinto":
 		var center:=hips+Vector3.UP*h*0.015
-		var rx:=h*0.085;var rz:=h*0.065
+		var depth:=0.0
 		for surface in data:
 			for i in surface.vertices.size():
 				if surface.names[i] not in ["Hips","Spine","Chest"] or surface.protected[i]:continue
 				var p:Vector3=surface.to_rig*surface.vertices[i]-center
-				if absf(p.y)>h*0.032:continue
-				rx=maxf(rx,absf(p.x)+h*0.012);rz=maxf(rz,absf(p.z)+h*0.012)
-		rings(mesh,actor,rig,d,"Hips",Transform3D(Basis.IDENTITY,center),[[h*0.025,rx,rz,trim],[h*0.016,rx*1.02,rz*1.02,dark],[-h*0.018,rx*1.02,rz*1.02,dark],[-h*0.025,rx,rz,trim]],style)
-		var buckle:=center+forward*rz*1.02
-		rings(mesh,actor,rig,d,"Hips",Transform3D(Basis(Quaternion(Vector3.UP,forward)),buckle),[[h*0.009,h*0.023,h*0.018,trim],[h*0.014,h*0.020,h*0.015,trim],[h*0.016,h*0.010,h*0.008,dark]],style,false,true)
+				if absf(p.y)<h*0.018 and absf(p.x)<h*0.025:depth=maxf(depth,p.dot(forward))
+		var buckle:=center+forward*(depth+h*0.007)
+		var frame:=Transform3D(Basis(Quaternion(Vector3.UP,forward)),buckle)
+		rings(mesh,actor,rig,d,"Hips",frame,[[h*0.009,0.0,0.0,trim],[h*0.007,h*0.006,h*0.009,main],[h*0.004,h*0.010,h*0.011,dark],[h*0.006,h*0.016,h*0.014,trim],[h*0.004,h*0.022,h*0.017,trim],[-h*0.008,h*0.021,h*0.015,dark]],style,false,true)
 	elif slot=="Capacete":
 		var head:=at(rig,"Head",hips+Vector3.UP*h*0.35)
 		closed=str(item.get("helmet_mode","closed" if race=="kitsune" and style=="Placas" else "open"))=="closed"
