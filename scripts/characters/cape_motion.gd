@@ -19,6 +19,8 @@ var initialized:=false
 var flow:=0.0
 var sway:=0.0
 var phase:=0.0
+var cloth_deflection:=PackedVector3Array()
+var cloth_velocity:=PackedVector3Array()
 var elapsed:=0.0
 var obstacles:Dictionary={}
 var obstacle_signature:=""
@@ -134,8 +136,8 @@ func _rebuild(dt:float)->void:
 	last_world=world;initialized=true
 	var local_v:=rig.global_basis.inverse()*velocity
 	var speed:=Vector2(local_v.x,local_v.z).length()
-	flow=lerpf(flow,clampf(speed*0.020,0.0,0.11),minf(dt*5.0,1.0))
-	sway=lerpf(sway,clampf(-local_v.x*0.018,-0.055,0.055),minf(dt*5.0,1.0))
+	flow=lerpf(flow,clampf(speed*0.045,0.0,0.28),minf(dt*4.0,1.0))
+	sway=lerpf(sway,clampf(-local_v.x*0.042,-0.16,0.16),minf(dt*4.0,1.0))
 	phase+=dt*(2.4+speed*1.4)
 	var centers:=PackedVector3Array()
 	var profile:=PackedFloat32Array()
@@ -187,17 +189,28 @@ func _rebuild(dt:float)->void:
 		for row in range(1,ROWS):
 			smooth[row]=maxf(profile[row],lerpf(previous_profile[row],smooth[row],minf(1.0,dt*12.0)))
 	previous_profile=smooth.duplicate()
+	if cloth_deflection.size()!=ROWS:
+		cloth_deflection.resize(ROWS);cloth_velocity.resize(ROWS)
+	for row in range(1,ROWS):
+		var t:=float(row)/(ROWS-1)
+		var target:=Vector3(sway*t*t, height*(flow*0.29)*t*t,0)+back*(height*flow*t*t)
+		var step:=minf(dt,0.04)
+		var couple:Vector3=(cloth_deflection[row-1]-cloth_deflection[row])*6.0
+		cloth_velocity[row]+=(target-cloth_deflection[row])*step*38.0+couple*step-cloth_velocity[row]*step*8.5
+		cloth_deflection[row]+=cloth_velocity[row]*step
+		cloth_deflection[row].x=clampf(cloth_deflection[row].x,-height*0.12,height*0.12)
 	var st:=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var to_local:=global_transform.affine_inverse()*rig.global_transform
 	for row in ROWS:
 		var t:=float(row)/(ROWS-1)
 		var center:=centers[row]
-		center+=back*(smooth[row]-center.dot(back)+height*flow*t*t)
+		center+=back*(smooth[row]-center.dot(back)+maxf(0.0,cloth_deflection[row].dot(back)))
+		center.y+=maxf(0.0,cloth_deflection[row].y)
 		for column in COLS:
 			var u:=float(column)/(COLS-1)*2.0-1.0
-			var fold:=(1.0+cos(u*PI*3.0+t*2.6))*height*0.006*t
-			var flutter:=(1.0+sin(phase-t*4.0+u*2.2))*height*(0.004+flow*0.05)*t*t
-			var p:=center+Vector3.RIGHT*(u*width*(0.84+t*0.31)+sway*t*t)+back*(fold+flutter)
+			var fold:=(1.0+cos(u*PI*3.0+t*2.6))*height*0.013*t
+			var flutter:=(1.0+sin(phase-t*4.0+u*2.2))*height*(0.012+flow*0.075)*t*t
+			var p:=center+Vector3.RIGHT*(u*width*(0.84+t*0.31)+cloth_deflection[row].x)+back*(fold+flutter)
 			p.y+=height*0.012*t*u*u
 			if row==0:
 				var chest_x:Vector3=chest_pose.basis*rig.get_bone_global_rest(chest).basis.inverse()*Vector3.RIGHT
