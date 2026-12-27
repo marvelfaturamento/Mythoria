@@ -160,12 +160,12 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 			var hoof_face:=false
 			for v in [a,b,c]:
 				if d.names[v]=="Tail" or (d.has("protected") and d.protected[v]):hoof_face=true
-			if race in DIGITIGRADE:
+			if race in HOOFED:
 				for v in [a,b,c]:
 					if anatomy(d.names[v]) in ["Foot","Toes"]:hoof_face=true
 			if not hoof_face:
 				for slot in PAINTED:
-					if not buckets.has(slot) or (slot=="Botas" and race in DIGITIGRADE):continue
+					if not buckets.has(slot) or (slot=="Botas" and race in HOOFED):continue
 					var bit:=1<<slots.find(slot)
 					var votes:=int((d.masks[a]&bit)!=0)+int((d.masks[b]&bit)!=0)+int((d.masks[c]&bit)!=0)
 					if votes>=2:
