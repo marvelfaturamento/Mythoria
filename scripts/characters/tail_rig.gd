@@ -50,6 +50,10 @@ static func bind_original(rig:Skeleton3D,actor:MeshInstance3D)->Array[int]:
 	var samples:=PackedVector3Array()
 	var per_surface:Dictionary={}
 	var root_point:=hips+back*height*0.085
+	var legs:Array[Vector3]=[]
+	for side in ["Left","Right"]:
+		for part in ["UpperLeg","LowerLeg","Foot"]:
+			legs.append(point(rig,side+part,hips))
 	for s in source.get_surface_count():
 		var a:=source.surface_get_arrays(s)
 		if a[Mesh.ARRAY_VERTEX]==null or a[Mesh.ARRAY_BONES]==null or a[Mesh.ARRAY_WEIGHTS]==null:continue
@@ -71,8 +75,19 @@ static func bind_original(rig:Skeleton3D,actor:MeshInstance3D)->Array[int]:
 			var rear:float=(p-hips).dot(back)
 			# Tail is the connected rear extension, not the buttocks,
 			# legs or paws. Threshold intentionally conservative.
-			if rear<height*0.115 or p.y>hips.y+height*0.075:continue
-			if (name.ends_with("Leg")) and rear<height*0.16:continue
+			if rear<height*0.085 or p.y>hips.y+height*0.075:continue
+			if name.ends_with("Leg") and rear<height*0.16:
+				# The actual tail curves forward again at the tip. Use its
+				# distance from both leg axes instead of one rear plane.
+				if p.y>hips.y-height*0.14 and rear<height*0.105:continue
+				var leg_distance:=INF
+				for side in 2:
+					for segment in 2:
+						var a0:=legs[side*3+segment]
+						var b0:=legs[side*3+segment+1]
+						var nearest:=Geometry3D.get_closest_point_to_segment(p,a0,b0)
+						leg_distance=minf(leg_distance,p.distance_to(nearest))
+				if leg_distance<height*0.075:continue
 			selected[i]=1;samples.append(p)
 		per_surface[s]=selected
 	if samples.size()<60:return none
@@ -114,6 +129,8 @@ static func bind_original(rig:Skeleton3D,actor:MeshInstance3D)->Array[int]:
 	for b in source.get_blend_shape_count():out.add_blend_shape(source.get_blend_shape_name(b))
 	out.blend_shape_mode=source.blend_shape_mode
 	var transferred:=0
+	var distal:=0
+	var distal_legacy:=0
 	for s in source.get_surface_count():
 		var a:=source.surface_get_arrays(s)
 		if per_surface.has(s):
@@ -125,10 +142,22 @@ static func bind_original(rig:Skeleton3D,actor:MeshInstance3D)->Array[int]:
 			for i in v.size():
 				if not selected[i]:continue
 				var p:Vector3=to_rig*v[i]
-				var t:=clampf((p-root_point).dot(axis)/far,0,1)*float(SEGMENTS-1)
-				var k:=mini(floori(t),SEGMENTS-2)
-				var fraction:=clampf(t-k,0,1)
-				var blend:=smoothstep(height*0.115,height*0.18,(p-hips).dot(back))
+				var k:=0
+				var fraction:=0.0
+				var closest:=INF
+				for seg in SEGMENTS-1:
+					var span:=centers[seg+1]-centers[seg]
+					var f:=clampf((p-centers[seg]).dot(span)/maxf(span.length_squared(),0.000001),0,1)
+					var dist:=p.distance_squared_to(centers[seg]+span*f)
+					if dist<closest:
+						closest=dist;k=seg;fraction=f
+				# Only the pelvis transition retains original weights. The
+				# free distal tail is wholly driven by its own chain.
+				var along:=clampf((p-root_point).dot(axis)/far,0.0,1.0)
+				var blend:=smoothstep(0.015,0.20,along)
+				if along>0.45:
+					distal+=1
+					if blend<0.999:distal_legacy+=1
 				# Preserve a fraction of the original primary binding
 				# at the root so the tail stays attached to the pelvis.
 				var original:=j[i*stride];var best:=0.0
@@ -143,7 +172,10 @@ static func bind_original(rig:Skeleton3D,actor:MeshInstance3D)->Array[int]:
 		out.add_surface_from_arrays(source.surface_get_primitive_type(s),a,source.surface_get_blend_shape_arrays(s),{},source.surface_get_format(s)&Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
 		out.surface_set_material(s,source.surface_get_material(s));out.surface_set_name(s,source.surface_get_name(s))
 	actor.skin=skin;actor.mesh=out
+	actor.set_meta("tail_region_masks",per_surface)
 	actor.set_meta("tail_rig_vertices",transferred)
+	actor.set_meta("tail_distal_vertices",distal)
+	actor.set_meta("tail_distal_legacy_weights",distal_legacy)
 	return bones
 
 func _process_modification()->void:
@@ -160,13 +192,13 @@ func _process_modification()->void:
 	var target:=clampf(-lateral*0.045,-0.25,0.25)
 	sway_velocity+=(target-sway)*dt*23.0-sway_velocity*dt*7.5
 	sway+=sway_velocity*dt
-	var flick:=exp(-pow((fposmod(clock,9.5)-7.8)*3.0,2.0))*sin(clock*13.0)*0.22
+	var flick:=exp(-pow((fposmod(clock,9.5)-7.8)*3.0,2.0))*sin(clock*13.0)*0.12
 	for k in tail_bones.size():
 		var b:=tail_bones[k]
 		var t:=float(k)/maxf(1.0,tail_bones.size()-1)
-		var yaw:=sin(clock*1.7-t*2.3)*(0.045+t*0.045)+sway*(0.35+t*0.65)+flick*t
+		var yaw:=sin(clock*1.7-t*2.3)*(0.026+t*0.031)+sway*(0.35+t*0.65)+flick*t
 		var pitch:=sin(clock*1.05-t*2.1)*0.035+minf(velocity.length()*0.005,0.035)
-		var roll:=(sin(clock*1.8-t*1.7)*0.065+sway*0.45+flick*t)*minf(1.0,6.0/tail_bones.size())
+		var roll:=(sin(clock*1.8-t*1.7)*0.036+sway*0.36+flick*t)*minf(1.0,6.0/tail_bones.size())
 		var rest:=rig.get_bone_rest(b).basis.get_rotation_quaternion()
 		var local_basis:=rig.get_bone_global_rest(b).basis.inverse()
 		rig.set_bone_pose_rotation(b,(rest*Quaternion((local_basis*Vector3.UP).normalized(),yaw)*Quaternion((local_basis*Vector3.RIGHT).normalized(),pitch)*Quaternion((local_basis*Vector3.BACK).normalized(),roll)).normalized())
