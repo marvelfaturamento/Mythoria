@@ -2724,6 +2724,7 @@ func move_hero(dt):
 	if hero.uses_fox and not hero.uses_shared_gait and speed > 3.5: speed = 3.8
 	if hero.uses_fox and not hero.uses_shared_gait and side != 0 and forward == 0: speed = minf(speed, 2.8)
 	if swimming: speed = 2.45
+	elif hero.heavy_gait: speed *= hero.HEAVY_MOVE_MULTIPLIER
 	velocity=velocity.lerp(v*speed,1.0-exp(-dt*(25.0 if grounded else 17.0)))
 	if velocity.length()<0.022: velocity=Vector3.ZERO
 	var p = hero.position+velocity*dt
@@ -2811,7 +2812,7 @@ func move_hero(dt):
 			else:
 				hero.play(combat_stance() if combat_target != null and combat_time > 0 and grounded else &"Idle",0.17)
 		else:
-			var clip := locomotion_clip(speed_now,side,forward)
+			var clip := locomotion_clip(speed_now/hero.HEAVY_MOVE_MULTIPLIER if hero.heavy_gait else speed_now,side,forward)
 			var rate = clampf(speed_now/hero.ref_speed(clip),0.45 if hero.uses_fox and not hero.uses_shared_gait else 0.65,2.4 if hero.uses_fox and not hero.uses_shared_gait else 1.65)
 			hero.play(clip,0.18,rate)
 
