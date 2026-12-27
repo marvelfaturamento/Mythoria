@@ -147,7 +147,7 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 	var sigs:Array=[]
 	for slot in PAINTED:
 		if items.has(slot):sigs.append([slot,items[slot]])
-	var signature:=JSON.stringify(["fitted_v10",style,race,sigs,closed_helm])
+	var signature:=JSON.stringify(["fitted_v11",style,race,sigs,closed_helm])
 	if actor.get_meta("skin_wear_signature","")==signature:return
 	if not base:return
 	var blend_values:=PackedFloat32Array()
@@ -262,7 +262,7 @@ static func tailor(arrays:Array,d:Dictionary,buckets:Dictionary,style:String,hip
 	var positions:=PackedVector3Array();positions.resize(count)
 	var ns:=PackedVector3Array();ns.resize(count)
 	var normal_xf:=xf.basis.inverse().transposed()
-	var spacing:float=d.height*0.037
+	var spacing:float=d.height*0.021
 	var shared:Dictionary={}
 	for i in count:
 		positions[i]=xf*orig[i]
@@ -275,7 +275,7 @@ static func tailor(arrays:Array,d:Dictionary,buckets:Dictionary,style:String,hip
 	# plane removes fine fur spikes without contracting the silhouette
 	# toward every voxel centroid. Separate hands from coarser body voxels.
 	var base_positions:=positions.duplicate()
-	for pass_id in 5:
+	for pass_id in 3:
 		var grid:Dictionary={}
 		for i in count:
 			if tags[i].is_empty():continue
@@ -312,65 +312,37 @@ static func tailor(arrays:Array,d:Dictionary,buckets:Dictionary,style:String,hip
 				var delta:Vector3=sum/total-p
 				# Tangential motion is limited to avoid folding triangles
 				# over each other as densely sampled fur is flattened.
-				changed[i]=p+smooth_normal*delta.dot(smooth_normal)*0.82+(delta-smooth_normal*delta.dot(smooth_normal))*0.12
+				var name:String=d.names[i]
+				if tags[i]!="Luvas" and anatomy(name) not in ["Hand","Shoulder","UpperArm"]:
+					var shift:=clampf(delta.dot(smooth_normal)*0.30,-d.height*0.0015,d.height*0.0015)
+					changed[i]=p+smooth_normal*shift
 				ns[i]=ns[i].lerp(smooth_normal,0.82).normalized()
 		positions=changed
-	# Shared seam vertices are placed at the same height for body and
-	# trousers. The narrow waistband has a level edge, independent of
-	# dominant-bone boundaries and fur. Other exposed skin is unchanged.
+	# Keep the character's original volume. Finger and shoulder geometry
+	# must never shrink. Small offsets only smooth the garment finish.
 	var result:=orig.duplicate()
-	var waist_y:float=hips.y+d.height*0.031
-	var seam_keys:Dictionary={}
-	var sleeve_keys:Dictionary={}
-	var torso_slot:="Peitoral" if items.has("Peitoral") else "Camisa"
-	if items.has(torso_slot) and Catalog.sleeve_mode(items[torso_slot])=="short" and d.has("limits"):
-		for i in count:
-			if tags[i]!=torso_slot or not border[i]:continue
-			var name:String=d.names[i]
-			if anatomy(name) not in ["UpperArm","Shoulder"]:continue
-			var side:="Left" if name.begins_with("Left") else "Right"
-			var shoulder:Vector3=d.limits[side+"UpperArm"]
-			var arm:Vector3=d.limits[side+"LowerArm"]-shoulder
-			var along:float=(base_positions[i]-shoulder).dot(arm)/maxf(arm.length_squared(),0.000001)
-			if absf(along-0.34)<0.15:
-				sleeve_keys[Vector3i((base_positions[i]*10000.0).round())]=arm*(0.34-along)
-	if items.has("Calças"):
-		var band:=PackedByteArray();band.resize(count)
-		var top:=PackedByteArray();top.resize(count)
-		for slot in ["Cinto","Calças"]:
-			for v in buckets.get(slot,PackedInt32Array()):band[v]=1
-		for slot in ["Peitoral","Camisa","Tabardo"]:
-			for v in buckets.get(slot,PackedInt32Array()):top[v]=1
-		for i in count:
-			if not band[i]:continue
-			if absf(base_positions[i].y-waist_y)>d.height*0.021:continue
-			if not border[i] and not top[i]:continue
-			if d.names[i] not in ["Hips","Spine","Chest","UpperChest"]:continue
-			seam_keys[Vector3i((base_positions[i]*10000.0).round())]=true
 	for i in count:
 		var slot:=tags[i]
-		var p:=positions[i];var n:=ns[i]
-		var key:=Vector3i((base_positions[i]*10000.0).round())
-		if sleeve_keys.has(key):
-			result[i]=inv*(p+sleeve_keys[key])
-			continue
-		if seam_keys.has(key):
-			p.y=waist_y
-			result[i]=inv*p
-			continue
 		if slot.is_empty() or border[i]:continue
-		var height:float=d.height
-		var y:float=(p.y-hips.y)/height
-		var front:=maxf(0.0,n.z*forward)
-		var thickness:=height*0.0035
+		var p:=base_positions[i]
+		var n:=ns[i]
+		var h:float=d.height
+		var original_normal:Vector3=(normal_xf*normals[i]).normalized()
+		var part:=anatomy(d.names[i])
+		var sensitive:=slot=="Luvas" or part in ["Hand","UpperArm","Shoulder"]
+		var thickness:=h*0.003
 		if slot=="Peitoral" and style=="Placas":
-			# Broad breastplate volume, with no repeated ridges in the fur.
-			thickness=height*(0.005+0.009*front*smoothstep(0.10,0.20,y))
-		if slot=="Luvas":thickness=height*0.0015
-		var displacement:=p-base_positions[i]
-		var limit:=height*(0.012 if slot=="Luvas" else 0.045)
-		if displacement.length()>limit:p=base_positions[i]+displacement.normalized()*limit
-		result[i]=inv*(p+n*thickness)
+			var front:=maxf(0.0,n.z*forward)
+			thickness=h*(0.004+0.007*front)
+		if slot=="Luvas":thickness=h*0.0022
+		# Cap displacement relative to the authored surface. Preserve bones
+		# and exact finger/shoulder contour, smoothing lighting instead.
+		if not sensitive:
+			var shift:float=clampf((positions[i]-p).dot(original_normal),-h*0.002,h*0.003)
+			p+=original_normal*shift
+		# Garment is offset outward after the bounded torso-only fit.
+		var outward:=original_normal.lerp(n,0.35).normalized()
+		result[i]=inv*(p+outward*thickness)
 	var accum:=PackedVector3Array();accum.resize(count)
 	for slot in buckets:
 		if slot.is_empty():continue
