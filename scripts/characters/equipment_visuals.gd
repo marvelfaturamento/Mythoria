@@ -46,7 +46,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 		if slot not in SLOTS and slot not in WEAPONS and slot!="Capa": continue
 		var item=items[slot]
 		if not item is Dictionary: continue
-		keys[slot]=JSON.stringify(["tailored_v8",armor_type,race,item,items.get("Luvas",{}) if slot=="Munhequeiras" else {}])
+		keys[slot]=JSON.stringify(["tailored_v9",armor_type,race,item,items.get("Luvas",{}) if slot=="Munhequeiras" else {}])
 	for group in [holder,attachments]:
 		for child in group.get_children():
 			var slot: String=child.get_meta("slot","")
@@ -83,7 +83,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 				"Ombreiras","Cinto":
 					piece=Shapes.make(rig,actor,holder,data,slot,item,armor_type,race)
 				"Capacete":
-					piece=Shapes.make(rig,actor,holder,data,slot,item,armor_type,race) if race=="kitsune" or item.has("helmet_mode") else Stuffin.fit(rig,actor,holder,data,slot,item,armor_type,race,mask(slot))
+					piece=Shapes.make(rig,actor,holder,data,slot,item,armor_type,race) if item.get("helmet_mode","")=="open" or (race!="kitsune" and item.has("helmet_mode")) else Stuffin.fit(rig,actor,holder,data,slot,item,armor_type,race,mask(slot))
 					if not piece:piece=Shapes.make(rig,actor,holder,data,slot,item,armor_type,race)
 				"Capa":
 					piece=cape(rig,actor,holder,item,armor_type)
@@ -94,17 +94,6 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 			if slot=="Luvas":piece.name="Stuffin3D_GloveCuff" if piece.has_meta("stuffin3d_asset") else "GloveCuff"
 			piece.set_meta("slot",slot)
 			piece.set_meta("signature",keys[slot])
-	var waist:=holder.get_node_or_null("TrouserWaist")
-	var needs_waist:=items.has("Calças") and not items.has("Cinto")
-	if needs_waist and not waist:
-		if data.is_empty():data=geometry(rig,actor,race)
-		waist=Shapes.make(rig,actor,holder,data,"Cinto",items["Calças"],armor_type,race)
-		if waist:
-			waist.name="TrouserWaist"
-			waist.set_meta("slot","Calças")
-			waist.set_meta("signature",keys["Calças"])
-	elif not needs_waist and waist:
-		holder.remove_child(waist);waist.queue_free()
 	var grip:=rig.get_node_or_null("EquipmentGrip")
 	if not grip:
 		grip=Grip.new();grip.name="EquipmentGrip";rig.add_child(grip)
@@ -146,10 +135,10 @@ static func vertex_mask(name: String,p: Vector3,rig: Skeleton3D,hips: Vector3,he
 	var y: float=(p.y-hips.y)/height
 	var result:=0
 	if part in ["Hips","Spine","Chest","UpperChest"]:
-		if y>=-0.035:
+		if y>=0.0:
 			result|=mask("Camisa")|mask("Peitoral")
 			if absf(p.x-hips.x)<height*0.12: result|=mask("Tabardo")
-		if y>=-0.045 and y<=0.045: result|=mask("Cinto")
+		if y>=-0.007 and y<=0.031: result|=mask("Cinto")
 		if y<0.035: result|=mask("Calças")
 	elif part in ["UpperLeg","LowerLeg"]:
 		result|=mask("Calças")
@@ -432,9 +421,11 @@ static func robe(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,it
 	var from_rig:Transform3D=data[0].to_rig.affine_inverse()
 	var st:=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var front:=1.0 if at(rig,"LeftToes",Vector3.BACK).z>=at(rig,"LeftFoot",Vector3.ZERO).z else -1.0
-	var color:=SkinWear.design("Peitoral",item,"Tecido",hip,Vector3.BACK,hip,height,front)
-	const ROWS:=12
-	const COLS:=37
+	var warlock:=int(item.get("class",2))==6
+	var color:=Color("501632") if warlock else Color("30235c")
+	var braid:=Color("ef9450") if warlock else Color("dcc287")
+	const ROWS:=81
+	const COLS:=129
 	for row in ROWS:
 		var t:=float(row)/(ROWS-1)
 		for column in COLS:
@@ -446,7 +437,7 @@ static func robe(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,it
 			var fold:=1.0+0.045*sin(angle*9.0)*t
 			var x:=sin(angle)*(waist.x+height*0.13*t*t)*fold
 			var z:=cos(angle)*(waist.y+height*0.10*t*t)*fold*front
-			var p:=hip+Vector3(x,height*(0.025-0.48*t),z)
+			var p:=hip+Vector3(x,height*(-0.007-0.448*t),z)
 			var leg:=left if x>=0 else right
 			# Tapered influence: hips anchor the waist; the outer hem
 			# travels partly with each leg instead of staying rigid.
@@ -454,7 +445,15 @@ static func robe(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,it
 			st.set_bones(PackedInt32Array([hip_bind,leg,0,0]))
 			st.set_weights(PackedFloat32Array([1.0-influence,influence,0,0]))
 			st.set_uv(Vector2(u,t))
-			st.set_color(color.lightened(0.25) if row in [0,ROWS-1] or column in [0,COLS-1] else color)
+			var chevron:=t-0.14*absf(cos(angle*2.0))
+			var ink:=color.lerp(color.darkened(0.62),0.5+0.5*cos(angle*8.0))
+			var filigree:=absf(sin(angle*(6.0 if warlock else 8.0)))
+			var sigil:=filigree+absf(t-0.73)*6.0
+			if sigil<0.85:ink=color.lightened(0.18)
+			if sigil<0.37:ink=Color("ff6c29") if warlock else Color("a986f9")
+			if absf(sigil-0.86)<0.09 or (t<0.54 and absf(sin(chevron*PI*6.0))<0.16):ink=braid
+			if absf(t-0.92-0.027*filigree)<0.009 or row in [0,ROWS-2,ROWS-1] or column in [0,COLS-1]:ink=braid
+			st.set_color(ink)
 			st.add_vertex(from_rig*p)
 	for row in ROWS-1:
 		for column in COLS-1:
@@ -596,6 +595,8 @@ static func weapon(rig:Skeleton3D,group:Node3D,slot:String,item:Dictionary,data:
 		var normal:=(outward-up*up.dot(outward)).normalized()
 		if normal.length_squared()<0.01:normal=forward
 		orientation=Basis(up.cross(normal).normalized(),up,normal)
+		if key in ["shield_tower","shield_bastion"]:
+			orientation=orientation*Basis(Vector3.RIGHT,deg_to_rad(19.0 if key=="shield_tower" else 15.0))
 		# Attach the rear strap flush to the outside of the arm, not to
 		# the fist. Measure the forearm radius along the shield normal.
 		center=elbow.lerp(wrist,0.54)
