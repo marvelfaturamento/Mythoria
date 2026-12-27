@@ -26,7 +26,7 @@ static func palm(rig:Skeleton3D,side:String)->Dictionary:
 	if across.length_squared()<0.01 or along.length_squared()<0.01:return {}
 	var sign_side:= -1.0 if side=="Left" else 1.0
 	var palm_normal:=(across.cross(along)*sign_side).normalized()
-	return {"fingers":f,"across":across,"center":wrist.lerp((index+pinky)*0.5,0.80)+palm_normal*index.distance_to(pinky)*0.20,"normal":palm_normal}
+	return {"fingers":f,"across":across,"along":along,"center":wrist.lerp((index+pinky)*0.5,0.80)+palm_normal*index.distance_to(pinky)*0.20,"normal":palm_normal}
 
 func _process_modification()->void:
 	var rig:=get_skeleton()
@@ -40,7 +40,7 @@ func _process_modification()->void:
 			var b:int=f[name]
 			var joint:=int(str(name).right(1))
 			var thumb:=str(name).begins_with("Thumb")
-			var curl:float=[44.0,65.0,43.0][joint-1]
+			var curl:float=[63.0,82.0,58.0][joint-1]
 			var rest:=rig.get_bone_rest(b).basis.get_rotation_quaternion()
 			var axis:Vector3=(rig.get_bone_global_rest(b).basis.inverse()*p.across).normalized()
 			if thumb:
@@ -55,8 +55,19 @@ func _process_modification()->void:
 				var aim:Vector3=(base.affine_inverse()*target).normalized()
 				if aim.is_zero_approx() or local.is_zero_approx():continue
 				var turn:=Quaternion(local,aim)
-				var limit:=deg_to_rad(54.0 if joint==1 else 44.0)
+				var limit:=deg_to_rad(68.0 if joint==1 else 55.0)
 				var bend:=Quaternion.IDENTITY.slerp(turn,minf(1.0,limit/maxf(0.001,turn.get_angle())))
 				rig.set_bone_pose_rotation(b,(rest*bend).normalized())
 			else:
-				rig.set_bone_pose_rotation(b,(rest*Quaternion(axis,deg_to_rad(curl*sign_side))).normalized())
+				var children:=rig.get_bone_children(b)
+				var global_rest:=rig.get_bone_global_rest(b)
+				var direction:Vector3=p.along
+				if not children.is_empty():direction=(rig.get_bone_global_rest(children[0]).origin-global_rest.origin).normalized()
+				var bend_axis:=direction.cross(p.normal).normalized()
+				if bend_axis.length_squared()>0.01:axis=(global_rest.basis.inverse()*bend_axis).normalized()
+				else:axis*=sign_side
+				var adduct:=Quaternion.IDENTITY
+				if joint==1:
+					var wanted:=direction.lerp(p.along,0.42).normalized()
+					adduct=Quaternion((global_rest.basis.inverse()*direction).normalized(),(global_rest.basis.inverse()*wanted).normalized())
+				rig.set_bone_pose_rotation(b,(rest*adduct*Quaternion(axis,deg_to_rad(curl))).normalized())
