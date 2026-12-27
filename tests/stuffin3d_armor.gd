@@ -66,27 +66,37 @@ func run():
 	assert(not active.has("Peitoral") and not active.has("Calças"))
 	var worn:Dictionary=model.model_mesh.get_meta("skin_wear_faces",{})
 	for slot in ["Peitoral","Calças","Luvas"]:assert(int(worn.get(slot,0))>0,slot)
-	assert(worn.has("Botas") if race=="kitsune" else not worn.has("Botas"))
+	assert(not worn.has("Botas"))
+	assert((model.model_mesh.get_meta("hidden_head_triangles",0)>0)==(race=="kitsune"))
+	if race=="kitsune":
+		var palm:=Visual.Grip.palm(model.skeleton,"Right")
+		assert(not palm.is_empty(),"Fox fingers must map to grip")
+		var grip:=model.skeleton.get_node("EquipmentGrip")
+		assert(grip.grip_sides.has("Right"))
 	var total:=0
 	var triangles:=0
 	for i in original_mesh.get_surface_count():triangles+=triangle_count(original_mesh,i)
 	for i in model.model_mesh.mesh.get_surface_count():total+=triangle_count(model.model_mesh.mesh,i)
-	assert(total==triangles,"Body triangles must be conserved")
+	assert(total+int(model.model_mesh.get_meta("hidden_head_triangles",0))==triangles,"Only helmet may hide head triangles")
 	assert(model.model_mesh.mesh.get_blend_shape_count()==original_mesh.get_blend_shape_count())
 	print("FIT_MS ",Time.get_ticks_msec()-time," painted ",worn," triangles ",total)
 	var cape=active.Capa
 	assert(not cape.obstacles.is_empty() and cape.anchor_ready)
+	model.skeleton.force_update_all_bone_transforms()
+	cape._rebuild(0.0)
 	var first_cape:PackedVector3Array=cape.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 	cape._rebuild(0.1)
 	var second_cape:PackedVector3Array=cape.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 	assert(first_cape.size()==second_cape.size() and first_cape!=second_cape)
-	for k in cape.COLS:assert(first_cape[k].is_equal_approx(second_cape[k]),"fixed upper cape")
+	var uv:PackedVector2Array=cape.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]
+	for k in uv.size():
+		if is_zero_approx(uv[k].y):assert(first_cape[k].is_equal_approx(second_cape[k]),"fixed upper cape")
 	var weapons:=model.skeleton.get_node("EquippedAttachments")
 	assert(weapons.get_child_count()==2)
 	for attachment in weapons.get_children():
 		assert(attachment.get_child_count()==1)
-		assert(attachment.get_meta("weapon_key") in ["hammer_A","shield_A"])
-		var expected:="LeftLowerArm" if attachment.get_meta("weapon_key")=="shield_A" else "RightHand"
+		assert(attachment.get_meta("weapon_key") in ["hammer_A","shield_bastion"])
+		var expected:="LeftLowerArm" if str(attachment.get_meta("weapon_key")).begins_with("shield") else "RightHand"
 		assert(Visual.Shared.source_bone(attachment.bone_name,model.skeleton)==expected)
 		assert(attachment.get_node(attachment.external_skeleton)==model.skeleton)
 		assert(attachment.get_child(0).position.length()<0.35)
@@ -121,7 +131,8 @@ func run():
 	# A cloth chest is painted on the torso, with a separate flared hem.
 	var robe_item:Dictionary={"name":"Veste arcana","kind":"equip","rarity":3,"class":2}
 	Visual.apply(model,{"Peitoral":robe_item,"Calças":robe_item},"Tecido",race)
-	assert(holder.get_child_count()==1 and holder.get_child(0).get_meta("robe_hem",false))
+	assert(holder.get_child_count()==2 and holder.get_node_or_null("TrouserWaist")!=null)
+	assert(holder.get_children().any(func(n):return n.get_meta("robe_hem",false)))
 	assert(model.model_mesh.get_meta("skin_wear_faces").has("Peitoral"))
 	Visual.apply(model,{},"Tecido",race)
 	assert(model.model_mesh.mesh==original_mesh)
