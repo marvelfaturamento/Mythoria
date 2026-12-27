@@ -46,7 +46,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 		if slot not in SLOTS and slot not in WEAPONS and slot!="Capa": continue
 		var item=items[slot]
 		if not item is Dictionary: continue
-		keys[slot]=JSON.stringify(["tailored_v9",armor_type,race,item,items.get("Luvas",{}) if slot=="Munhequeiras" else {}])
+		keys[slot]=JSON.stringify(["tailored_v10",armor_type,race,item,items.get("Luvas",{}) if slot=="Munhequeiras" else {}])
 	for group in [holder,attachments]:
 		for child in group.get_children():
 			var slot: String=child.get_meta("slot","")
@@ -74,6 +74,10 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 					if armor_type=="Tecido" and bool(item.get("robe",int(item.get("class",2)) in [2,5,6])):
 						piece=robe(rig,actor,holder,data,item)
 				"Calças","Camisa","Tabardo":
+					pass
+				"Colar","Amuleto 1","Amuleto 2","Anel 1","Anel 2":
+					# Accessories retain their stats and icon. Never wrap a
+					# copy of the neck/fingers as a jewelry model.
 					pass
 				"Luvas","Munhequeiras":
 					piece=Shapes.make(rig,actor,holder,data,slot,items.get("Luvas",item) if slot=="Munhequeiras" else item,armor_type,race)
@@ -135,11 +139,11 @@ static func vertex_mask(name: String,p: Vector3,rig: Skeleton3D,hips: Vector3,he
 	var y: float=(p.y-hips.y)/height
 	var result:=0
 	if part in ["Hips","Spine","Chest","UpperChest"]:
-		if y>=0.0:
+		if y>=-0.008:
 			result|=mask("Camisa")|mask("Peitoral")
 			if absf(p.x-hips.x)<height*0.12: result|=mask("Tabardo")
 		if y>=-0.007 and y<=0.031: result|=mask("Cinto")
-		if y<0.035: result|=mask("Calças")
+		if y<=0.031: result|=mask("Calças")
 	elif part in ["UpperLeg","LowerLeg"]:
 		result|=mask("Calças")
 		if part=="LowerLeg":
@@ -149,18 +153,21 @@ static func vertex_mask(name: String,p: Vector3,rig: Skeleton3D,hips: Vector3,he
 	elif part in ["Foot","Toes"]:
 		result|=mask("Botas")
 	elif part in ["Shoulder","UpperArm"]:
-		result|=mask("Camisa")
 		var shoulder:Vector3=limits[side+"UpperArm"]
 		var elbow:Vector3=limits[side+"LowerArm"]
-		if part=="Shoulder":
-			result|=mask("Ombreiras")
-			if absf(p.x-hips.x)<height*0.15:result|=mask("Peitoral")
-		elif p.distance_to(shoulder)<shoulder.distance_to(elbow)*0.57: result|=mask("Ombreiras")
+		var arm:=elbow-shoulder
+		var along:float=(p-shoulder).dot(arm)/maxf(arm.length_squared(),0.000001)
+		result|=mask("Camisa")
+		if part=="Shoulder" or along<=0.34:
+			result|=mask("Peitoral")|mask("Ombreiras")
 	elif part=="LowerArm":
 		result|=mask("Camisa")
 		var wrist:Vector3=limits[side+"Hand"]
 		var elbow:Vector3=limits[side+"LowerArm"]
-		if p.distance_to(wrist)<wrist.distance_to(elbow)*0.64: result|=mask("Munhequeiras")
+		var arm:=elbow-wrist
+		var along:float=(p-wrist).dot(arm)/maxf(arm.length_squared(),0.000001)
+		if along<0.20:result|=mask("Luvas")
+		if along<0.64:result|=mask("Munhequeiras")
 	elif part=="Hand":
 		result|=mask("Luvas")
 		if p.distance_to(limits[side+"Hand"])<height*0.042:
@@ -170,7 +177,8 @@ static func vertex_mask(name: String,p: Vector3,rig: Skeleton3D,hips: Vector3,he
 		if part=="Head" and p.y>head.y+height*0.035 and absf(p.x-head.x)<height*0.125 and p.y<head.y+height*0.19:
 			result|=mask("Capacete")
 		if part=="Neck":
-			result|=mask("Colar")|mask("Amuleto 1")|mask("Amuleto 2")
+			var neck:Vector3=limits["Neck"]
+			if p.y<neck.y-height*0.008:result|=mask("Camisa")|mask("Peitoral")
 	return result
 
 static func geometry(rig: Skeleton3D,actor: MeshInstance3D,race:String="") -> Array:
@@ -188,7 +196,7 @@ static func geometry(rig: Skeleton3D,actor: MeshInstance3D,race:String="") -> Ar
 			found=true
 	var hips:=at(rig,"Hips",Vector3.UP)
 	var height:=maxf(0.1,at(rig,"Head",hips+Vector3.UP*0.6).y-at(rig,"LeftFoot",Vector3.ZERO).y)*1.16
-	var limits:Dictionary={"Head":at(rig,"Head",hips+Vector3.UP*height*0.4)}
+	var limits:Dictionary={"Head":at(rig,"Head",hips+Vector3.UP*height*0.4),"Neck":at(rig,"Neck",hips+Vector3.UP*height*0.30)}
 	for side in ["Left","Right"]:
 		for part in ["UpperArm","LowerArm","Hand","LowerLeg","Foot"]:
 			limits[side+part]=at(rig,side+part,hips)
@@ -238,7 +246,7 @@ static func geometry(rig: Skeleton3D,actor: MeshInstance3D,race:String="") -> Ar
 				if protected[v] or name=="Tail" or (race in ["kitsune","lupareo","felino","dragonide"] and (name=="Hips" or name.ends_with("UpperLeg")) and (p.z-hips.z)*forward_sign < -height*0.135):
 					protected[v]=1
 				else:masks[v]=vertex_mask(name,p,rig,hips,height,limits)
-		result.append({"surface":i,"vertices":verts,"normals":normals,"joints":joints,"weights":weights,"stride":stride,"indices":indices,"masks":masks,"height":height,"names":names,"protected":protected,"to_rig":to_rig})
+		result.append({"surface":i,"vertices":verts,"normals":normals,"joints":joints,"weights":weights,"stride":stride,"indices":indices,"masks":masks,"height":height,"names":names,"protected":protected,"to_rig":to_rig,"limits":limits})
 	return result
 
 static func material(slot: String,item: Dictionary,style: String,height: float=1.8) -> StandardMaterial3D:
