@@ -10,8 +10,8 @@ func run():
 	var rig:=Skeleton3D.new()
 	model.add_child(rig)
 	model.skeleton=rig
-	var names:=["Hips","Spine","Chest","Head","LeftUpperLeg","LeftLowerLeg","LeftFoot","RightUpperLeg","RightLowerLeg","RightFoot","LeftUpperArm","LeftLowerArm","LeftHand","RightUpperArm","RightLowerArm","RightHand","Neck"]
-	var coords:=[Vector3(0,0.9,0),Vector3(0,1.1,0),Vector3(0,1.35,0),Vector3(0,1.55,0),Vector3(-0.1,0.8,0),Vector3(-0.1,0.45,0),Vector3(-0.1,0.08,0),Vector3(0.1,0.8,0),Vector3(0.1,0.45,0),Vector3(0.1,0.08,0),Vector3(-0.25,1.32,0),Vector3(-0.42,1.1,0),Vector3(-0.45,0.9,0),Vector3(0.25,1.32,0),Vector3(0.42,1.1,0),Vector3(0.45,0.9,0),Vector3(0,1.45,0)]
+	var names:=["Hips","Spine","Chest","Head","LeftUpperLeg","LeftLowerLeg","LeftFoot","RightUpperLeg","RightLowerLeg","RightFoot","LeftUpperArm","LeftLowerArm","LeftHand","RightUpperArm","RightLowerArm","RightHand","Neck","Tail01"]
+	var coords:=[Vector3(0,0.9,0),Vector3(0,1.1,0),Vector3(0,1.35,0),Vector3(0,1.55,0),Vector3(-0.1,0.8,0),Vector3(-0.1,0.45,0),Vector3(-0.1,0.08,0),Vector3(0.1,0.8,0),Vector3(0.1,0.45,0),Vector3(0.1,0.08,0),Vector3(-0.25,1.32,0),Vector3(-0.42,1.1,0),Vector3(-0.45,0.9,0),Vector3(0.25,1.32,0),Vector3(0.42,1.1,0),Vector3(0.45,0.9,0),Vector3(0,1.45,0),Vector3(0,0.93,-0.34)]
 	for i in names.size():
 		rig.add_bone(names[i])
 		rig.set_bone_rest(i,Transform3D(Basis.IDENTITY,coords[i]))
@@ -33,6 +33,10 @@ func run():
 	actor.skin=rig.create_skin_from_rest_transforms()
 	actor.skeleton=actor.get_path_to(rig)
 	var original_mesh:=actor.mesh
+	var geometry:Array=Visual.geometry(rig,actor,"kitsune")
+	assert(geometry[0].names.has("Tail"))
+	for v in geometry[0].names.size():
+		if geometry[0].names[v]=="Tail":assert(geometry[0].masks[v]==0 and geometry[0].protected[v]==1)
 	var items:Dictionary={}
 	for slot in ["Calças","Ombreiras","Peitoral","Botas","Luvas","Cinto","Capacete","Camisa","Capa","Arma principal","Arma secundária","Arma à distância"]:
 		items[slot]={"kind":"equip","name":slot,"rarity":2,"class":1}
