@@ -40,7 +40,23 @@ func _process_modification()->void:
 			var b:int=f[name]
 			var joint:=int(str(name).right(1))
 			var thumb:=str(name).begins_with("Thumb")
-			var curl:float=([44.0,65.0,43.0] if not thumb else [14.0,25.0,18.0])[joint-1]
+			var curl:float=[44.0,65.0,43.0][joint-1]
 			var rest:=rig.get_bone_rest(b).basis.get_rotation_quaternion()
 			var axis:Vector3=(rig.get_bone_global_rest(b).basis.inverse()*p.across).normalized()
-			rig.set_bone_pose_rotation(b,(rest*Quaternion(axis,deg_to_rad(curl*sign_side))).normalized())
+			if thumb:
+				# Oppose the index across the handle, in the animated wrist frame.
+				var hand:=Shared.target_bone(rig,side+"Hand")
+				var wrist:=rig.get_bone_global_pose(hand)*rig.get_bone_global_rest(hand).affine_inverse()
+				var span:=rig.get_bone_global_rest(f.Index1).origin.distance_to(rig.get_bone_global_rest(f.Pinky1).origin)
+				var target:Vector3=wrist*(p.center+p.normal*span*0.29+p.across*span*(0.48-0.15*joint))
+				var base:=rig.get_bone_global_pose(rig.get_bone_parent(b))*rig.get_bone_rest(b)
+				var children:=rig.get_bone_children(b)
+				var local:=rig.get_bone_rest(children[0]).origin.normalized() if not children.is_empty() else Vector3.UP
+				var aim:Vector3=(base.affine_inverse()*target).normalized()
+				if aim.is_zero_approx() or local.is_zero_approx():continue
+				var turn:=Quaternion(local,aim)
+				var limit:=deg_to_rad(54.0 if joint==1 else 44.0)
+				var bend:=Quaternion.IDENTITY.slerp(turn,minf(1.0,limit/maxf(0.001,turn.get_angle())))
+				rig.set_bone_pose_rotation(b,(rest*bend).normalized())
+			else:
+				rig.set_bone_pose_rotation(b,(rest*Quaternion(axis,deg_to_rad(curl*sign_side))).normalized())
