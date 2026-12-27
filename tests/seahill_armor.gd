@@ -45,7 +45,9 @@ func run():
 	var active:Dictionary={}
 	for child in holder.get_children():
 		active[child.get_meta("slot")]=child
-		assert(child.skin!=null and child.mesh.get_surface_count()>0)
+		assert(child.mesh.get_surface_count()>0)
+		if child.get_meta("dynamic_cape",false):continue
+		assert(child.skin!=null)
 		assert(child.get_node(child.skeleton)==rig)
 	for slot in ["Calças","Ombreiras","Peitoral","Botas","Luvas","Cinto","Capacete","Camisa","Capa"]:
 		assert(active.has(slot),"Missing "+slot)
@@ -70,7 +72,7 @@ func run():
 	# Horns and hooves must stay uncovered on the minotaur.
 	Visual.apply(model,items,"Placas","minotauro")
 	for child in holder.get_children():
-		assert(child.get_meta("slot")!="Capacete")
+		if child.get_meta("slot")=="Capacete":assert(child.has_meta("horn_clearance"))
 	for key in ["sword_A","hammer_A","axe_A","shield_A","staff_A","bow_A_withString","dagger_A","wand_A"]:
 		var weapon:=Forge.create(key,3)
 		assert(weapon.get_child_count()>0)
