@@ -22,6 +22,7 @@ var phase:=0.0
 var elapsed:=0.0
 var obstacles:Dictionary={}
 var obstacle_signature:=""
+var previous_profile:=PackedFloat32Array()
 const ROWS:=18
 const COLS:=13
 
@@ -114,38 +115,61 @@ func _rebuild(dt:float)->void:
 	last_world=world;initialized=true
 	var local_v:=rig.global_basis.inverse()*velocity
 	var speed:=Vector2(local_v.x,local_v.z).length()
-	flow=lerpf(flow,clampf(speed*0.035,0.0,0.23),minf(dt*7.0,1.0))
-	sway=lerpf(sway,clampf(-local_v.x*0.025,-0.10,0.10),minf(dt*5.0,1.0))
+	flow=lerpf(flow,clampf(speed*0.020,0.0,0.11),minf(dt*5.0,1.0))
+	sway=lerpf(sway,clampf(-local_v.x*0.018,-0.055,0.055),minf(dt*5.0,1.0))
 	phase+=dt*(2.4+speed*1.4)
 	var centers:=PackedVector3Array()
 	var profile:=PackedFloat32Array()
 	for row in ROWS:
 		var t:=float(row)/(ROWS-1)
 		var center:Vector3
-		if t<0.48:center=upper.lerp(pelvis,t/0.48)
-		else:center=pelvis.lerp(knees,(t-0.48)/0.52)
-		center.y=minf(center.y,upper.y-height*0.52*t)
+		# A continuous curve avoids a hinge at the waist.
+		center=upper.lerp(pelvis,t).lerp(pelvis.lerp(knees,t),t)
+		center.y=upper.y-height*0.54*t
 		centers.append(center)
-		profile.append(center.dot(back)+height*(0.105+0.048*t))
+		profile.append(center.dot(back)+height*(0.09+0.035*t))
 	# Pose the obstacle cloud once. Each point contributes to neighboring
 	# rows, covering plate thickness and seams between sampled vertices.
+	var mount_contact:=-INF
 	for bone in obstacles:
 		var pose:=rig.get_bone_global_pose(bone)
 		for local in obstacles[bone].values():
 			var p:Vector3=pose*local
+			# Mount to the real back plate at shoulder height. Do not let a
+			# protruding belt/knee or a remote shoulder spike move the top.
+			if absf(p.y-upper.y)<height*0.027 and absf(p.x-upper.x)<width*0.78:
+				mount_contact=maxf(mount_contact,p.dot(back))
 			var rowf:float=(upper.y-p.y)/maxf(0.001,upper.y-centers[-1].y)*float(ROWS-1)
 			var center_row:=roundi(rowf)
 			for row in range(maxi(0,center_row-3),mini(ROWS,center_row+4)):
 				var t:=float(row)/(ROWS-1)
 				if absf(p.y-centers[row].y)>height*0.065:continue
 				if absf(p.x-centers[row].x)>width*(0.86+t*0.38)+height*0.044:continue
-				profile[row]=maxf(profile[row],p.dot(back)+height*(0.012+0.024*t))
-	# No inward features between adjacent rows, preserving clearance when
-	# the body or armor bends. This also keeps the mount at the upper back.
+				profile[row]=maxf(profile[row],p.dot(back)+height*(0.009+0.012*t))
+	# Build a smooth outward envelope above the actual hard obstacles.
+	# Iterative outward-only smoothing bridges gaps around belt and knees
+	# without creating a zigzag profile from each individual plate.
 	var smooth:=profile.duplicate()
-	for row in ROWS:
-		for other in range(maxi(0,row-1),mini(ROWS,row+2)):
-			smooth[row]=maxf(smooth[row],profile[other]-height*0.01)
+	for iteration in 14:
+		var next:=smooth.duplicate()
+		for row in range(1,ROWS-1):
+			next[row]=maxf(profile[row],(smooth[row-1]+smooth[row+1])*0.5)
+		smooth=next
+	for row in range(1,ROWS):
+		smooth[row]=maxf(smooth[row],smooth[row-1]-height*0.019)
+	for row in range(ROWS-2,0,-1):
+		smooth[row]=maxf(smooth[row],smooth[row+1]-height*0.019)
+	if mount_contact>-INF:
+		smooth[0]=mount_contact+height*0.004
+		# Keep the first few rows near the fixed mount and let the cape
+		# curve naturally into the free-hanging portion.
+		for row in range(1,4):
+			var t:=float(row)/4.0
+			smooth[row]=maxf(profile[row],lerpf(smooth[0],smooth[4],smoothstep(0.0,1.0,t)))
+	if previous_profile.size()==ROWS and dt>0.0:
+		for row in range(1,ROWS):
+			smooth[row]=maxf(profile[row],lerpf(previous_profile[row],smooth[row],minf(1.0,dt*12.0)))
+	previous_profile=smooth.duplicate()
 	var st:=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var to_local:=global_transform.affine_inverse()*rig.global_transform
 	for row in ROWS:
@@ -154,8 +178,8 @@ func _rebuild(dt:float)->void:
 		center+=back*(smooth[row]-center.dot(back)+height*flow*t*t)
 		for column in COLS:
 			var u:=float(column)/(COLS-1)*2.0-1.0
-			var fold:=(1.0+cos(u*PI*3.0+t*2.6))*height*0.009*t
-			var flutter:=(1.0+sin(phase-t*4.0+u*2.2))*height*(0.006+flow*0.07)*t*t
+			var fold:=(1.0+cos(u*PI*3.0+t*2.6))*height*0.006*t
+			var flutter:=(1.0+sin(phase-t*4.0+u*2.2))*height*(0.004+flow*0.05)*t*t
 			var p:=center+Vector3.RIGHT*(u*width*(0.84+t*0.31)+sway*t*t)+back*(fold+flutter)
 			p.y+=height*0.012*t*u*u
 			st.set_uv(Vector2((u+1.0)*0.5,t))
@@ -176,7 +200,7 @@ func _rebuild(dt:float)->void:
 	var base:=centers[0]+back*(smooth[0]-centers[0].dot(back))
 	for side in [-1.0,1.0]:
 		var middle:Vector3=base+Vector3.RIGHT*width*0.61*side
-		var upper_mount:Vector3=middle+Vector3.UP*height*0.032-back*height*0.025
+		var upper_mount:Vector3=middle+Vector3.UP*height*0.024-back*height*0.014
 		var lower_mount:Vector3=middle-Vector3.UP*height*0.023+back*height*0.009
 		var half:=Vector3.RIGHT*height*0.014
 		for p in [upper_mount-half,lower_mount-half,upper_mount+half,upper_mount+half,lower_mount-half,lower_mount+half]:
