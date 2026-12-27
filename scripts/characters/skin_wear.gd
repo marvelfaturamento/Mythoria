@@ -1,6 +1,7 @@
 extends RefCounted
 ## Derive a smooth fitted garment surface from the skinned body. The covered
 ## skin is replaced, not drawn under the clothing. Keep the existing rig.
+const Catalog=preload("res://scripts/characters/item_catalog.gd")
 const Materials=preload("res://scripts/characters/armor_materials.gd")
 const PAINTED=["Botas","Luvas","Cinto","Tabardo","Peitoral","Camisa","Calças"]
 const HOOFED=["minotauro","draenei","draenei_like","draenei_feminina"]
@@ -17,10 +18,13 @@ static func material(slot:String,item:Dictionary,style:String,height:float)->Sta
 	if slot=="Calças" and style=="Placas":kind="steel"
 	if slot=="Luvas" and style=="Placas":kind="steel"
 	var finish:=Materials.finish(kind,Color.WHITE,9.0/maxf(height,0.1),true)
-	finish.cull_mode=BaseMaterial3D.CULL_BACK
+	# Imported fur triangles have abrupt and occasionally reversed normals.
+	# Garment surfaces must be opaque and continuous on both sides.
+	finish.cull_mode=BaseMaterial3D.CULL_DISABLED
 	finish.metallic=minf(finish.metallic,0.42)
 	finish.roughness=maxf(finish.roughness,0.57)
-	finish.normal_scale=0.12 if kind=="steel" else 0.25
+	finish.normal_enabled=false if kind=="steel" or slot=="Luvas" else true
+	finish.normal_scale=0.075
 	return finish
 
 static func glove_color(item:Dictionary,style:String)->Color:
@@ -30,7 +34,7 @@ static func glove_color(item:Dictionary,style:String)->Color:
 	if style=="Tecido":return Color("384d74")
 	return Color("685442")
 
-static func design(slot:String,item:Dictionary,style:String,p:Vector3,n:Vector3,hips:Vector3,height:float,forward:float)->Color:
+static func design(slot:String,item:Dictionary,style:String,p:Vector3,n:Vector3,hips:Vector3,height:float,forward:float,region:String="")->Color:
 	var rank:=clampi(int(item.get("rarity",1)),0,METALS.size()-1)
 	var cls:=int(item.get("class",0))
 	var metal:Color=METALS[rank].lerp(Color("303945"),0.48)
@@ -48,31 +52,31 @@ static func design(slot:String,item:Dictionary,style:String,p:Vector3,n:Vector3,
 	var front:=maxf(0.0,n.z*forward)
 	var rear:=maxf(0.0,-n.z*forward)
 	var c:=metal
+	if slot in ["Peitoral","Camisa"] and anatomy(region) in ["UpperArm","LowerArm"]:
+		# Sleeve fabric or flexible metal uses the same palette as the
+		# breastplate, without the torso's lateral darkening or insignia.
+		return metal.lerp(metal.lightened(0.18),front*0.55)
 	if slot in ["Peitoral","Camisa","Tabardo"]:
-		# Broad chest panels separated by a narrow engraved seam;
-		# a small central diamond and curved metallic piping.
-		var seam:=absf(y-(0.18-0.30*x))
-		var collar:=absf(y-(0.265-0.28*x))
-		var waist:=absf(y-0.035)
-		if style=="Placas":
-			# A large coherent plate, dark side panels and raised edges:
-			# fewer, wider shapes than the original noisy painted stripes.
-			var edge:=x-(0.092+0.14*clampf(y,0.0,0.25))
-			c=metal.lerp(Color("252c37"),smoothstep(-0.012,0.018,edge))
-			var edging:=1.0-smoothstep(0.004,0.012,absf(edge))
-			c=c.lerp(trim,edging*0.86)
-			if y<0.16:
-				var rib:=absf(sin((y+0.055*x)*PI*12.0))
-				c=c.lerp(Color("26303b"),(1.0-smoothstep(0.08,0.28,rib))*0.74)
-			var band:=1.0-smoothstep(0.004,0.011,seam)
-			c=c.lerp(trim,band*front*0.85)
-			var diamond:=x/0.044+absf(y-0.205)/0.050
-			if front>0.35 and diamond<1.1:
-				c=c.lerp(trim,1.0-smoothstep(0.08,0.24,absf(diamond-0.85)))
+		# Original breastplate with a broad center panel and a clean
+		# symmetrical border. The sleeves use the same finish.
+		var shoulder:=smoothstep(0.075,0.125,x)
+		var rim:=absf(x-(0.070+0.16*clampf(y,0.0,0.24)))
+		var collar:=absf(y-(0.256-0.58*x))
+		var lower:=absf(y-(0.065+0.36*x))
+		if style=="Placas" and slot=="Peitoral":
+			c=metal.lerp(dark,shoulder*0.68)
+			c=c.lerp(metal.lightened(0.22),front*(1.0-shoulder)*0.76)
+			if y>0.065 and y<0.25:
+				c=c.lerp(trim,(1.0-smoothstep(0.0025,0.007,rim))*front)
+			if y>0.17:c=c.lerp(trim,(1.0-smoothstep(0.002,0.006,collar))*front*0.85)
+			if y<0.14:c=c.lerp(trim,(1.0-smoothstep(0.003,0.007,lower))*front)
+			var ridge:=absf(x-0.013)
+			if y>0.11 and y<0.225:c=c.lerp(metal.lightened(0.32),(1.0-smoothstep(0.002,0.007,ridge))*front*0.7)
 		else:
-			if x<0.012 or seam<0.004 or waist<0.005:c=trim
-			elif x<0.025:c=dark
-		c=c.lerp(dark,rear*0.13)
+			var piping:=minf(collar,lower)
+			c=metal.lerp(dark,shoulder*0.45)
+			c=c.lerp(trim,(1.0-smoothstep(0.0025,0.006,piping))*front)
+		c=c.lerp(dark,rear*0.12)
 
 	elif slot=="Cinto":
 		var integrated:=bool(item.get("integrated",false))
@@ -82,8 +86,8 @@ static func design(slot:String,item:Dictionary,style:String,p:Vector3,n:Vector3,
 			if dye is Color:c=dye
 			elif dye is String:c=Color.from_string(dye,c)
 		var edge:=absf(y-0.012)
-		if edge>0.013:c=c.lerp(trim,0.38 if integrated else 0.92)
-		elif absf(y-0.012)<0.004 and absf(fposmod(x+0.02,0.04)-0.02)<0.004:c=trim
+		if edge>0.013:c=c.lerp(trim,0.11 if integrated else 0.80)
+		elif not integrated and absf(y-0.012)<0.0025:c=c.lerp(trim,0.28)
 	elif slot=="Calças":
 		c=Color("20242d").lerp(metal,0.22+front*0.22)
 		var seam:=absf(x-0.115-0.012*cos(y*20.0))
@@ -143,7 +147,7 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 	var sigs:Array=[]
 	for slot in PAINTED:
 		if items.has(slot):sigs.append([slot,items[slot]])
-	var signature:=JSON.stringify(["fitted_v9",style,race,sigs,closed_helm])
+	var signature:=JSON.stringify(["fitted_v10",style,race,sigs,closed_helm])
 	if actor.get_meta("skin_wear_signature","")==signature:return
 	if not base:return
 	var blend_values:=PackedFloat32Array()
@@ -193,16 +197,21 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 				for slot in PAINTED:
 					if not buckets.has(slot) or (slot=="Botas" and race in DIGITIGRADE):continue
 					var bit:=1<<slots.find(slot)
+					if slot in ["Peitoral","Camisa"]:
+						var short_cut:=Catalog.sleeve_mode(items[slot])=="short"
+						bit=1<<slots.find("Peitoral" if short_cut else "Camisa")
 					var votes:=int((d.masks[a]&bit)!=0)+int((d.masks[b]&bit)!=0)+int((d.masks[c]&bit)!=0)
 					if votes>=2:
 						chosen=slot;break
 			buckets[chosen].append(a);buckets[chosen].append(b);buckets[chosen].append(c)
-		var tailored:=tailor(arrays,d,buckets,style,hips,forward)
+		var tailored:=tailor(arrays,d,buckets,style,hips,forward,items)
 		for slot in buckets:
 			var indices:PackedInt32Array=buckets[slot]
 			if indices.is_empty():continue
 			var assigned:=arrays.duplicate()
 			assigned[Mesh.ARRAY_INDEX]=indices
+			assigned[Mesh.ARRAY_VERTEX]=tailored.vertices
+			assigned[Mesh.ARRAY_NORMAL]=tailored.normals
 			if not slot.is_empty():
 				var colors:=PackedColorArray();colors.resize(d.vertices.size())
 				var used:=PackedByteArray();used.resize(d.vertices.size())
@@ -211,14 +220,12 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 					used[v]=1
 					var p:Vector3=d.to_rig*tailored.vertices[v]
 					var n:Vector3=(d.to_rig.basis.inverse().transposed()*tailored.normals[v]).normalized()
-					colors[v]=design(slot,items[slot],style,p,n,hips,d.height,forward)
+					colors[v]=design(slot,items[slot],style,p,n,hips,d.height,forward,d.names[v])
 				assigned[Mesh.ARRAY_COLOR]=colors
-				assigned[Mesh.ARRAY_VERTEX]=tailored.vertices
-				assigned[Mesh.ARRAY_NORMAL]=tailored.normals
 				if shapes.is_empty():assigned[Mesh.ARRAY_TANGENT]=null
 				counts[slot]=int(counts.get(slot,0))+indices.size()/3
 			var shifted_shapes:=shapes
-			if not slot.is_empty() and base.blend_shape_mode==Mesh.BLEND_SHAPE_MODE_NORMALIZED:
+			if base.blend_shape_mode==Mesh.BLEND_SHAPE_MODE_NORMALIZED:
 				shifted_shapes=[]
 				for shape in shapes:
 					var sh:Array=shape.duplicate()
@@ -240,7 +247,7 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 # Smooth each painted region in rig coordinates, not in UV space. This also
 # welds duplicated UV seam vertices into the same neighborhood. No body
 # normals or normal-map fur are reused on the finished garment.
-static func tailor(arrays:Array,d:Dictionary,buckets:Dictionary,style:String,hips:Vector3,forward:float)->Dictionary:
+static func tailor(arrays:Array,d:Dictionary,buckets:Dictionary,style:String,hips:Vector3,forward:float,items:Dictionary)->Dictionary:
 	var orig:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
 	var normals:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
 	var count:=orig.size()
@@ -264,63 +271,105 @@ static func tailor(arrays:Array,d:Dictionary,buckets:Dictionary,style:String,hip
 		if border[i]:shared[key]=true
 	for i in count:
 		if shared.has(Vector3i((positions[i]*10000.0).round())):border[i]=1
-	# Area-scale smoothing rather than adjacency-only smoothing, which is
-	# ineffective on densely tessellated fur. Separate opposite surfaces.
+	# Use a spatial low-pass surface fit in rig coordinates. A local
+	# plane removes fine fur spikes without contracting the silhouette
+	# toward every voxel centroid. Separate hands from coarser body voxels.
 	var base_positions:=positions.duplicate()
-	for pass_id in 3:
+	for pass_id in 5:
 		var grid:Dictionary={}
 		for i in count:
 			if tags[i].is_empty():continue
-			var cell:=Vector3i((positions[i]/spacing).floor())
-			var normal:=ns[i]
-			var key:=cell
+			var small:=tags[i] in ["Luvas","Botas"]
+			var cell_size:=spacing*0.24 if small else spacing
+			var cell:=Vector3i((positions[i]/cell_size).floor())
+			var key:=Vector4i(cell.x,cell.y,cell.z,int(small))
 			if not grid.has(key):grid[key]=[Vector3.ZERO,Vector3.ZERO,0]
-			var entry:Array=grid[key];entry[0]+=positions[i];entry[1]+=normal;entry[2]+=1
+			var entry:Array=grid[key];entry[0]+=positions[i];entry[1]+=ns[i];entry[2]+=1
 		var changed:=positions.duplicate()
 		for i in count:
 			if tags[i].is_empty() or border[i]:continue
-			# Small gloves and feet keep their individual digits.
-			if tags[i] in ["Luvas","Botas"]:continue
-			var p:=positions[i];var cell:=Vector3i((p/spacing).floor())
+			var small:=tags[i] in ["Luvas","Botas"]
+			var cell_size:=spacing*0.24 if small else spacing
+			var p:=positions[i];var cell:=Vector3i((p/cell_size).floor())
 			var sum:=Vector3.ZERO;var total:=0.0;var normal_sum:=Vector3.ZERO
 			for x in range(-1,2):
 				for y in range(-1,2):
 					for z in range(-1,2):
-						var key:=cell+Vector3i(x,y,z)
+						var c:=cell+Vector3i(x,y,z)
+						var key:=Vector4i(c.x,c.y,c.z,int(small))
 						if not grid.has(key):continue
 						var entry:Array=grid[key]
 						var q:Vector3=entry[0]/float(entry[2])
 						var distance:=p.distance_to(q)
-						if distance>spacing*1.65:continue
+						if distance>cell_size*1.65:continue
 						var avg_normal:Vector3=entry[1].normalized()
-						if avg_normal.dot(ns[i]) < -0.2:continue
-						var w:=1.0-smoothstep(0.0,spacing*1.65,distance)
+						if avg_normal.dot(ns[i]) < (-0.12 if small else -0.38):continue
+						var w:=1.0-smoothstep(0.0,cell_size*1.65,distance)
 						sum+=q*w;total+=w;normal_sum+=avg_normal*w
 			if total>0.001:
+				var smooth_normal:=normal_sum.normalized()
+				if smooth_normal.length_squared()<0.001:smooth_normal=ns[i]
 				var delta:Vector3=sum/total-p
-				changed[i]=p+delta*0.72
-				if normal_sum.length_squared()>0.001:ns[i]=ns[i].lerp(normal_sum.normalized(),0.65).normalized()
+				# Tangential motion is limited to avoid folding triangles
+				# over each other as densely sampled fur is flattened.
+				changed[i]=p+smooth_normal*delta.dot(smooth_normal)*0.82+(delta-smooth_normal*delta.dot(smooth_normal))*0.12
+				ns[i]=ns[i].lerp(smooth_normal,0.82).normalized()
 		positions=changed
-	# Smooth contour plus sculpted, rounded plating and independent cloth
-	# waistband/cuffs. Thickness is in rig units, controlled by body height.
+	# Shared seam vertices are placed at the same height for body and
+	# trousers. The narrow waistband has a level edge, independent of
+	# dominant-bone boundaries and fur. Other exposed skin is unchanged.
 	var result:=orig.duplicate()
+	var waist_y:float=hips.y+d.height*0.031
+	var seam_keys:Dictionary={}
+	var sleeve_keys:Dictionary={}
+	var torso_slot:="Peitoral" if items.has("Peitoral") else "Camisa"
+	if items.has(torso_slot) and Catalog.sleeve_mode(items[torso_slot])=="short" and d.has("limits"):
+		for i in count:
+			if tags[i]!=torso_slot or not border[i]:continue
+			var name:String=d.names[i]
+			if anatomy(name) not in ["UpperArm","Shoulder"]:continue
+			var side:="Left" if name.begins_with("Left") else "Right"
+			var shoulder:Vector3=d.limits[side+"UpperArm"]
+			var arm:Vector3=d.limits[side+"LowerArm"]-shoulder
+			var along:float=(base_positions[i]-shoulder).dot(arm)/maxf(arm.length_squared(),0.000001)
+			if absf(along-0.34)<0.15:
+				sleeve_keys[Vector3i((base_positions[i]*10000.0).round())]=arm*(0.34-along)
+	if items.has("Calças"):
+		var band:=PackedByteArray();band.resize(count)
+		var top:=PackedByteArray();top.resize(count)
+		for slot in ["Cinto","Calças"]:
+			for v in buckets.get(slot,PackedInt32Array()):band[v]=1
+		for slot in ["Peitoral","Camisa","Tabardo"]:
+			for v in buckets.get(slot,PackedInt32Array()):top[v]=1
+		for i in count:
+			if not band[i]:continue
+			if absf(base_positions[i].y-waist_y)>d.height*0.021:continue
+			if not border[i] and not top[i]:continue
+			if d.names[i] not in ["Hips","Spine","Chest","UpperChest"]:continue
+			seam_keys[Vector3i((base_positions[i]*10000.0).round())]=true
 	for i in count:
 		var slot:=tags[i]
-		if slot.is_empty() or border[i]:continue
 		var p:=positions[i];var n:=ns[i]
-		var y:float=(p.y-hips.y)/d.height
-		var x:float=absf(p.x-hips.x)/d.height
-		var front:=maxf(0.0,n.z*forward)
+		var key:=Vector3i((base_positions[i]*10000.0).round())
+		if sleeve_keys.has(key):
+			result[i]=inv*(p+sleeve_keys[key])
+			continue
+		if seam_keys.has(key):
+			p.y=waist_y
+			result[i]=inv*p
+			continue
+		if slot.is_empty() or border[i]:continue
 		var height:float=d.height
-		var thickness:=height*0.008
-		if slot in ["Luvas","Botas"]:thickness=height*0.004
-		elif slot=="Peitoral" and style=="Placas":
-			var wave:=0.5+0.5*cos((y+0.045*cos(x*14.0))*TAU*6.0)
-			thickness=height*(0.014+0.025*front*wave*wave)
-		# Smoothed position replaces the fur; original vertex normal drives
-		# only a small relief. Bounds protect narrow anatomy.
+		var y:float=(p.y-hips.y)/height
+		var front:=maxf(0.0,n.z*forward)
+		var thickness:=height*0.0035
+		if slot=="Peitoral" and style=="Placas":
+			# Broad breastplate volume, with no repeated ridges in the fur.
+			thickness=height*(0.005+0.009*front*smoothstep(0.10,0.20,y))
+		if slot=="Luvas":thickness=height*0.0015
 		var displacement:=p-base_positions[i]
-		if displacement.length()>height*0.035:p=base_positions[i]+displacement.normalized()*height*0.035
+		var limit:=height*(0.012 if slot=="Luvas" else 0.045)
+		if displacement.length()>limit:p=base_positions[i]+displacement.normalized()*limit
 		result[i]=inv*(p+n*thickness)
 	var accum:=PackedVector3Array();accum.resize(count)
 	for slot in buckets:
@@ -339,7 +388,10 @@ static func tailor(arrays:Array,d:Dictionary,buckets:Dictionary,style:String,hip
 		sums[key]=sums.get(key,Vector3.ZERO)+accum[i]
 	var out_normals:=normals.duplicate()
 	for i in count:
-		if tags[i].is_empty():continue
+		if tags[i].is_empty() or border[i]:continue
+		var smooth_local:Vector3=(xf.basis.transposed()*ns[i]).normalized()
 		var n:Vector3=sums[Vector3i((result[i]*10000.0).round())]
-		if n.length_squared()>0.000000001:out_normals[i]=n.normalized()
+		if n.length_squared()>0.000000001 and n.normalized().dot(smooth_local)>0.0:
+			out_normals[i]=smooth_local.lerp(n.normalized(),0.12).normalized()
+		else:out_normals[i]=smooth_local
 	return {"vertices":result,"normals":out_normals}
