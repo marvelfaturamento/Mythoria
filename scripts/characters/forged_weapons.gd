@@ -113,16 +113,38 @@ static func create(key:String,rarity:int)->Node3D:
 		tube(root,Vector3(0,-0.15,0),Vector3(0,0.15,0),0.04,leather)
 		plate(root,PackedVector2Array([Vector2(-0.07,0.83),Vector2(0.16,0.87),Vector2(0.30,0.97),Vector2(0.36,0.88),Vector2(0.36,0.69),Vector2(0.30,0.56),Vector2(0.16,0.68),Vector2(-0.07,0.73)]),0.037,0,steel,0.15)
 	elif key.begins_with("shield"):
-		var outline:=PackedVector2Array([Vector2(-0.31,0.43),Vector2(0,0.48),Vector2(0.31,0.43),Vector2(0.30,0.02),Vector2(0.20,-0.24),Vector2(0,-0.48),Vector2(-0.20,-0.24),Vector2(-0.30,0.02)])
-		plate(root,outline,0.048,0.035,dark,0.06)
-		var inner:=PackedVector2Array()
-		for p in outline:inner.append(p*0.88)
-		plate(root,inner,0.035,0.05,wood,0.08)
+		var tower:=key=="shield_tower"
+		var bastion:=key=="shield_bastion"
+		var outline:=PackedVector2Array([Vector2(-0.35,0.43),Vector2(0,0.48),Vector2(0.35,0.43),Vector2(0.36,-0.25),Vector2(0.23,-0.43),Vector2(0,-0.48),Vector2(-0.23,-0.43),Vector2(-0.36,-0.25)])
+		if not tower and not bastion:outline=PackedVector2Array([Vector2(-0.31,0.43),Vector2(0,0.48),Vector2(0.31,0.43),Vector2(0.30,0.02),Vector2(0.20,-0.24),Vector2(0,-0.48),Vector2(-0.20,-0.24),Vector2(-0.30,0.02)])
+		var curve:=0.26 if tower else (0.19 if bastion else 0.06)
+		var st:=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var coat:=Materials.finish("steel",Color.WHITE,5.0,true)
+		coat.cull_mode=BaseMaterial3D.CULL_DISABLED
+		var rows=[0.015,0.30,0.61,0.83,0.87,0.94,1.0,1.0,0.89,0.015]
+		for r in rows.size():
+			for e in outline.size():
+				for k in 5:
+					var unit:=outline[e].lerp(outline[(e+1)%outline.size()],float(k)/5.0)
+					var p:=unit*float(rows[r])
+					var z:=0.08-curve*pow(absf(p.x)/0.36,2.0)
+					var thickness:=0.016 if r<6 else (-0.025 if r>=7 else 0.0)
+					var color:=Color("8f754f") if r in [4,5,6] else (Color("333b49") if r<4 else Color("413229"))
+					if r in [1,2] and absf(p.x)<0.035:color=Color("8e9ca5")
+					st.set_color(color);st.add_vertex(Vector3(p.x,p.y,z+thickness))
+		var cols:=outline.size()*5
+		for r in rows.size()-1:
+			for i in cols:
+				var a:=r*cols+i;var b:=r*cols+(i+1)%cols
+				for j in [a,b,a+cols,b,b+cols,a+cols]:st.add_index(j)
+		st.generate_normals();part(root,st.commit(),coat)
 		for i in outline.size():
 			var p:=outline[i]*0.92
-			ball(root,Vector3(p.x,p.y,0.093),0.023,brass,Vector3(1,1,0.5))
-		ball(root,Vector3(0,0.045,0.09),0.125,steel,Vector3(0.75,0.75,0.34))
-		tube(root,Vector3(-0.12,0,-0.04),Vector3(0.12,0,-0.04),0.028,leather)
+			ball(root,Vector3(p.x,p.y,0.10-curve*pow(absf(p.x)/0.36,2.0)),0.019,brass,Vector3(1,1,0.65))
+		ball(root,Vector3(0,0.045,0.12),0.108,steel,Vector3(0.75,0.75,0.42))
+		for y in [-0.10,0.11]:
+			tube(root,Vector3(-0.12,y,-0.04),Vector3(0.12,y,-0.04),0.022,leather)
+		root.set_meta("shield_curvature",curve)
 	elif key.begins_with("bow"):
 		var points:=[Vector3(0,-0.68,-0.10),Vector3(0,-0.48,0.06),Vector3(0,-0.23,0.15),Vector3(0,0,0.18),Vector3(0,0.23,0.15),Vector3(0,0.48,0.06),Vector3(0,0.68,-0.10)]
 		for i in points.size()-1:tube(root,points[i],points[i+1],0.025 if i in [0,5] else 0.032,wood)
