@@ -147,7 +147,7 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 	var sigs:Array=[]
 	for slot in PAINTED:
 		if items.has(slot):sigs.append([slot,items[slot]])
-	var signature:=JSON.stringify(["fitted_v11",style,race,sigs,closed_helm])
+	var signature:=JSON.stringify(["fitted_v12",style,race,sigs,closed_helm])
 	if actor.get_meta("skin_wear_signature","")==signature:return
 	if not base:return
 	var blend_values:=PackedFloat32Array()
@@ -184,7 +184,12 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 		for k in range(0,idx.size()-2,3):
 			var a:=idx[k];var b:=idx[k+1];var c:=idx[k+2]
 			var chosen:=""
-			if closed_helm and int(d.names[a]=="Head")+int(d.names[b]=="Head")+int(d.names[c]=="Head")>=2:
+			var covered:=0
+			if closed_helm:
+				for v in [a,b,c]:
+					var pos:Vector3=d.to_rig*d.vertices[v]
+					if d.names[v]=="Head" or (race=="kitsune" and d.names[v]=="Neck" and pos.y>=d.limits.Head.y-d.height*0.082):covered+=1
+			if covered>=2:
 				hidden+=1
 				continue
 			var hoof_face:=false
