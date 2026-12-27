@@ -47,6 +47,8 @@ static func bind_original(rig:Skeleton3D,actor:MeshInstance3D)->Array[int]:
 		var name:=Shared.source_bone(rig.get_bone_name(b),rig) if b>=0 else ""
 		names.append(name)
 		if name=="Hips":to_rig=rig.get_bone_global_rest(b)*skin.get_bind_pose(i)
+	var hip_bind:=names.find("Hips")
+	if hip_bind<0:return none
 	var samples:=PackedVector3Array()
 	var per_surface:Dictionary={}
 	var root_point:=hips+back*height*0.085
@@ -154,7 +156,10 @@ static func bind_original(rig:Skeleton3D,actor:MeshInstance3D)->Array[int]:
 				# Only the pelvis transition retains original weights. The
 				# free distal tail is wholly driven by its own chain.
 				var along:=clampf((p-root_point).dot(axis)/far,0.0,1.0)
-				var blend:=smoothstep(0.015,0.20,along)
+				var rear:float=(p-hips).dot(back)
+				var blend:=smoothstep(0.04,0.30,along)
+				var pelvis_blend:=smoothstep(height*0.085,height*0.16,rear)
+				if along<0.25:blend*=lerpf(pelvis_blend,1.0,smoothstep(0.13,0.25,along))
 				if along>0.45:
 					distal+=1
 					if blend<0.999:distal_legacy+=1
@@ -166,7 +171,8 @@ static func bind_original(rig:Skeleton3D,actor:MeshInstance3D)->Array[int]:
 				for q in stride:j[i*stride+q]=0;w[i*stride+q]=0
 				j[i*stride]=bindings[k];w[i*stride]=(1.0-fraction)*blend
 				j[i*stride+1]=bindings[k+1];w[i*stride+1]=fraction*blend
-				j[i*stride+2]=original;w[i*stride+2]=1.0-blend
+				j[i*stride+2]=hip_bind;w[i*stride+2]=(1.0-blend)*pelvis_blend
+				j[i*stride+3]=original;w[i*stride+3]=(1.0-blend)*(1.0-pelvis_blend)
 				transferred+=1
 			a[Mesh.ARRAY_BONES]=j;a[Mesh.ARRAY_WEIGHTS]=w
 		out.add_surface_from_arrays(source.surface_get_primitive_type(s),a,source.surface_get_blend_shape_arrays(s),{},source.surface_get_format(s)&Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
@@ -199,6 +205,8 @@ func _process_modification()->void:
 		var yaw:=sin(clock*1.7-t*2.3)*(0.026+t*0.031)+sway*(0.35+t*0.65)+flick*t
 		var pitch:=sin(clock*1.05-t*2.1)*0.035+minf(velocity.length()*0.005,0.035)
 		var roll:=(sin(clock*1.8-t*1.7)*0.036+sway*0.36+flick*t)*minf(1.0,6.0/tail_bones.size())
+		var fade:=smoothstep(0.0,0.48,t)
+		yaw*=fade;pitch*=fade;roll*=fade
 		var rest:=rig.get_bone_rest(b).basis.get_rotation_quaternion()
 		var local_basis:=rig.get_bone_global_rest(b).basis.inverse()
 		rig.set_bone_pose_rotation(b,(rest*Quaternion((local_basis*Vector3.UP).normalized(),yaw)*Quaternion((local_basis*Vector3.RIGHT).normalized(),pitch)*Quaternion((local_basis*Vector3.BACK).normalized(),roll)).normalized())
