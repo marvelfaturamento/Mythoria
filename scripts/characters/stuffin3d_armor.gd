@@ -197,10 +197,9 @@ static func envelope(values:PackedVector3Array,box:AABB)->PackedFloat32Array:
 		radii[index]=maxf(radii[index],d.length())
 	return radii
 
-static func clear_body(p:Vector3,box:AABB,radii:PackedFloat32Array,pad:float)->Vector3:
+static func radial_sample(p:Vector3,box:AABB,radii:PackedFloat32Array)->float:
 	var center:=box.get_center()
 	var d:=Vector2(p.x-center.x,p.z-center.z)
-	if d.length_squared()<0.0000001:return p
 	var y:=clampi(roundi((p.y-box.position.y)/maxf(box.size.y,0.0001)*(LEVELS-1)),0,LEVELS-1)
 	var a:=posmod(roundi((atan2(d.y,d.x)+PI)/TAU*SECTORS),SECTORS)
 	var radius:=0.0
@@ -208,11 +207,24 @@ static func clear_body(p:Vector3,box:AABB,radii:PackedFloat32Array,pad:float)->V
 		for da in range(-2,3):
 			var idx:=clampi(y+dy,0,LEVELS-1)*SECTORS+posmod(a+da,SECTORS)
 			radius=maxf(radius,radii[idx])
-	if radius>0.0 and d.length()<radius+pad:
-		d=d.normalized()*(radius+pad)
-		p.x=center.x+d.x
-		p.z=center.z+d.y
-	return p
+	return radius
+
+# Uniform transverse expansion for each plate. Unlike pointwise radial
+# clamping, this preserves the thickness, UVs and order of nested surfaces.
+static func shell_scale(values:PackedVector3Array,target:AABB,body:AABB,radii:PackedFloat32Array,pad:float)->float:
+	var source_radii:=envelope(values,target)
+	var factor:=1.0
+	for y in range(1,LEVELS-1):
+		for a in SECTORS:
+			var theta:=float(a)*TAU/SECTORS-PI
+			var dir:=Vector2(cos(theta),sin(theta))
+			var p:=target.get_center()+Vector3(dir.x,0,dir.y)
+			p.y=target.position.y+float(y)/float(LEVELS-1)*target.size.y
+			var r:=radial_sample(p,body,radii)
+			var outer:=radial_sample(p,target,source_radii)
+			# Don't overinflate at open seams or cut rims.
+			if outer>pad*2.0 and r>0.0:factor=maxf(factor,(r+pad)/outer)
+	return clampf(factor,1.0,1.24)
 
 static func stable_bind(rig:Skeleton3D,skin:Skin,name:String)->int:
 	var bone:=Shared.target_bone(rig,name)
@@ -293,7 +305,10 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 			var sbox:=bounds(sg.v)
 			if minf(sbox.size.x,minf(sbox.size.y,sbox.size.z))<0.0001:continue
 			var target:AABB=t.bounds
-			var padding:=height*(0.014 if slot in ["Luvas","Calças","Cinto"] else 0.025)
+			var padding:=height*(0.018 if slot in ["Calças","Cinto"] else 0.025)
+			if race=="minotauro":
+				if slot=="Luvas":padding=height*0.032
+				elif slot in ["Peitoral","Calças","Botas"]:padding=height*0.038
 			target=target.grow(padding)
 			if slot=="Capacete" and race=="minotauro":
 				# Keep the helmet above the forehead and between the horns.
@@ -302,6 +317,12 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 			if slot=="Ombreiras":
 				# Give ornate pauldrons volume without distorting the hero.
 				target=target.grow(height*0.014)
+				if race=="minotauro":
+					# In the upper-arm frame x points toward the outside on
+					# one side and inward on the other; use world lateral.
+					var lateral:=Vector3.RIGHT if g.begins_with("Left") else Vector3.LEFT
+					var shift:Vector3=t.frame.basis.inverse()*(lateral*height*0.045+Vector3.UP*height*0.027)
+					target.position+=shift
 			if slot=="Botas" and exotic:
 				# No closed sabatons over hoof or paw geometry.
 				target.position.y=maxf(target.position.y,0.06*height)
@@ -309,6 +330,15 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 			var bind:=stable_bind(rig,actor.skin,plate_bind_name(slot,g))
 			if bind<0:continue
 			var ratio:=target.size/sbox.size
+			if slot in ["Peitoral","Calças","Cinto","Botas","Luvas"]:
+				var mapped:=PackedVector3Array()
+				for p in sg.v:mapped.append(target.position+(p-sbox.position)*ratio)
+				var expansion:=shell_scale(mapped,target,t.bounds,t.envelope,height*0.012)
+				var center:=target.get_center()
+				target.size.x*=expansion;target.size.z*=expansion
+				target.position.x=center.x-target.size.x*0.5
+				target.position.z=center.z-target.size.z*0.5
+				ratio=target.size/sbox.size
 			var vout:=PackedVector3Array()
 			var nout:=PackedVector3Array()
 			var uvout:=PackedVector2Array()
@@ -321,9 +351,6 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 			var normal_transform:Basis=position_transform.inverse().transposed()
 			for i in sg.picked.size():
 				var p:Vector3=target.position+(sg.v[i]-sbox.position)*ratio
-				if slot in ["Peitoral","Calças","Cinto","Botas"]:
-					p=clear_body(p,t.bounds,t.envelope,height*0.012)
-				
 				vout.append(to_actor*(t.frame*p))
 				var index:int=sg.picked[i]
 				var normal:Vector3=(normal_transform*surface.n[index]).normalized()
@@ -347,18 +374,7 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 			arrays[Mesh.ARRAY_BONES]=jout;arrays[Mesh.ARRAY_WEIGHTS]=wout;arrays[Mesh.ARRAY_INDEX]=sg.indices
 			if tout.size()==vout.size()*4:arrays[Mesh.ARRAY_TANGENT]=tout
 			var previous:=out.get_surface_count()
-			if slot in ["Peitoral","Calças","Cinto","Botas"]:
-				# Projection changes the actual surface. Rebuild the lighting
-				# basis from that geometry, instead of applying stale normals.
-				var temp:=ArrayMesh.new()
-				temp.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
-				var st:=SurfaceTool.new()
-				st.create_from(temp,0)
-				st.generate_normals()
-				st.generate_tangents()
-				st.commit(out)
-			else:
-				out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 			if out.get_surface_count()==previous:continue
 			var mat:=surface.material.duplicate() as StandardMaterial3D if surface.material is StandardMaterial3D else StandardMaterial3D.new()
 			mat.cull_mode=BaseMaterial3D.CULL_DISABLED
