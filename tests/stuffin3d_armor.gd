@@ -31,6 +31,8 @@ func run():
 	for slot in ["Calças","Ombreiras","Peitoral","Botas","Luvas","Cinto","Munhequeiras","Capacete"]:items[slot]={"name":slot,"kind":"equip","rarity":4,"class":0}
 	items["Arma principal"]={"name":"Martelo de ferro","kind":"equip","slot":"Arma principal","rarity":3,"class":1}
 	items["Arma secundária"]={"name":"Escudo","kind":"equip","slot":"Arma secundária","rarity":3,"class":1}
+	items["Capa"]={"name":"Capa","kind":"equip","slot":"Capa","rarity":3,"class":1}
+	var original_mesh:=model.model_mesh.mesh
 	var time:=Time.get_ticks_msec()
 	Visual.apply(model,items,"Placas","minotauro")
 	var holder:=model.model_mesh.get_node("EquippedArmor")
@@ -38,6 +40,9 @@ func run():
 	for child in holder.get_children():
 		active[child.get_meta("slot")]=child
 		print("SLOT ",child.get_meta("slot")," ",child.get_meta("stuffin3d_asset","fallback")," ",child.mesh.get_aabb())
+		if child.get_meta("dynamic_cape",false):
+			assert(child.mesh.get_surface_count()>0)
+			continue
 		assert(child.skin==model.model_mesh.skin)
 		assert(child.get_node(child.skeleton)==model.skeleton)
 		for s in child.mesh.get_surface_count():
@@ -50,18 +55,26 @@ func run():
 				assert(indices[i]==indices[0])
 				assert(is_equal_approx(weights[i],1.0))
 			assert(child.mesh.surface_get_material(s).albedo_texture!=null)
-	for slot in ["Calças","Ombreiras","Peitoral","Botas","Luvas","Cinto","Munhequeiras"]:
+	for slot in ["Calças","Ombreiras","Peitoral","Botas","Luvas","Cinto","Munhequeiras","Capacete"]:
 		assert(active.has(slot),slot)
 		assert(active[slot].has_meta("stuffin3d_asset"),"Fallback "+slot)
-	assert(not active.has("Capacete"))
-	print("FIT_MS ",Time.get_ticks_msec()-time)
+	assert(active.has("Capacete") and active.Capacete.has_meta("horn_clearance"))
+	print("FIT_MS ",Time.get_ticks_msec()-time," hidden triangles ",model.model_mesh.get_meta("equipment_hidden_triangles",0))
+	assert(model.model_mesh.get_meta("equipment_hidden_triangles",0)>0)
+	var cape=active.Capa
+	var first_cape:PackedVector3Array=cape.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	cape._rebuild(0.1)
+	var second_cape:PackedVector3Array=cape.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	assert(first_cape.size()==second_cape.size() and first_cape!=second_cape)
 	var weapons:=model.skeleton.get_node("EquippedAttachments")
 	assert(weapons.get_child_count()==2)
 	for attachment in weapons.get_children():
 		assert(attachment.get_child_count()==1)
 		assert(attachment.get_meta("weapon_key") in ["hammer_A","shield_A"])
+		var expected:="LeftLowerArm" if attachment.get_meta("weapon_key")=="shield_A" else "RightHand"
+		assert(attachment.bone_name==expected)
 		assert(attachment.get_node(attachment.external_skeleton)==model.skeleton)
-		assert(attachment.get_child(0).position.length()<0.25)
+		assert(attachment.get_child(0).position.length()<0.35)
 	var game:=Mock.MockGame.new()
 	root.add_child(game)
 	game.hero=model
@@ -80,6 +93,7 @@ func run():
 	assert(active.Peitoral.get_parent()==holder)
 	Visual.apply(model,{},"Placas","minotauro")
 	assert(holder.get_child_count()==0)
+	assert(model.model_mesh.mesh==original_mesh)
 	print("STUFFIN3D_REAL_TAUREN_OK")
 	model.free()
 	quit()
