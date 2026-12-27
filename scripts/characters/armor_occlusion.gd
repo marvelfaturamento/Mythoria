@@ -2,7 +2,7 @@ extends RefCounted
 ## Hide only skin triangles proven to be directly covered by an equipped
 ## plate, on a disposable mesh. The original character mesh is never edited.
 ## This removes body/plate z-fighting in poses without hiding uncovered limbs.
-const COVERED:=["Peitoral","Calças","Botas","Cinto"]
+const COVERED:=["Peitoral","Calças","Botas","Cinto","Luvas"]
 static func original(actor:MeshInstance3D)->Mesh:
 	return actor.get_meta("equipment_original_mesh",actor.mesh) as Mesh
 
@@ -57,10 +57,12 @@ static func apply(actor:MeshInstance3D,holder:Node3D,data:Array,enabled:bool)->v
 	var base:=original(actor) as ArrayMesh
 	if not base:return
 	var signatures:Array=[]
+	var closed_gloves:=false
 	if enabled:
 		for child in holder.get_children():
 			if child.has_meta("stuffin3d_asset") and child.get_meta("slot","") in COVERED:
 				signatures.append(child.get_meta("signature",""))
+				if child.get_meta("slot","")=="Luvas":closed_gloves=true
 	signatures.sort()
 	var signature:=JSON.stringify(signatures)
 	if actor.get_meta("equipment_occlusion_signature","")==signature:return
@@ -95,8 +97,12 @@ static func apply(actor:MeshInstance3D,holder:Node3D,data:Array,enabled:bool)->v
 			var names:PackedStringArray=data[i].names
 			if names.size()==v.size():
 				for k in v.size():
-					# No face, neck, shoulders, hands or hooves are hidden.
+					# Full closed gauntlets replace the hand surface, including
+					# fingers; the forearm and wrist seam remain intact.
 					var part:=names[k].trim_prefix("Left").trim_prefix("Right")
+					if part=="Hand" and closed_gloves:
+						flags[k]=1
+						continue
 					if part not in ["Hips","Spine","Chest","UpperChest","UpperLeg","LowerLeg"]:continue
 					if covered(v[k],normals[k].normalized(),size,height,cover):flags[k]=1
 		var out:=PackedInt32Array()
