@@ -1,6 +1,7 @@
 extends MeshInstance3D
-## Cape follows the shoulder line and a collision envelope built from the
-## equipped body/plate geometry. Only a small sampled cloud is posed per tick.
+## The attachment is real skinning to the upper chest. Geometry is authored
+## in bind space, so the top remains fixed even between animation/render ticks.
+## Only the free lower rows respond to smoothed horizontal travel.
 const Shared=preload("res://scripts/characters/shared_animations.gd")
 var rig:Skeleton3D
 var chest:=-1
@@ -17,23 +18,36 @@ var last_world:=Vector3.ZERO
 var initialized:=false
 var flow:=0.0
 var sway:=0.0
-var cloth_deflection:=PackedVector3Array()
-var cloth_velocity:=PackedVector3Array()
-var elapsed:=0.0
+var rest_profile:=PackedFloat32Array()
+var rest_centers:=PackedVector3Array()
+var bind_index:=-1
+var rest_to_mesh:=Transform3D.IDENTITY
+var last_flow:=-1.0
+var last_sway:=-1.0
 var obstacles:Dictionary={}
 var obstacle_signature:=""
-var previous_profile:=PackedFloat32Array()
 var anchor_local:=Vector3.ZERO
 var anchor_ready:=false
 var pinned_rows:=PackedVector3Array()
 var length_ratio:=0.54
 const ROWS:=18
 const COLS:=13
+const PIN_ROWS:=4
 
-func setup(skeleton_ref:Skeleton3D,chest_bone:int,hip_bone:int,knee_l:int,knee_r:int,body_height:float,cape_width:float,back_dir:Vector3,material_ref:Material,color:Color,cape_length:float=0.54)->void:
+func setup(skeleton_ref:Skeleton3D,chest_bone:int,hip_bone:int,knee_l:int,knee_r:int,body_height:float,cape_width:float,back_dir:Vector3,material_ref:Material,color:Color,cape_length:float,actor:MeshInstance3D)->void:
 	rig=skeleton_ref;chest=chest_bone;hips=hip_bone;left_knee=knee_l;right_knee=knee_r
 	height=body_height;width=cape_width;back=back_dir;mat=material_ref;col=color;length_ratio=cape_length
 	rest_center=rig.get_bone_global_rest(chest).origin
+	skin=actor.skin
+	skeleton=get_path_to(rig)
+	for i in skin.get_bind_count():
+		var b:=skin.get_bind_bone(i)
+		if b<0:b=rig.find_bone(skin.get_bind_name(i))
+		if b==chest:bind_index=i;break
+	if bind_index>=0:
+		rest_to_mesh=(rig.get_bone_global_rest(chest)*skin.get_bind_pose(bind_index)).affine_inverse()
+	# The geometry is not regenerated from current bone poses. GPU skinning
+	# follows the upper torso on every rendered frame without a one-frame lag.
 	_rebuild(0.0)
 
 func _add_point(b:int,p:Vector3)->void:
@@ -56,7 +70,7 @@ func set_obstacles(actor:MeshInstance3D,holder:Node3D,data:Array)->void:
 	if signature==obstacle_signature:return
 	obstacle_signature=signature
 	obstacles.clear()
-	previous_profile.clear()
+	rest_profile.clear()
 	var names:Dictionary={}
 	for d in data:
 		for i in d.vertices.size():
@@ -122,117 +136,96 @@ func set_obstacles(actor:MeshInstance3D,holder:Node3D,data:Array)->void:
 			pinned_rows.append(rest_inv*desired)
 	anchor_local=pinned_rows[int(COLS/2.0)]
 	anchor_ready=true
+	_build_rest_profile()
+	last_flow=-1.0;last_sway=-1.0
 	_rebuild(0.0)
 
 func _process(dt:float)->void:
 	if not is_instance_valid(rig) or not is_visible_in_tree():return
-	elapsed+=dt
-	if elapsed<1.0/30.0:return
-	var step:=minf(elapsed,0.1);elapsed=0.0
-	_rebuild(step)
+	_rebuild(dt)
 
-func _point(bone:int,fallback:Vector3)->Vector3:
-	return rig.get_bone_global_pose(bone).origin if bone>=0 else fallback
+func _rest_point(bone:int,fallback:Vector3)->Vector3:
+	return rig.get_bone_global_rest(bone).origin if bone>=0 else fallback
+
+func _build_rest_profile()->void:
+	var chest_rest:=rig.get_bone_global_rest(chest)
+	var upper:=chest_rest*anchor_local if anchor_ready else rest_center+Vector3.UP*height*0.079+back*height*0.08
+	var pelvis:=_rest_point(hips,upper-Vector3.UP*height*0.27)
+	var knees:=(_rest_point(left_knee,pelvis-Vector3.UP*height*0.22)+_rest_point(right_knee,pelvis-Vector3.UP*height*0.22))*0.5
+	rest_centers.clear();rest_profile.clear()
+	for row in ROWS:
+		var t:=float(row)/(ROWS-1)
+		var center:=upper.lerp(pelvis,t) if length_ratio<0.35 else upper.lerp(pelvis,t).lerp(pelvis.lerp(knees,t),t)
+		center.y=upper.y-height*length_ratio*t
+		rest_centers.append(center)
+		rest_profile.append(center.dot(back)+height*(0.012+0.019*t))
+	# Static collision envelope: no discrete moving max against each animated
+	# shoulder/hip point, which previously pushed the cloth up and down.
+	for bone in obstacles:
+		var pose:=rig.get_bone_global_rest(bone)
+		for local in obstacles[bone].values():
+			var p:Vector3=pose*local
+			var rowf:float=(upper.y-p.y)/maxf(0.001,upper.y-rest_centers[-1].y)*float(ROWS-1)
+			var center_row:=roundi(rowf)
+			for row in range(maxi(2,center_row-1),mini(ROWS,center_row+2)):
+				var t:=float(row)/(ROWS-1)
+				if absf(p.y-rest_centers[row].y)>height*0.033:continue
+				if absf(p.x-rest_centers[row].x)>width*(0.80+t*0.30)+height*0.012:continue
+				rest_profile[row]=maxf(rest_profile[row],p.dot(back)+height*(0.006+0.006*t))
+	var smooth:=rest_profile.duplicate()
+	for iteration in 14:
+		var next:=smooth.duplicate()
+		for row in range(1,ROWS-1):
+			next[row]=maxf(rest_profile[row],(smooth[row-1]+smooth[row+1])*0.5)
+		smooth=next
+	smooth[0]=upper.dot(back)
+	if pinned_rows.size()==COLS*2:smooth[1]=(chest_rest*pinned_rows[COLS+int(COLS/2.0)]).dot(back)
+	for row in range(2,4):
+		smooth[row]=maxf(rest_profile[row],lerpf(smooth[1],smooth[4],float(row-1)/3.0))
+	rest_profile=smooth
 
 func _rebuild(dt:float)->void:
-	if not is_instance_valid(rig):return
-	var chest_pose:=rig.get_bone_global_pose(chest)
-	var upper:=_point(chest,rest_center)+Vector3.UP*height*0.079
-	var top:=chest_pose*anchor_local if anchor_ready else upper+back*height*0.10
-	upper.y=top.y
-	var pelvis:=_point(hips,upper-Vector3.UP*height*0.27)
-	var knees:=(_point(left_knee,pelvis-Vector3.UP*height*0.22)+_point(right_knee,pelvis-Vector3.UP*height*0.22))*0.5
+	if not is_instance_valid(rig) or bind_index<0:return
 	var world:=rig.global_position
 	var velocity:=Vector3.ZERO
 	if initialized and dt>0.0:velocity=(world-last_world)/dt
 	last_world=world;initialized=true
-	var local_v:=rig.global_basis.inverse()*velocity
-	var speed:=Vector2(local_v.x,local_v.z).length()
-	flow=lerpf(flow,clampf(speed*0.038,0.0,0.16),minf(dt*5.0,1.0))
-	sway=lerpf(sway,clampf(-local_v.x*0.018,-0.065,0.065),minf(dt*5.0,1.0))
-	var centers:=PackedVector3Array()
-	var profile:=PackedFloat32Array()
-	for row in ROWS:
-		var t:=float(row)/(ROWS-1)
-		var center:Vector3
-		# A continuous curve avoids a hinge at the waist.
-		center=upper.lerp(pelvis,t) if length_ratio<0.35 else upper.lerp(pelvis,t).lerp(pelvis.lerp(knees,t),t)
-		center.y=upper.y-height*length_ratio*t
-		centers.append(center)
-		profile.append(center.dot(back)+height*(0.032+0.019*t))
-	# Pose the obstacle cloud once. Each point contributes to neighboring
-	# rows, covering plate thickness and seams between sampled vertices.
-	for bone in obstacles:
-		var pose:=rig.get_bone_global_pose(bone)
-		for local in obstacles[bone].values():
-			var p:Vector3=pose*local
-			var rowf:float=(upper.y-p.y)/maxf(0.001,upper.y-centers[-1].y)*float(ROWS-1)
-			var center_row:=roundi(rowf)
-			for row in range(maxi(2,center_row-1),mini(ROWS,center_row+2)):
-				var t:=float(row)/(ROWS-1)
-				if absf(p.y-centers[row].y)>height*0.033:continue
-				if absf(p.x-centers[row].x)>width*(0.80+t*0.30)+height*0.012:continue
-				profile[row]=maxf(profile[row],p.dot(back)+height*(0.005+0.009*t))
-	# Build a smooth outward envelope above the actual hard obstacles.
-	# Iterative outward-only smoothing bridges gaps around belt and knees
-	# without creating a zigzag profile from each individual plate.
-	var smooth:=profile.duplicate()
-	for iteration in 14:
-		var next:=smooth.duplicate()
-		for row in range(1,ROWS-1):
-			next[row]=maxf(profile[row],(smooth[row-1]+smooth[row+1])*0.5)
-		smooth=next
-	for row in range(1,ROWS):
-		smooth[row]=maxf(smooth[row],smooth[row-1]-height*0.019)
-	for row in range(ROWS-2,0,-1):
-		smooth[row]=maxf(smooth[row],smooth[row+1]-height*0.019)
-	# Top is fixed to the bone; the lower cloth alone reacts to obstacles.
-	smooth[0]=top.dot(back)
-	if pinned_rows.size()==COLS*2:smooth[1]=(chest_pose*pinned_rows[COLS+int(COLS/2.0)]).dot(back)
-	for row in range(2,4):
-		var t:=float(row)/4.0
-		smooth[row]=maxf(profile[row],lerpf(smooth[0],smooth[4],smoothstep(0.0,1.0,t)))
-	if previous_profile.size()==ROWS and dt>0.0:
-		for row in range(2,ROWS):
-			smooth[row]=maxf(profile[row],lerpf(previous_profile[row],smooth[row],minf(1.0,dt*12.0)))
-	previous_profile=smooth.duplicate()
-	if cloth_deflection.size()!=ROWS:
-		cloth_deflection.resize(ROWS);cloth_velocity.resize(ROWS)
-	for row in range(2,ROWS):
-		var t:=float(row)/(ROWS-1)
-		var target:=Vector3(sway*t*t,height*flow*0.12*t*t,0)+back*(height*flow*t*t)
-		var step:=minf(dt,0.04)
-		var couple:Vector3=(cloth_deflection[row-1]-cloth_deflection[row])*6.0
-		cloth_velocity[row]+=(target-cloth_deflection[row])*step*38.0+couple*step-cloth_velocity[row]*step*8.5
-		cloth_deflection[row]+=cloth_velocity[row]*step
-		cloth_deflection[row].x=clampf(cloth_deflection[row].x,-height*0.12,height*0.12)
+	# Ignore jumps, ground bumps and stand animation entirely. There is no
+	# vertical drive and no spring/oscillator; the cloth settles monotonically.
+	var local_v:=rig.global_basis.inverse()*Vector3(velocity.x,0,velocity.z)
+	var target_flow:=clampf(maxf(0.0,-local_v.dot(back))*0.022,0.0,0.085)
+	var target_sway:=clampf(-local_v.x*0.010,-height*0.025,height*0.025)
+	var response:=1.0-exp(-maxf(dt,0.0)*5.0)
+	flow=lerpf(flow,target_flow,response)
+	sway=lerpf(sway,target_sway,response)
+	if absf(flow)<0.00005:flow=0.0
+	if absf(sway)<0.00005:sway=0.0
+	if rest_profile.size()!=ROWS:_build_rest_profile()
+	if absf(flow-last_flow)<0.00005 and absf(sway-last_sway)<0.00005 and mesh:return
+	last_flow=flow;last_sway=sway
+	var chest_rest:=rig.get_bone_global_rest(chest)
 	var st:=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var to_local:=global_transform.affine_inverse()*rig.global_transform
 	for row in ROWS:
 		var t:=float(row)/(ROWS-1)
-		var center:=centers[row]
-		center+=back*(smooth[row]-center.dot(back)+maxf(0.0,cloth_deflection[row].dot(back)))
-		center.y+=maxf(0.0,cloth_deflection[row].y)
+		var free:=smoothstep(float(PIN_ROWS-1)/(ROWS-1),1.0,t)
+		var center:=rest_centers[row]
+		center+=back*(rest_profile[row]-center.dot(back)+height*flow*free)
 		for column in COLS:
 			var u:=float(column)/(COLS-1)*2.0-1.0
-			var fold:=(1.0+cos(u*PI*2.0))*height*0.009*t
-			var p:=center+Vector3.RIGHT*(u*width*(0.80+t*0.30)+cloth_deflection[row].x)+back*fold
+			var fold:=(1.0+cos(u*PI*2.0))*height*0.007*t
+			var p:=center+Vector3.RIGHT*(u*width*(0.80+t*0.30)+sway*free)+back*fold
 			p.y+=height*0.012*t*u*u
 			if length_ratio<0.35:p.y+=height*0.065*t*t*(1.0-u*u)
-			if row<2 and pinned_rows.size()==2*COLS:
-				p=chest_pose*pinned_rows[row*COLS+column]
-			elif row==0:
-				p=top+Vector3.RIGHT*(u*width*0.80)
+			if row<2 and pinned_rows.size()==2*COLS:p=chest_rest*pinned_rows[row*COLS+column]
+			st.set_bones(PackedInt32Array([bind_index,0,0,0]))
+			st.set_weights(PackedFloat32Array([1.0,0,0,0]))
 			st.set_uv(Vector2((u+1.0)*0.5,t))
-			# Folded reinforced top band visibly joins the cape to the back;
-			# the remaining cloth has a narrow stitched border.
-			var tint:=col.lightened(0.19) if row==0 else (col.darkened(0.24) if row==1 or column in [0,COLS-1] or row==ROWS-1 else col)
+			var tint:=col.lightened(0.12) if row==0 else (col.darkened(0.20) if row==1 or column in [0,COLS-1] or row==ROWS-1 else col)
 			st.set_color(tint)
-			st.add_vertex(to_local*p)
+			st.add_vertex(rest_to_mesh*p)
 	for row in ROWS-1:
 		for column in COLS-1:
 			var i:=row*COLS+column
 			for index in [i,i+COLS,i+1,i+1,i+COLS,i+COLS+1]:st.add_index(index)
 	st.generate_normals();st.generate_tangents();st.set_material(mat)
-	var cloth:=st.commit()
-	mesh=cloth
+	mesh=st.commit()
