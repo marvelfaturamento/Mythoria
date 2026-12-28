@@ -1753,11 +1753,12 @@ func play():
 	notice = centered(240,563,800,"Explore a floresta. Siga a estrada do leste para outras cidades." if forest else "Siga a trilha até o portão.",18,"ffffff")
 	txt(23,613,"Botão direito    Atacar / Interagir",16,"ffdd99")
 	txt(23,645,"W/S   Mover     A/D   Girar     Q/E   Lado\nShift   Andar      R   Correr     Espaço   Pular",14)
-	var help = txt(830,535,"Defesa automática     T   Chuva\nEsc   Parar      F4   Trocar herói\nArraste com o mouse para girar",14)
+	var help = txt(830,535,"Defesa automática     T   Chuva\nZ   Guardar / Sacar      Esc   Parar\nF4   Trocar herói\nArraste com o mouse para girar",14)
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	help.size.x = 424
 	bag_items.clear()
 	equipped_items.clear()
+	weapons_sheathed=false
 	coins = 0
 	bag_sizes = [16,0,0,0,0]
 	bag_page = -1
@@ -1846,6 +1847,11 @@ func _input(e):
 			KEY_J: interact_city_quest()
 			KEY_M: show_mining_materials()
 			KEY_C: toggle_items("equip")
+			KEY_Z:
+				if respawn_time<=0 and action_time<=0 and casting_slot<0:
+					set_weapons_sheathed(not weapons_sheathed)
+					if weapons_sheathed:combat_target=null;combat_time=0.0
+					get_viewport().set_input_as_handled()
 			KEY_B:
 				bag_page = -1
 				bag_search = ""
@@ -1886,6 +1892,7 @@ const RARITY_NAMES = ["Inferior","Comum","Incomum","Raro","Épico","Lendário","
 const RARITY_COLORS = ["999999","ffffff","45db63","459cff","c76bff","ff9b39","ff4545"]
 var bag_items: Array = []
 var equipped_items: Dictionary = {}
+var weapons_sheathed := false
 var coins = 0
 var bag_page = -1
 var bag_search := ""
@@ -2150,7 +2157,13 @@ func select_bag(index: int):
 
 func refresh_equipment_visuals():
 	if is_instance_valid(hero) and not menu:
-		EquipmentVisuals.apply(hero,equipped_items,ARMOR_TYPES[selected_class],GameState.selected_race)
+		EquipmentVisuals.apply(hero,equipped_items,ARMOR_TYPES[selected_class],GameState.selected_race,weapons_sheathed)
+
+func set_weapons_sheathed(value:bool,show_message:bool=true):
+	weapons_sheathed=value
+	if is_instance_valid(hero):
+		EquipmentVisuals.set_weapons_sheathed(hero,value)
+	if show_message and is_instance_valid(notice):notice.text="Armas guardadas • Z para sacar" if value else "Armas em mãos • Z para guardar"
 
 func unequip_item(slot: String):
 	if not equipped_items.has(slot) or bag_used()>=bag_capacity(): return
@@ -2290,6 +2303,7 @@ func basic_attack():
 		notice.text = "Aproxime-se para atacar."
 		return
 	var victim=victims[0]
+	if weapons_sheathed:set_weapons_sheathed(false,false)
 	face_enemy(victim)
 	var ranged:=has_bow()
 	melee_cd = 1.05 if ranged else 0.72
@@ -2499,6 +2513,7 @@ func cast(i, charged := false, target = null):
 			return
 		_start_cast(i,victims[0] if not victims.is_empty() and mode not in ["area","melee_area","ranged_area"] else null)
 		return
+	if weapons_sheathed and mode in ["melee","melee_area","dash","ranged","ranged_area"]:set_weapons_sheathed(false,false)
 	cd[i] = float(spec[Skills.COOLDOWN])
 	mp -= cost
 	var melee := mode in ["melee","melee_area","dash"]
@@ -3099,6 +3114,7 @@ func select_mob(m: Dictionary,attack: bool):
 	selected_npc={}
 	selected_target=m
 	if attack:
+		if weapons_sheathed:set_weapons_sheathed(false,false)
 		combat_target=m
 		combat_time=12.0
 		face_enemy(m)
