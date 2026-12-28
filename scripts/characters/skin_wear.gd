@@ -1,4 +1,5 @@
 extends RefCounted
+const ElfFit=preload("res://scripts/characters/elf_body_fit.gd")
 ## Derive a smooth fitted garment surface from the skinned body. The covered
 ## skin is replaced, not drawn under the clothing. Keep the existing rig.
 const Catalog=preload("res://scripts/characters/item_catalog.gd")
@@ -140,7 +141,7 @@ static func compact_fields(arrays:Array,selected:PackedInt32Array,count:int)->Ar
 		result[field]=dest
 	return result
 
-static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionary,style:String,race:String,hips:Vector3,forward:float,slots:Array,closed_helm:bool=false,elf_shell:bool=false,elf_pants:bool=false,elf_boots:bool=false)->void:
+static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionary,style:String,race:String,hips:Vector3,forward:float,slots:Array,closed_helm:bool=false,elf_shell:bool=false,elf_pants:bool=false,elf_boots:bool=false,elf_boot_top:float=0.352)->void:
 	if items.has("Calças") and not items.has("Cinto"):
 		items=items.duplicate()
 		items["Cinto"]=items["Calças"].duplicate()
@@ -148,7 +149,7 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 	var sigs:Array=[]
 	for slot in PAINTED:
 		if items.has(slot):sigs.append([slot,items[slot]])
-	var signature:=JSON.stringify(["fitted_v19",style,race,sigs,closed_helm,elf_shell,elf_pants,elf_boots])
+	var signature:=JSON.stringify(["fitted_v20",style,race,sigs,closed_helm,elf_shell,elf_pants,elf_boots,elf_boot_top])
 	if actor.get_meta("skin_wear_signature","")==signature:return
 	if not base:return
 	var blend_values:=PackedFloat32Array()
@@ -185,6 +186,10 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 			continue
 		var d:Dictionary=by_surface[i]
 		var idx:PackedInt32Array=d.indices
+		var tunic_dist:=PackedFloat32Array()
+		var pants_dist:=PackedFloat32Array()
+		if elf_shell:tunic_dist=ElfFit.distances(d,"torso",Catalog.sleeve_mode(items.get("Peitoral",items.get("Camisa",{})))=="long",elf_boots)
+		if elf_pants:pants_dist=ElfFit.distances(d,"pants",false,elf_boots)
 		var buckets:Dictionary={"":PackedInt32Array()}
 		for slot in PAINTED:
 			if items.has(slot):buckets[slot]=PackedInt32Array()
@@ -199,32 +204,21 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 			if covered>=2:
 				hidden+=1
 				continue
-			if elf_shell:
-				# The opaque outer layer replaces the original fused top/skin
-				# in its interior. Preserve sleeves, collar and exposed waist.
-				var inside:=0
-				for v in [a,b,c]:
-					var p:Vector3=d.to_rig*d.vertices[v]
-					if p.y>hips.y-d.height*0.003 and p.y<d.limits.Neck.y-d.height*0.021 and absf(p.x-hips.x)<d.height*0.093 and not (d.hair[v] and d.names[v]=="Head"):
-						inside+=1
-				if inside>=2:
-					hidden_torso+=1
-					continue
-			if elf_pants or elf_boots:
-				var scale:float=d.height/1.716336
+			if elf_shell and minf(tunic_dist[a],minf(tunic_dist[b],tunic_dist[c]))>=0:
+				hidden_torso+=1
+				continue
+			if elf_boots:
 				var boot_votes:=0
-				var pants_votes:=0
 				for v in [a,b,c]:
 					var p:Vector3=d.to_rig*d.vertices[v]
-					if absf(p.x)>0.285*scale or anatomy(d.names[v]) in ["Hand","LowerArm","UpperArm","Shoulder"]:continue
-					if elf_boots and p.y<0.352*scale:boot_votes+=1
-					if elf_pants and p.y<=1.107*scale and p.y>= (0.28 if elf_boots else 0.108)*scale:pants_votes+=1
+					if anatomy(d.names[v]) in ["Foot","Toes","LowerLeg"] and p.y<elf_boot_top*d.height/1.716336:boot_votes+=1
 				if boot_votes>=2:
 					hidden_boots+=1
 					continue
-				if pants_votes>=2:
-					hidden_pants+=1
-					continue
+			if elf_pants and minf(pants_dist[a],minf(pants_dist[b],pants_dist[c]))>=0:
+				hidden_pants+=1
+				continue
+
 
 			var hoof_face:=false
 			for v in [a,b,c]:
@@ -234,7 +228,7 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 					if anatomy(d.names[v]) in ["Foot","Toes"]:hoof_face=true
 			if not hoof_face:
 				for slot in PAINTED:
-					if not buckets.has(slot) or (slot=="Botas" and (race in DIGITIGRADE or elf_boots)) or (elf_pants and slot in ["Calças","Cinto"]):continue
+					if not buckets.has(slot) or (slot=="Botas" and (race in DIGITIGRADE or elf_boots)) or (elf_pants and slot in ["Calças","Cinto"]) or (elf_shell and slot in ["Camisa","Peitoral"]):continue
 					var bit:=1<<slots.find(slot)
 					if slot in ["Peitoral","Camisa"]:
 						var short_cut:=Catalog.sleeve_mode(items[slot])=="short"
