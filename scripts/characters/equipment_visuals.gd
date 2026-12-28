@@ -46,7 +46,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 		if slot not in SLOTS and slot not in WEAPONS and slot!="Capa": continue
 		var item=items[slot]
 		if not item is Dictionary: continue
-		keys[slot]=JSON.stringify(["tailored_v17",armor_type,race,item,items.get("Luvas",{}) if slot=="Munhequeiras" else ([items.get("Cinto",{}),items.get("Peitoral",{})] if slot=="Calças" else (items.get("Peitoral",{}) if slot=="Camisa" else {}))])
+		keys[slot]=JSON.stringify(["tailored_v18",armor_type,race,item,items.get("Luvas",{}) if slot=="Munhequeiras" else ([items.get("Cinto",{}),items.get("Peitoral",{}),items.get("Botas",{})] if slot=="Calças" else (items.get("Peitoral",{}) if slot=="Camisa" else {}))])
 	for group in [holder,attachments]:
 		for child in group.get_children():
 			var slot: String=child.get_meta("slot","")
@@ -78,9 +78,9 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 				"Camisa":
 					if race=="elfa_noturna" and not items.has("Peitoral"):
 						piece=preload("res://scripts/characters/elf_tunic.gd").make(rig,actor,holder,data,item,slot,armor_type)
-				"Calças","Tabardo":
-					# Cloth and flexible belt are surfaces of the original skinned
-					# body; no standalone sleeve, vest or waist ring.
+				"Calças":
+					if race=="elfa_noturna":piece=preload("res://scripts/characters/elf_pants.gd").make(rig,actor,holder,data,item,armor_type,items.has("Botas"))
+				"Tabardo":
 					pass
 				"Colar","Amuleto 1","Amuleto 2","Anel 1","Anel 2":
 					# Accessories retain their stats and icon. Never wrap a
@@ -92,12 +92,6 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 					if race=="elfa_noturna":
 						piece=preload("res://scripts/characters/elf_boots.gd").make(rig,actor,holder,data,item,armor_type)
 						if not piece:piece=fitted(rig,actor,holder,data,slot,item,armor_type,race)
-						if piece and armor_type=="Placas":
-							var plates:=Stuffin.fit(rig,actor,holder,data,slot,item,armor_type,race,mask(slot))
-							if plates:
-								plates.reparent(piece,false)
-								plates.skeleton=plates.get_path_to(rig)
-								piece.set_meta("original_boot_plates",true)
 					if not piece:piece=Shapes.make(rig,actor,holder,data,slot,item,armor_type,race)
 					if not piece:piece=fitted(rig,actor,holder,data,slot,item,armor_type,race,false,false,"greave_only")
 				"Ombreiras","Cinto":
@@ -125,12 +119,16 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 	var forward:=1.0 if at(rig,"LeftToes",Vector3.BACK).z>=at(rig,"LeftFoot",Vector3.ZERO).z else -1.0
 	var closed:=false
 	var elf_shell:=false
+	var elf_pants:=false
+	var elf_boots:=false
 	for part in holder.get_children():
 		if part.get_meta("opaque_tunic",false):elf_shell=true
+		if part.get_meta("elf_replacement_pants",false):elf_pants=true
+		if part.get_meta("elf_replacement_boots",false):elf_boots=true
 		if part.get_meta("slot","")=="Capacete":closed=part.get_meta("closed_helm",false)
 	var garment_hips:=at(rig,"Hips",Vector3.ZERO)
 	if race=="elfa_noturna" and not data.is_empty():garment_hips.y+=float(data[0].height)*0.060
-	SkinWear.apply(actor,Occlusion.original(actor) as ArrayMesh,data,items,armor_type,race,garment_hips,forward,SLOTS,closed,elf_shell)
+	SkinWear.apply(actor,Occlusion.original(actor) as ArrayMesh,data,items,armor_type,race,garment_hips,forward,SLOTS,closed,elf_shell,elf_pants,elf_boots)
 	for part in holder.get_children():
 		if part.get_meta("dynamic_cape",false):part.set_obstacles(actor,holder,data)
 
