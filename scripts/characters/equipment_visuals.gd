@@ -46,7 +46,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 		if slot not in SLOTS and slot not in WEAPONS and slot!="Capa": continue
 		var item=items[slot]
 		if not item is Dictionary: continue
-		keys[slot]=JSON.stringify(["tailored_v13",armor_type,race,item,items.get("Luvas",{}) if slot=="Munhequeiras" else ([items.get("Cinto",{}),items.get("Peitoral",{})] if slot=="Calças" else (items.get("Peitoral",{}) if slot=="Camisa" else {}))])
+		keys[slot]=JSON.stringify(["tailored_v14",armor_type,race,item,items.get("Luvas",{}) if slot=="Munhequeiras" else ([items.get("Cinto",{}),items.get("Peitoral",{})] if slot=="Calças" else (items.get("Peitoral",{}) if slot=="Camisa" else {}))])
 	for group in [holder,attachments]:
 		for child in group.get_children():
 			var slot: String=child.get_meta("slot","")
@@ -84,12 +84,15 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 				"Luvas","Munhequeiras":
 					piece=Shapes.make(rig,actor,holder,data,slot,items.get("Luvas",item) if slot=="Munhequeiras" else item,armor_type,race)
 				"Botas":
-					piece=Shapes.make(rig,actor,holder,data,slot,item,armor_type,race)
+					if race=="elfa_noturna":
+						piece=Stuffin.fit(rig,actor,holder,data,slot,item,armor_type,race,mask(slot))
+						if not piece:piece=fitted(rig,actor,holder,data,slot,item,armor_type,race)
+					if not piece:piece=Shapes.make(rig,actor,holder,data,slot,item,armor_type,race)
 					if not piece:piece=fitted(rig,actor,holder,data,slot,item,armor_type,race,false,false,"greave_only")
 				"Ombreiras","Cinto":
 					piece=Shapes.make(rig,actor,holder,data,slot,item,armor_type,race)
 				"Capacete":
-					piece=Shapes.make(rig,actor,holder,data,slot,item,armor_type,race) if item.get("helmet_mode","")=="open" or (race!="kitsune" and item.has("helmet_mode")) else Stuffin.fit(rig,actor,holder,data,slot,item,armor_type,race,mask(slot))
+					piece=Shapes.make(rig,actor,holder,data,slot,item,armor_type,race) if item.get("helmet_mode","")=="open" or (race not in ["kitsune","elfa_noturna"] and item.has("helmet_mode")) else Stuffin.fit(rig,actor,holder,data,slot,item,armor_type,race,mask(slot))
 					if not piece:piece=Shapes.make(rig,actor,holder,data,slot,item,armor_type,race)
 					if piece and piece.get_meta("closed_helm",false):helmet_guard(piece,rig,actor,data,item,armor_type)
 				"Capa":
@@ -117,7 +120,9 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 	var closed:=false
 	for part in holder.get_children():
 		if part.get_meta("slot","")=="Capacete":closed=part.get_meta("closed_helm",false)
-	SkinWear.apply(actor,Occlusion.original(actor) as ArrayMesh,data,items,armor_type,race,at(rig,"Hips",Vector3.ZERO),forward,SLOTS,closed)
+	var garment_hips:=at(rig,"Hips",Vector3.ZERO)
+	if race=="elfa_noturna" and not data.is_empty():garment_hips.y+=float(data[0].height)*0.060
+	SkinWear.apply(actor,Occlusion.original(actor) as ArrayMesh,data,items,armor_type,race,garment_hips,forward,SLOTS,closed)
 	for part in holder.get_children():
 		if part.get_meta("dynamic_cape",false):part.set_obstacles(actor,holder,data)
 
@@ -202,6 +207,7 @@ static func geometry(rig: Skeleton3D,actor: MeshInstance3D,race:String="") -> Ar
 			found=true
 	var hips:=at(rig,"Hips",Vector3.UP)
 	var height:=maxf(0.1,at(rig,"Head",hips+Vector3.UP*0.6).y-at(rig,"LeftFoot",Vector3.ZERO).y)*1.16
+	if race=="elfa_noturna":hips.y+=height*0.060
 	var limits:Dictionary={"Head":at(rig,"Head",hips+Vector3.UP*height*0.4),"Neck":at(rig,"Neck",hips+Vector3.UP*height*0.30)}
 	for side in ["Left","Right"]:
 		for part in ["UpperArm","LowerArm","Hand","LowerLeg","Foot"]:
@@ -234,6 +240,14 @@ static func geometry(rig: Skeleton3D,actor: MeshInstance3D,race:String="") -> Ar
 		var names:=PackedStringArray()
 		var masks:=PackedInt32Array()
 		masks.resize(verts.size())
+		var hair:=PackedByteArray();hair.resize(verts.size())
+		var texture:Image
+		var uv:PackedVector2Array=a[Mesh.ARRAY_TEX_UV] if a[Mesh.ARRAY_TEX_UV]!=null else PackedVector2Array()
+		if race=="elfa_noturna" and body.surface_get_material(i) is StandardMaterial3D:
+			var m:=body.surface_get_material(i) as StandardMaterial3D
+			if m.albedo_texture:
+				texture=m.albedo_texture.get_image()
+				if texture and texture.is_compressed():texture.decompress()
 		var protected:=PackedByteArray();protected.resize(verts.size())
 		var tail_regions:Dictionary=actor.get_meta("tail_region_masks",{})
 		var tail_region:PackedByteArray=tail_regions.get(i,PackedByteArray())
@@ -252,10 +266,12 @@ static func geometry(rig: Skeleton3D,actor: MeshInstance3D,race:String="") -> Ar
 			if principal>=0:
 				var p:Vector3=to_rig*verts[v]
 				var name:String=bind_names[principal]
+				if race=="elfa_noturna" and uv.size()==verts.size() and preload("res://scripts/characters/elf_rig.gd").is_hair(p,uv[v],texture,height*1.8/1.716336):
+					hair[v]=1;protected[v]=1
 				if protected[v] or name=="Tail" or (race in ["kitsune","lupareo","felino","dragonide"] and (name=="Hips" or name.ends_with("UpperLeg")) and (p.z-hips.z)*forward_sign < -height*0.135):
 					protected[v]=1
 				else:masks[v]=vertex_mask(name,p,rig,hips,height,limits)
-		result.append({"surface":i,"vertices":verts,"normals":normals,"joints":joints,"weights":weights,"stride":stride,"indices":indices,"masks":masks,"height":height,"names":names,"protected":protected,"to_rig":to_rig,"limits":limits})
+		result.append({"surface":i,"vertices":verts,"normals":normals,"joints":joints,"weights":weights,"stride":stride,"indices":indices,"masks":masks,"height":height,"names":names,"protected":protected,"hair":hair,"to_rig":to_rig,"limits":limits})
 	return result
 
 static func material(slot: String,item: Dictionary,style: String,height: float=1.8) -> StandardMaterial3D:
@@ -556,7 +572,7 @@ static func cape(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,item:Dictiona
 	var mat:=material("Capa",item,style)
 	mat.disable_receive_shadows=true
 	mat.roughness=0.93
-	n.setup(rig,chest,hips,bone(rig,"LeftLowerLeg"),bone(rig,"RightLowerLeg"),height,width,back,mat,garment_color("Capa",style,clampi(int(item.get("rarity",1)),0,PALETTES.size()-1)),0.32 if race=="kitsune" else 0.54,actor)
+	n.setup(rig,chest,hips,bone(rig,"LeftLowerLeg"),bone(rig,"RightLowerLeg"),height,width,back,mat,garment_color("Capa",style,clampi(int(item.get("rarity",1)),0,PALETTES.size()-1)),0.32 if race=="kitsune" else 0.54,actor,race=="elfa_noturna")
 	n.custom_aabb=actor.custom_aabb
 	n.set_meta("dynamic_cape",true)
 	return n
