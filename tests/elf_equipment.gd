@@ -23,6 +23,9 @@ func run():
 	assert(active.Capacete.get_meta("closed_helm",false))
 	assert(active.Botas.mesh.get_aabb().size.x<0.61)
 	assert(active.Botas.get_meta("elf_closed_boots",false))
+	assert(active.Botas.get_meta("original_boot_plates",false))
+	assert(active.Peitoral.get_meta("opaque_tunic",false))
+	assert(model.model_mesh.get_meta("hidden_torso_triangles",0)>0)
 	assert(not active.Capacete.get_meta("flexible_panel",false))
 	assert(active.Capacete.mesh.get_aabb().size.y>0.30)
 	var bow:Node3D
@@ -33,6 +36,12 @@ func run():
 	var left_hand:=Visual.bone(model.skeleton,"LeftHand")
 	var bow_rest:Transform3D=model.skeleton.get_bone_global_rest(left_hand)*bow.get_child(0).transform
 	assert((bow_rest*Vector3(0,0,0.18)).distance_to(left_palm.center)<0.001)
+	Visual.set_weapons_sheathed(model,true)
+	assert(bow.get_meta("sheathed",false))
+	assert(bow.bone_name==model.skeleton.get_bone_name(Visual.bone(model.skeleton,"UpperChest")))
+	assert(model.skeleton.get_node("EquipmentGrip").grip_sides.is_empty())
+	Visual.set_weapons_sheathed(model,false)
+	assert(bow.bone_name==model.skeleton.get_bone_name(left_hand))
 	var cape=active.Capa;assert(cape.bind_index>=0 and cape.hip_bind>=0)
 	var arr:Array=cape.mesh.surface_get_arrays(0)
 	for i in range(0,13*4*4,4):assert(arr[Mesh.ARRAY_WEIGHTS][i]==1.0)
@@ -54,7 +63,7 @@ func run():
 	var after:=model.skeleton.get_bone_global_pose(f).origin.distance_to(palm.center)
 	assert(after<before*0.8)
 	print("RUN_SOURCE ",model._names[&"Run"]," ",model.anim.get_animation(model._names[&"Run"]).length)
-	assert(model.anim.get_animation(model._names[&"Run"]).length==model.anim.get_animation(model._names[&"Backpedal"]).length)
+	assert(model.anim.get_animation(model._names[&"Walk"]).length==model.anim.get_animation(model._names[&"Backpedal"]).length)
 	for state in [&"Run",&"Backpedal"]:
 		model.anim.play(model._names[state],0.0);model.anim.advance(0)
 		var start_foot:=model.skeleton.get_bone_global_pose(Visual.bone(model.skeleton,"LeftFoot")).origin
@@ -65,6 +74,29 @@ func run():
 			excursion=maxf(excursion,model.skeleton.get_bone_global_pose(Visual.bone(model.skeleton,"LeftFoot")).origin.distance_to(start_foot))
 			for b in model.skeleton.get_bone_count():assert(model.skeleton.get_bone_pose_scale(b).is_equal_approx(Vector3.ONE))
 		assert(excursion>0.12)
+	# Equip sword and shield, store both at the back, then restore hands.
+	items["Arma principal"]={"name":"Espada","slot":"Arma principal","weapon_key":"sword_A"}
+	items["Arma secundária"]={"name":"Escudo","slot":"Arma secundária","weapon_key":"shield_tower"}
+	items.erase("Arma à distância")
+	Visual.apply(model,items,"Placas","elfa_noturna",true)
+	var weapons:=model.skeleton.get_node("EquippedAttachments")
+	var sword:BoneAttachment3D
+	var shield:BoneAttachment3D
+	for n in weapons.get_children():
+		if n.get_meta("slot")=="Arma principal":sword=n
+		if n.get_meta("slot")=="Arma secundária":shield=n
+	assert(sword and shield and sword.bone_name==shield.bone_name)
+	var back:=Vector3.FORWARD if Visual.at(model.skeleton,"LeftToes",Vector3.BACK).z>Visual.at(model.skeleton,"LeftFoot",Vector3.ZERO).z else Vector3.BACK
+	assert(shield.get_child(0).position.dot(back)>sword.get_child(0).position.dot(back) or (model.skeleton.get_bone_global_rest(Visual.bone(model.skeleton,"UpperChest")).basis*(shield.get_child(0).position-sword.get_child(0).position)).dot(back)>0.03)
+	Visual.set_weapons_sheathed(model,false)
+	assert(sword.bone_name=="RightHand" and shield.bone_name=="LeftLowerArm")
+	Visual.update_sword_carry(model.skeleton,true,1.0)
+	var hand_basis:=model.skeleton.get_bone_global_pose(Visual.bone(model.skeleton,"RightHand")).basis
+	assert((hand_basis*sword.get_child(0).basis.y).normalized().dot(-back)>0.8)
+	items["Arma principal"]={"name":"Adaga","slot":"Arma principal","weapon_key":"dagger_A"}
+	Visual.apply(model,items,"Placas","elfa_noturna",true)
+	for n in weapons.get_children():
+		if n.get_meta("slot")=="Arma principal":assert(n.bone_name=="Hips")
 	Visual.apply(model,{},"Placas","elfa_noturna")
 	assert(model.model_mesh.mesh==original)
 	print("ELF_EQUIPMENT_OK ",before," -> ",after)
