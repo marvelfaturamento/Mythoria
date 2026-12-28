@@ -46,7 +46,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 		if slot not in SLOTS and slot not in WEAPONS and slot!="Capa": continue
 		var item=items[slot]
 		if not item is Dictionary: continue
-		keys[slot]=JSON.stringify(["tailored_v15",armor_type,race,item,items.get("Luvas",{}) if slot=="Munhequeiras" else ([items.get("Cinto",{}),items.get("Peitoral",{})] if slot=="Calças" else (items.get("Peitoral",{}) if slot=="Camisa" else {}))])
+		keys[slot]=JSON.stringify(["tailored_v16",armor_type,race,item,items.get("Luvas",{}) if slot=="Munhequeiras" else ([items.get("Cinto",{}),items.get("Peitoral",{})] if slot=="Calças" else (items.get("Peitoral",{}) if slot=="Camisa" else {}))])
 	for group in [holder,attachments]:
 		for child in group.get_children():
 			var slot: String=child.get_meta("slot","")
@@ -614,6 +614,16 @@ static func weapon_model(key:String,rarity:int)->Node3D:
 			# The rear strap sits above the centre of the shield.
 			grip.y=b.position.y+b.size.y*0.57
 			grip.z=b.position.z+b.size.z*0.32
+		elif key.begins_with("sword"):
+			# Both imported longswords are authored tip-down: the grip
+			# occupies 75–91% of their height and the crossguard is at 70%.
+			# Map the actual grip to the palm and the blade toward +Y,
+			# matching the forged fallback and shared hand attachment.
+			grip=handle_section(mesh.mesh,b,0.83)
+			var toward_blade:=handle_section(mesh.mesh,b,0.72)
+			var axis:=(toward_blade-grip).normalized()
+			var flip:=Basis(Vector3.RIGHT,PI)
+			rotation=Basis(Quaternion(flip*axis,Vector3.UP))*flip if axis.length_squared()>0.01 else flip
 		else:
 			var f:=0.20 if key.begins_with("hammer") else 0.12
 			grip=handle_section(mesh.mesh,b,f)
