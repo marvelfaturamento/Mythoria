@@ -93,7 +93,9 @@ static func install(rig:Skeleton3D,actor:MeshInstance3D)->bool:
 				var elbow:int=side_bones[side][2]
 				var part:=absf(q.x)
 				if uv.size()==verts.size() and q.y<1.57 and is_hair(q,uv[i],texture,1.8):
-					_set_weights(bones,weights,i,stride,[head_bind],[1.0])
+					var blend:=smoothstep(1.31,1.55,q.y)
+					var chest_bind:int=bind_for[torso_bones[3]]
+					_set_weights(bones,weights,i,stride,[head_bind,chest_bind],[blend,1.0-blend])
 					continue
 				if part>0.255 and q.y<1.04 and q.y>0.77:
 					var best:=INF;var winner:Dictionary={};var along:=0.0
@@ -108,23 +110,25 @@ static func install(rig:Skeleton3D,actor:MeshInstance3D)->bool:
 					var idx:=mini(1,int(floor(step)));var mix:=clampf(step-idx,0,1)
 					_set_weights(bones,weights,i,stride,[bind_for[hand],winner.binds[idx],winner.binds[idx+1]],[1.0-blend,blend*(1.0-mix),blend*mix])
 					finger_vertices+=1
-				elif part>0.15 and q.y>0.99 and q.y<1.42:
+				elif part>0.148 and q.y>0.99 and q.y<1.45 and (part>0.19 or q.z<0.045):
 					var a0:Vector3=corrected[shoulder].origin
 					var b0:Vector3=corrected[elbow].origin
 					var c0:Vector3=corrected[hand].origin
 					var upper:=Geometry3D.get_closest_point_to_segment(p,a0,b0)
 					var lower:=Geometry3D.get_closest_point_to_segment(p,b0,c0)
 					if minf(p.distance_to(upper),p.distance_to(lower))>scale*0.095:continue
-					var upper_l:=smoothstep(1.115,1.225,q.y)
+					var upper_l:=smoothstep(1.075,1.265,q.y)
 					var wrist_l:=1.0-smoothstep(0.973,1.045,q.y)
-					var shoulder_l:=smoothstep(1.325,1.415,q.y)*0.65
+					var shoulder_l:=smoothstep(1.30,1.45,q.y)*0.72
 					var clavicle:int=side_bones[side][3]
 					_set_weights(bones,weights,i,stride,[bind_for[clavicle],bind_for[shoulder],bind_for[elbow],bind_for[hand]],[upper_l*shoulder_l,upper_l*(1.0-shoulder_l),(1.0-upper_l)*(1.0-wrist_l),(1.0-upper_l)*wrist_l])
-				elif part<0.155 and q.y>0.92 and q.y<1.43:
-					var t:=clampf((q.y-0.978)/0.116,0.0,3.0)
-					var k:=mini(2,int(floor(t)));var mix:=smoothstep(0,1,t-k)
-					var b0:int=torso_bones[k];var b1:int=torso_bones[k+1]
-					_set_weights(bones,weights,i,stride,[bind_for[b0],bind_for[b1]],[1.0-mix,mix])
+				elif part<0.185 and q.y>0.92 and q.y<1.45:
+					# Match the tunic: the bust follows upper chest rather than
+					# independent clavicle and arm rotations.
+					var low:=smoothstep(1.067,1.247,q.y)
+					var upper_mix:=smoothstep(1.196,1.325,q.y)
+					var hip_mix:=1.0-smoothstep(0.93,1.066,q.y)
+					_set_weights(bones,weights,i,stride,[bind_for[torso_bones[0]],bind_for[torso_bones[1]],bind_for[torso_bones[2]],bind_for[torso_bones[3]]],[hip_mix,(1.0-hip_mix)*(1.0-low),(1.0-hip_mix)*low*(1.0-upper_mix),(1.0-hip_mix)*low*upper_mix])
 			_weld_weights(verts,bones,weights,stride)
 			a[Mesh.ARRAY_BONES]=bones;a[Mesh.ARRAY_WEIGHTS]=weights
 		out.add_surface_from_arrays(source.surface_get_primitive_type(surf),a,source.surface_get_blend_shape_arrays(surf),{},source.surface_get_format(surf)&Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
