@@ -149,7 +149,7 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 	var sigs:Array=[]
 	for slot in PAINTED:
 		if items.has(slot):sigs.append([slot,items[slot]])
-	var signature:=JSON.stringify(["fitted_v20",style,race,sigs,closed_helm,elf_shell,elf_pants,elf_boots,elf_boot_top])
+	var signature:=JSON.stringify(["fitted_v22",style,race,sigs,closed_helm,elf_shell,elf_pants,elf_boots,elf_boot_top])
 	if actor.get_meta("skin_wear_signature","")==signature:return
 	if not base:return
 	var blend_values:=PackedFloat32Array()
@@ -204,7 +204,7 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 			if covered>=2:
 				hidden+=1
 				continue
-			if elf_shell and minf(tunic_dist[a],minf(tunic_dist[b],tunic_dist[c]))>=0:
+			if elf_shell and int(tunic_dist[a]>=0)+int(tunic_dist[b]>=0)+int(tunic_dist[c]>=0)>=2:
 				hidden_torso+=1
 				continue
 			if elf_boots:
@@ -215,7 +215,7 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 				if boot_votes>=2:
 					hidden_boots+=1
 					continue
-			if elf_pants and minf(pants_dist[a],minf(pants_dist[b],pants_dist[c]))>=0:
+			if elf_pants and int(pants_dist[a]>=0)+int(pants_dist[b]>=0)+int(pants_dist[c]>=0)>=2:
 				hidden_pants+=1
 				continue
 

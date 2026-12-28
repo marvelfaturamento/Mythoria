@@ -94,3 +94,27 @@ static func projectile(parent: Node3D,origin: Vector3,dest: Vector3,color: Color
 	,0.0,1.40,duration*1.40)
 	tw.tween_callback(effect.queue_free)
 	return effect
+
+
+## A layered, continuously changing flame, not a hard sphere of light.
+static func flame(parent:Node3D,color:Color,diameter:float,embers:bool=true)->Node3D:
+	var effect:=Node3D.new();effect.name="OrganicFlame";parent.add_child(effect)
+	for i in 3:
+		var quad:=QuadMesh.new();quad.size=Vector2(diameter*(1.0-i*0.13),diameter*(1.65+i*0.38))
+		var layer:=MeshInstance3D.new();layer.mesh=quad;layer.position=Vector3((i-1)*diameter*0.11,diameter*(0.28+i*0.12),0)
+		layer.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var shader:=ShaderMaterial.new();shader.shader=preload("res://scripts/effects/organic_flame.gdshader")
+		shader.set_shader_parameter("tint",color.lerp(Color.WHITE,i*0.17));shader.set_shader_parameter("phase",float(i)*3.17);shader.set_shader_parameter("intensity",0.85-i*0.12)
+		layer.material_override=shader;effect.add_child(layer)
+	var halo:=glow(effect,color,diameter*1.55);halo.modulate.a=0.28
+	if embers:
+		var sparks:=CPUParticles3D.new()
+		sparks.amount=26;sparks.lifetime=0.65;sparks.local_coords=false;sparks.direction=Vector3.UP;sparks.spread=42.0
+		sparks.gravity=Vector3.UP*0.28;sparks.initial_velocity_min=diameter*1.1;sparks.initial_velocity_max=diameter*3.2
+		sparks.emission_shape=CPUParticles3D.EMISSION_SHAPE_SPHERE;sparks.emission_sphere_radius=diameter*0.28
+		sparks.scale_amount_min=0.32;sparks.scale_amount_max=0.9
+		var fade:=Gradient.new();fade.set_colors(PackedColorArray([color.lerp(Color.WHITE,0.64),Color(color,0.0)]));sparks.color_ramp=fade
+		var mesh:=QuadMesh.new();mesh.size=Vector2.ONE*diameter*0.16
+		var mat:=StandardMaterial3D.new();mat.albedo_texture=halo.texture;mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA;mat.blend_mode=BaseMaterial3D.BLEND_MODE_ADD;mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED;mat.billboard_mode=BaseMaterial3D.BILLBOARD_ENABLED;mat.vertex_color_use_as_albedo=true;mesh.material=mat;sparks.mesh=mesh
+		effect.add_child(sparks)
+	return effect

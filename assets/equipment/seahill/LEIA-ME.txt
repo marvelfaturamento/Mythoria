@@ -1,12 +1,14 @@
 SEAHILL ARMOR — MYTHORIA
 Pacote original: https://seehiong.itch.io/seahill-armor
-Licença do arquivo enviado: CC0 1.0 Universal (LICENSE.txt dentro do ZIP).
+Licença: CC0 1.0 Universal (LICENSE.txt dentro do ZIP).
 
-ATUALIZAÇÃO: o pacote estilizado fica desativado no jogo.
-O encaixe automático em personagens realistas produziu peças exageradas e
-buracos. O sistema agora usa armaduras ajustadas à malha de cada personagem,
-acabamentos de metal, couro, malha e tecido, e armas procedurais originais.
+O pacote estilizado permanece opcional, disponível no catálogo V em
+modo de desenvolvimento: selecione Seahill para testar os modelos reais.
+Equipamentos gerados mantêm os visuais anatômicos anteriores.
+Coloque seahill-armor-complete.zip na raiz do projeto, nesta pasta ou
+em upload/. Não precisa extrair.
 
-O ZIP pode continuar na pasta do projeto (não precisa excluir nem extrair).
-Ele não é mais necessário para jogar. O adaptador original permanece no
-projeto para testes ou NPCs estilizados futuros.
+O modelo correspondente à raça é selecionado automaticamente. As peças
+experimentais ainda podem precisar de ajustes de encaixe por raça.
+Arquivos ausentes ou modelos incompatíveis com a raça são desativados
+no catálogo, sem gerar uma peça substituta silenciosamente.

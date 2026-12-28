@@ -76,7 +76,7 @@ var cast_panel: Panel
 var cast_progress: ProgressBar
 var cast_label: Label
 var cast_fx: Node3D
-var cast_orbs: Array[MeshInstance3D] = []
+var cast_orbs: Array[Node3D] = []
 var cast_sparks: Array[MeshInstance3D] = []
 var cast_ring: MeshInstance3D
 var cast_halos: Array[Sprite3D] = []
@@ -2201,8 +2201,21 @@ func admin_allowed()->bool:
 func admin_items()->Array:
 	if not admin_allowed():return []
 	return ItemCatalog.test_catalog(EQUIP_SLOTS,CLASSES.size())
+func admin_model_available(item:Dictionary)->bool:
+	var source:String=item.get("model_source","")
+	var slot:String=item.get("slot","")
+	var asset:String=item.get("model_asset","")
+	if source=="KayKit":return EquipmentVisuals.Stuffin.available("kaykit/"+asset)
+	if source=="Stuffin3D":
+		if not ItemCatalog.is_weapon(slot) and EquipmentVisuals.Stuffin.source_key(slot,item,GameState.selected_race,ItemCatalog.style(item))!=asset:return false
+		return EquipmentVisuals.Stuffin.available(asset)
+	if source=="Seahill":
+		var key:=EquipmentVisuals.Sea.selection(GameState.selected_race,slot,item,ItemCatalog.style(item))
+		return EquipmentVisuals.Sea.available(key)
+	return true
 func admin_grant(item:Dictionary):
 	if not admin_allowed():return
+	if not admin_model_available(item):notice.text="Modelo 3D ausente ou incompatível com a raça. Confira o pacote na pasta do projeto.";return
 	if item.get("kind")=="bag":
 		var index:=bag_sizes.find(0)
 		if index>=0:bag_sizes[index]=12
@@ -2448,23 +2461,12 @@ func _start_cast(i: int, target):
 	cast_fx = Node3D.new()
 	add_child(cast_fx)
 	var color := Color(Skills.TABLE[selected_class][i][Skills.COLOR])
-	var material := _energy_material(color)
-	var bright := _energy_material(color.lerp(Color.WHITE,0.68))
-	var ball := SphereMesh.new()
-	ball.radius = 0.5
-	ball.height = 1.0
-	ball.radial_segments = 10
-	ball.rings = 6
 	cast_orbs.clear()
 	cast_sparks.clear()
-	for hand in 2:
-		cast_orbs.append(_energy_mesh(cast_fx,ball,bright))
-	for j in 14:
-		cast_sparks.append(_energy_mesh(cast_fx,ball,material))
-	cast_ring = MagicFX.circle(cast_fx,color,0.95)
 	cast_halos.clear()
 	for hand in 2:
-		cast_halos.append(MagicFX.glow(cast_fx,color.lerp(Color.WHITE,0.20),0.58))
+		cast_orbs.append(MagicFX.flame(cast_fx,color,0.27))
+	cast_ring = MagicFX.circle(cast_fx,color,0.95)
 	var fill := cast_progress.get_theme_stylebox("fill") as StyleBoxFlat
 	fill.bg_color = color.lerp(Color.WHITE,0.25)
 	cast_progress.max_value = cast_duration
@@ -2479,16 +2481,8 @@ func _update_cast_fx():
 	cast_label.text = "%s   •   %.1f s" % [Skills.TABLE[selected_class][casting_slot][Skills.NAME],cast_remaining]
 	for h in 2:
 		var hand := _hand_world(h==0)
-		cast_orbs[h].global_position = hand
-		cast_halos[h].global_position = hand
-		cast_halos[h].scale = Vector3.ONE*(0.55+progress*0.75+sin(clock*10.0)*0.08)
-		cast_orbs[h].scale = Vector3.ONE*(0.055+progress*0.13+sin(clock*13)*0.012)
-		for j in 7:
-			var spark := cast_sparks[h*7+j]
-			var a: float = clock*(5.0+progress*6.0)+TAU*j/7.0
-			var r := 0.23-progress*0.10
-			spark.global_position = hand+Vector3(cos(a)*r,sin(a*1.4+j)*r,sin(a)*r)
-			spark.scale = Vector3.ONE*(0.025+progress*0.028)
+		cast_orbs[h].global_position = hand+Vector3.UP*0.025
+		cast_orbs[h].scale=Vector3.ONE*(0.78+progress*0.44)
 	cast_ring.global_position = hero.global_position+Vector3.UP*0.055
 	cast_ring.scale = Vector3.ONE*(0.65+progress*0.5)
 	cast_ring.material_override.set_shader_parameter("strength",0.6+progress*0.4)

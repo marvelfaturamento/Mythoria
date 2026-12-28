@@ -7,7 +7,7 @@ static func distance(d:Dictionary,v:int,section:String,long_sleeve:bool,boots:bo
 	var p:Vector3=(d.to_rig*d.vertices[v])/scale
 	if section=="pants":
 		if d.names[v].trim_prefix("Left").trim_prefix("Right") in ["Hand","LowerArm","UpperArm","Shoulder"]:return -0.02*scale
-		return minf(minf(p.y-(0.28 if boots else 0.105),1.107-p.y),0.244-absf(p.x))*scale
+		return minf(minf(p.y-(0.28 if boots else 0.105),1.119-p.y),0.244-absf(p.x))*scale
 	# A round high neckline and sleeves are one connected garment. Keep
 	# actual braid/back hair separate from the fabric.
 	if d.hair[v] and ((d.names[v]=="Head" and absf(p.x)<0.09 and p.y>1.43) or (p.x< -0.105 and p.z>0.027) or (p.y>1.408 and p.z< -0.075 and absf(p.x)<0.105)):return -0.015*scale
@@ -23,7 +23,7 @@ static func distance(d:Dictionary,v:int,section:String,long_sleeve:bool,boots:bo
 	var hem:=maxf(p.y-1.091,absf(p.x)-0.187)
 	var collar_top:=1.49+0.046*smoothstep(0.070,0.145,absf(p.x))
 	# Keep the rear neckline at a level height instead of an angular dip.
-	if p.z< -0.055 and absf(p.x)<0.085:collar_top=1.485
+	if p.z< -0.055 and absf(p.x)<0.105:collar_top=1.476
 	return minf(minf(collar_top-p.y,hem),sleeve)*scale
 
 static func distances(d:Dictionary,section:String,long_sleeve:bool,boots:bool)->PackedFloat32Array:
@@ -37,7 +37,7 @@ static func distances(d:Dictionary,section:String,long_sleeve:bool,boots:bool)->
 		for i in hair.size():
 			var p:Vector3=d.to_rig*d.vertices[i]/scale
 			if d.hair[i] and ((p.x< -0.095 and p.z>0.022) or (p.y>1.408 and p.z< -0.075 and absf(p.x)<0.105) or (p.y>1.43 and absf(p.x)<0.085 and d.names[i]=="Head")):hair[i]=1
-		for iteration in 2:
+		for iteration in 1:
 			var expanded:=hair.duplicate()
 			for k in range(0,d.indices.size()-2,3):
 				var x:int=d.indices[k];var y:int=d.indices[k+1];var z:int=d.indices[k+2]

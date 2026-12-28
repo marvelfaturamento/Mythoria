@@ -46,7 +46,10 @@ func run():
 	assert(model.model_mesh.get_meta("hidden_boot_triangles",0)>0)
 	assert(active.Peitoral.get_meta("opaque_tunic",false))
 	assert(model.model_mesh.get_meta("hidden_torso_triangles",0)>0)
-	assert(not active.Capacete.get_meta("flexible_panel",false))
+	assert(active.Capacete.get_meta("flexible_panel",false))
+	assert(active.Capacete.get_meta("helmet_eye_flames",false))
+	assert(active.Peitoral.get_meta("continuous_collar",false))
+	assert(active.Calças.get_meta("continuous_waist",false))
 	assert(active.Capacete.mesh.get_aabb().size.y>0.30)
 	var bow:Node3D
 	for n in model.skeleton.get_node("EquippedAttachments").get_children():

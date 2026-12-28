@@ -8,10 +8,13 @@ const FOLDER := "res://assets/equipment/stuffin3d/"
 const EXOTIC := ["minotauro","draenei","draenei_like","draenei_feminina","dragonide","corvo","kitsune","lupareo","felino"]
 const SUPPORTED := ["Peitoral","Ombreiras","Calças","Cinto","Luvas","Munhequeiras","Botas","Capacete"]
 static var cache: Dictionary = {}
+static var archive_entries:Dictionary={}
+static var entries_path:=""
 
 static func source_key(slot:String,item:Dictionary,race:String,style:String)->String:
 	if style!="Placas" or slot not in SUPPORTED:return ""
 	if slot=="Capacete" and race in EXOTIC and race not in ["minotauro","kitsune"]:return ""
+	if item.get("model_source","")=="Stuffin3D" and slot in Catalog.STUFFIN_ARMOR.get(item.get("model_asset",""),[]):return str(item.model_asset)
 	match slot:
 		"Capacete":return "knight-great-helm"
 		"Luvas","Munhequeiras":return "knight-gauntlets"
@@ -23,10 +26,24 @@ static func archive_path()->String:
 		if FileAccess.file_exists(path):return path
 	return ""
 
+static func available(key:String)->bool:
+	if key.is_empty():return false
+	var path:="res://assets/equipment/weapons/"+key.trim_prefix("kaykit/")+".glb" if key.begins_with("kaykit/") else FOLDER+key+".glb"
+	if FileAccess.file_exists(path):return true
+	if key.begins_with("kaykit/"):return false
+	var pack:=archive_path()
+	if pack.is_empty():return false
+	if entries_path!=pack:
+		archive_entries.clear();var zip:=ZIPReader.new()
+		if zip.open(pack)!=OK:return false
+		for entry in zip.get_files():archive_entries[entry]=true
+		zip.close();entries_path=pack
+	return archive_entries.has(key+".glb")
+
 static func source(key:String)->Dictionary:
 	if key.is_empty():return {}
 	if cache.has(key):return cache[key]
-	var path:=FOLDER+key+".glb"
+	var path:="res://assets/equipment/weapons/"+key.trim_prefix("kaykit/")+".glb" if key.begins_with("kaykit/") else FOLDER+key+".glb"
 	var bytes:=PackedByteArray()
 	if FileAccess.file_exists(path):
 		bytes=FileAccess.get_file_as_bytes(path)
@@ -105,6 +122,7 @@ static func source_group(slot:String,p:Vector3,box:AABB,key:String,exotic:bool)-
 	var x:float=absf(p.x-box.get_center().x)/maxf(box.size.x*0.5,0.00001)
 	var s:="Left" if p.x>box.get_center().x else "Right"
 	if slot=="Capacete":return "Head" if not exotic or h>=0.49 else ""
+	if slot=="Ombreiras" and key=="knight-pauldrons":return s+"UpperArm"
 	if slot=="Luvas":return s+"Hand" if h<0.34 else ""
 	if slot=="Munhequeiras":return s+"LowerArm" if h>=0.34 else ""
 	if slot=="Botas":return s+"Foot" if (not exotic or h>0.24) else ""
@@ -486,7 +504,7 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 		node.set_meta("elf_boot_cover_y",0.425);node.set_meta("elf_knee_guard_removed",true)
 	if slot=="Capacete" and race in ["minotauro","kitsune","elfa_noturna"]:
 		node.set_meta("horn_clearance",true)
-		node.set_meta("closed_helm",race in ["kitsune","elfa_noturna"])
+		node.set_meta("closed_helm",race in ["kitsune","elfa_noturna"] and key!="dwarven-helmet-hammered")
 	return node
 
 ## Renderable unskinned item geometry for weapon attachments and item thumbnails.

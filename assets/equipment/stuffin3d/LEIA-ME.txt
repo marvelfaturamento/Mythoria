@@ -1,28 +1,19 @@
-ARMADURAS STUFFIN3D — MYTHORIA
+ARMADURAS E ARMAS STUFFIN3D — MYTHORIA
 
 Coloque free-knight-armor-medieval-weapons-3d-glb.zip (sem extrair)
-nesta pasta ou na raiz do projeto (ao lado de project.godot).
-O jogo lê somente os modelos necessários, nunca as variantes -raw.
-Também é possível extrair somente os seis arquivos não-raw abaixo
-diretamente nesta pasta:
-  knight-breastplate.glb
-  knight-breastplate-legendary.glb
-  boss-knight-pauldrons.glb
-  knight-great-helm.glb
-  knight-gauntlets.glb
-  steel-greaves.glb
+nesta pasta ou na raiz do projeto, ao lado de project.godot.
+Também pode permanecer em upload/. O jogo lê os GLBs não-raw sob demanda.
+Se preferir, extraia os GLBs não-raw individualmente nesta pasta.
 
-Compatível com equipamentos de Placas (guerreiro/paladino).
-Equipamentos de outras categorias mantêm os visuais anteriores.
-Os peitorais, ombreiras, calças, cintos, luvas, munhequeiras, grevas
-e capacetes são equipados independentemente. O minotauro e outras
-raças não humanoides mantêm seus chifres, focinhos e cascos livres.
-A seleção do modelo depende da raridade do item.
+No jogo em modo de desenvolvimento, pressione V e escolha Stuffin3D.
+Os itens reais têm o nome do modelo e mantêm sua identidade original
+ao equipar. Os modelos gerados continuam disponíveis no filtro Gerados.
+As armaduras de placas são testáveis com guerreiro/paladino. Modelos que
+não podem ser adaptados a uma determinada raça podem usar uma forma
+alternativa; confirme os encaixes antes de publicar uma versão final.
+Itens cujo arquivo não está disponível aparecem desativados no catálogo.
 
-Sem os GLB/ZIP, o jogo usa o visual anterior sem alterar inventário.
-Para exportar o jogo, inclua o ZIP em Resources > filtros de exportação
-de arquivos não-recurso (*.zip), ou os seis GLBs na pasta indicada.
+Para exportar o jogo, inclua o ZIP no filtro de arquivos não-recurso
+(*.zip) ou os GLBs individuais na pasta indicada.
 
-Fonte: Stuffin3D — Knight Armor & Medieval Weapons
-https://stuffin3d.com/en
-Licença: CC0 1.0 Universal. Modelos gerados via IA e processados no Blender.
+Fonte: Stuffin3D — Knight Armor & Medieval Weapons (CC0 1.0 Universal).

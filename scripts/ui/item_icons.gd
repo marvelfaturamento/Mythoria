@@ -108,7 +108,7 @@ static func for_item(item:Dictionary,owner:Node)->Texture2D:
 	var variant:="%d|%d"%[int(item.get("rarity",1)),int(item.get("class",0))]
 	var base:=icon(key_for(metadata),variant)
 	var slot:=str(item.get("slot",""))
-	if not Catalog.is_weapon(slot) and (Catalog.style(item)!="Placas" or slot not in ["Peitoral","Ombreiras","Calças","Cinto","Luvas","Munhequeiras","Botas","Capacete"]):return base
+	if not item.has("model_asset") and not Catalog.is_weapon(slot) and (Catalog.style(item)!="Placas" or slot not in ["Peitoral","Ombreiras","Calças","Cinto","Luvas","Munhequeiras","Botas","Capacete"]):return base
 	if not is_instance_valid(owner) or not owner.is_inside_tree() or DisplayServer.get_name()=="headless":return base
 	# Sharing one rendered thumbnail per actual model avoids thousands
 	# of GPU textures when many stat rolls use the same equipment art.
@@ -119,6 +119,10 @@ static func for_item(item:Dictionary,owner:Node)->Texture2D:
 	elif Catalog.style(item)=="Placas":
 		id=Catalog.plate_set(metadata)+"|"+slot
 		if slot in ["Luvas","Munhequeiras","Botas","Capacete"]:id="plate|"+slot
+	if item.has("model_asset"):
+		var state:=owner.get_node_or_null("/root/GameState")
+		metadata["portrait_race"]=state.selected_race if state else "humano"
+		id=str(item.model_source)+"|"+str(item.model_asset)+"|"+slot+"|"+str(metadata.portrait_race)
 	if portraits.has(id):return portraits[id]
 	var texture:=ImageTexture.create_from_image(base.get_image())
 	if portraits.size()>=192:portraits.erase(portraits.keys()[0])

@@ -122,6 +122,16 @@ static func install(rig:Skeleton3D,actor:MeshInstance3D)->bool:
 					var shoulder_l:=smoothstep(1.30,1.45,q.y)*0.72
 					var clavicle:int=side_bones[side][3]
 					_set_weights(bones,weights,i,stride,[bind_for[clavicle],bind_for[shoulder],bind_for[elbow],bind_for[hand]],[upper_l*shoulder_l,upper_l*(1.0-shoulder_l),(1.0-upper_l)*(1.0-wrist_l),(1.0-upper_l)*wrist_l])
+				elif part<0.25 and q.y>0.33 and q.y<1.055:
+					# A continuous thigh -> pelvis -> spine transition. The previous
+					# hard cutoff reassigned the top of the thigh to the torso.
+					var upper_leg:=Shared.target_bone(rig,side+"UpperLeg")
+					var lower_leg:=Shared.target_bone(rig,side+"LowerLeg")
+					if not bind_for.has(upper_leg) or not bind_for.has(lower_leg):continue
+					var upper_mix:=smoothstep(0.47,0.64,q.y)
+					var body_mix:=smoothstep(0.85,1.045,q.y)
+					var hip_mix:=1.0-smoothstep(0.93,1.066,q.y)
+					_set_weights(bones,weights,i,stride,[bind_for[lower_leg],bind_for[upper_leg],bind_for[torso_bones[0]],bind_for[torso_bones[1]]],[(1-body_mix)*(1-upper_mix),(1-body_mix)*upper_mix,body_mix*hip_mix,body_mix*(1-hip_mix)])
 				elif part<0.185 and q.y>0.92 and q.y<1.45:
 					# Match the tunic: the bust follows upper chest rather than
 					# independent clavicle and arm rotations.
@@ -132,7 +142,14 @@ static func install(rig:Skeleton3D,actor:MeshInstance3D)->bool:
 			_weld_weights(verts,bones,weights,stride)
 			a[Mesh.ARRAY_BONES]=bones;a[Mesh.ARRAY_WEIGHTS]=weights
 		out.add_surface_from_arrays(source.surface_get_primitive_type(surf),a,source.surface_get_blend_shape_arrays(surf),{},source.surface_get_format(surf)&Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
-		out.surface_set_material(surf,source.surface_get_material(surf));out.surface_set_name(surf,source.surface_get_name(surf))
+		if material:
+			var skin_mat:=material.duplicate() as StandardMaterial3D
+			skin_mat.metallic=0.0;skin_mat.metallic_texture=null
+			skin_mat.roughness=0.82;skin_mat.roughness_texture=null
+			skin_mat.normal_scale=0.22
+			out.surface_set_material(surf,skin_mat)
+		else:out.surface_set_material(surf,source.surface_get_material(surf))
+		out.surface_set_name(surf,source.surface_get_name(surf))
 	actor.mesh=out;actor.skin=skin
 	rig.force_update_all_bone_transforms()
 	actor.set_meta("elf_finger_vertices",finger_vertices)

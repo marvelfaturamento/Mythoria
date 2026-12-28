@@ -3,7 +3,8 @@ extends RefCounted
 ## Read only the selected GLB, split the suit by dominant skin joint, fit each
 ## region in the target's rest pose and transfer its body skin weights.
 const Shared = preload("res://scripts/characters/shared_animations.gd")
-const ARCHIVES := ["res://seahill-armor-complete.zip","res://Seahill_Armor_Complete_v1.0.0.zip","res://Seahill_Armor_Complete.zip","res://assets/equipment/seahill/seahill-armor-complete.zip"]
+const ARCHIVES := ["res://seahill-armor-complete.zip","res://Seahill_Armor_Complete_v1.0.0.zip","res://Seahill_Armor_Complete.zip","res://assets/equipment/seahill/seahill-armor-complete.zip","res://upload/seahill-armor-complete.zip"]
+const Catalog=preload("res://scripts/characters/item_catalog.gd")
 const PREFIX := "Seahill_Armor_Complete/Models/GLB/"
 const SPECIES := {"humano":"human","elfa_noturna":"elf","anao":"dwarf","orc":"orc","minotauro":"giantkin","golem":"giantkin","dragonide":"wyrm","lupareo":"hellkin","kitsune":"hellkin","corvo":"human","felino":"hellkin","atlante":"elf","driade":"elf","vampiro":"human"}
 const BODY := {"hips":"Hips","chest":"Chest","head":"Head","arm_upper.L":"LeftUpperArm","arm_upper.R":"RightUpperArm","arm_lower.L":"LeftLowerArm","arm_lower.R":"RightLowerArm","mainhand":"RightHand","offhand":"LeftHand","leg_upper.L":"LeftUpperLeg","leg_upper.R":"RightUpperLeg","leg_lower.L":"LeftLowerLeg","leg_lower.R":"RightLowerLeg","foot.L":"LeftFoot","foot.R":"RightFoot","back":"Chest","root":"Hips"}
@@ -11,6 +12,7 @@ const SUPPORTED := ["Capacete","Peitoral","Camisa","Ombreiras","Calças","Botas"
 static var cache: Dictionary = {}
 static var archive_path := ""
 static var checked := false
+static var archive_entries:Dictionary={}
 
 static func archive() -> String:
 	if not checked:
@@ -25,6 +27,7 @@ static func selection(race: String,slot: String,item: Dictionary,style: String) 
 	if slot not in SUPPORTED: return ""
 	# Do not force humanoid hard-shell helmets or boots onto beaks, horns or hooves.
 	if slot in ["Capacete","Botas"] and race in ["dragonide","minotauro","corvo","kitsune","lupareo","felino"]:return ""
+	if item.get("model_source","")=="Seahill" and slot in Catalog.SEA_ARMOR.get(item.get("model_asset",""),[]):return str(SPECIES.get(race,"human"))+"_"+str(item.model_asset)+".glb"
 	var rarity:=int(item.get("rarity",1))
 	var suit: String = {"Placas":"plate" if rarity>=3 else "half_plate","Malha":"chain_mail" if rarity>=3 else "chain_shirt","Couro":"studded_leather" if rarity>=3 else "leather","Tecido":"padded"}.get(style,"padded")
 	var variant:=suit
@@ -40,6 +43,15 @@ static func selection(race: String,slot: String,item: Dictionary,style: String) 
 			if style not in ["Placas","Malha"]: return ""
 			variant="plate" if style=="Placas" else "chain_mail"
 	return str(SPECIES.get(race,"human"))+"_"+variant+".glb"
+
+static func available(key:String)->bool:
+	if key.is_empty() or archive().is_empty():return false
+	if archive_entries.is_empty():
+		var zip:=ZIPReader.new()
+		if zip.open(archive_path)!=OK:return false
+		for entry in zip.get_files():archive_entries[entry]=true
+		zip.close()
+	return archive_entries.has(PREFIX+key)
 
 static func source(key: String) -> Dictionary:
 	if key.is_empty() or archive().is_empty():return {}
@@ -288,3 +300,26 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 	node.custom_aabb=actor.custom_aabb
 	node.set_meta("seahill_asset",key)
 	return node
+
+## Preview the requested GLB's actual slot, not a generic breastplate icon.
+static func display_mesh(key:String,slot:String)->MeshInstance3D:
+	var src:=source(key)
+	if src.is_empty():return null
+	var mesh:=ArrayMesh.new()
+	for surface in src.surfaces:
+		var v:=PackedVector3Array();var n:=PackedVector3Array();var uv:=PackedVector2Array();var indices:=PackedInt32Array()
+		var remap:Dictionary={}
+		for i in range(0,surface.indices.size()-2,3):
+			var a:int=surface.indices[i];var b:int=surface.indices[i+1];var c:int=surface.indices[i+2]
+			var ga:=group(slot,surface.names[a],true);var gb:=group(slot,surface.names[b],true);var gc:=group(slot,surface.names[c],true)
+			var g:=ga if ga==gb or ga==gc else (gb if gb==gc else "")
+			if g.is_empty():continue
+			for index in [a,b,c]:
+				if not remap.has(index):
+					remap[index]=v.size();v.append(surface.v[index]);n.append(surface.n[index]);uv.append(surface.uv[index])
+				indices.append(remap[index])
+		if indices.is_empty():continue
+		var arrays:=[];arrays.resize(Mesh.ARRAY_MAX);arrays[Mesh.ARRAY_VERTEX]=v;arrays[Mesh.ARRAY_NORMAL]=n;arrays[Mesh.ARRAY_TEX_UV]=uv;arrays[Mesh.ARRAY_INDEX]=indices
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays);mesh.surface_set_material(mesh.get_surface_count()-1,surface.material)
+	if mesh.get_surface_count()==0:return null
+	var node:=MeshInstance3D.new();node.mesh=mesh;return node

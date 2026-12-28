@@ -46,7 +46,10 @@ func work()->void:
 		var slot:=str(item.get("slot",""))
 		var object:Node3D
 		if Catalog.is_weapon(slot):
-			object=Visual.weapon_model(Catalog.weapon_key(item),int(item.get("rarity",1)))
+			object=Visual.weapon_model(Catalog.weapon_key(item),int(item.get("rarity",1)),item)
+		elif item.get("model_source","")=="Seahill":
+			var key:=Visual.Sea.selection(str(item.get("portrait_race","humano")),slot,item,Catalog.style(item))
+			object=Visual.Sea.display_mesh(key,slot)
 		elif Catalog.style(item)=="Placas":
 			var key:=Armor.source_key(slot,item,"humano","Placas")
 			object=Armor.display_mesh(key,slot)

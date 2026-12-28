@@ -4,7 +4,38 @@ const STYLES:=["Placas","Placas","Tecido","Malha","Couro","Tecido","Tecido","Cou
 const SET_NAMES:=["Desgastado","de Ferro","da Guarda","do Juramento","da Fortaleza","do Sol Partido","do Eclipse"]
 const WEAPON_LABELS:={"sword_A":"Espada","sword_C":"Espada rúnica","hammer_A":"Martelo","axe_A":"Machado","dagger_A":"Adaga","shield_A":"Escudo","shield_bastion":"Escudo de Bastião","shield_tower":"Escudo de Torre","staff_A":"Cajado","staff_B":"Cajado","wand_A":"Varinha","bow_A_withString":"Arco"}
 const WEAPON_ASSETS:={"sword_A":"medieval-longsword","sword_C":"runic-fantasy-sword","hammer_A":"medieval-war-hammer","shield_A":"heraldic-shield","dagger_A":"short-crossguard-sword"}
+# Explicit library entries retain their original mesh identity.
+const LIBRARY_WEAPONS:={"sword_longsword":"Espada longa","sword_runic":"Espada rúnica antiga","sword_viking":"Espada viking","sword_viking_helix":"Espada helicoidal viking","sword_epee":"Espada nórdica","sword_training":"Espada de madeira","dagger_crossguard":"Espada curta","dagger_misericordia":"Misericórdia","hammer_medieval":"Martelo de guerra medieval","shield_heraldic":"Escudo heráldico","shield_knight":"Escudo de cavaleiro","shield_kite":"Escudo lágrima","shield_round":"Escudo redondo viking"}
+const LIBRARY_ASSETS:={"sword_longsword":"medieval-longsword","sword_runic":"runic-fantasy-sword","sword_viking":"viking-sword","sword_viking_helix":"viking-sword-helicoidal","sword_epee":"epee-viking","sword_training":"wooden-training-sword","dagger_crossguard":"short-crossguard-sword","dagger_misericordia":"knight-misericordia","hammer_medieval":"medieval-war-hammer","shield_heraldic":"heraldic-shield","shield_knight":"knight-shield","shield_kite":"medieval-shield-kite","shield_round":"viking-round-shield"}
+const KAYKIT_KEYS:=["sword_A","sword_C","hammer_A","axe_A","dagger_A","shield_A","staff_A","staff_B","wand_A","bow_A_withString"]
+const STUFFIN_ARMOR:={"knight-breastplate":["Peitoral","Calças","Cinto","Ombreiras"],"knight-breastplate-legendary":["Peitoral","Calças","Cinto","Ombreiras"],"boss-knight-pauldrons":["Peitoral","Calças","Cinto","Ombreiras"],"knight-pauldrons":["Ombreiras"],"knight-great-helm":["Capacete"],"dwarven-helmet-hammered":["Capacete"],"knight-gauntlets":["Luvas","Munhequeiras"],"steel-greaves":["Botas"]}
+const SEA_ARMOR:={"breastplate":["Peitoral"],"plate":["Peitoral","Calças","Ombreiras","Munhequeiras"],"half_plate":["Peitoral","Calças","Ombreiras","Munhequeiras"],"chain_mail":["Peitoral","Calças","Ombreiras","Munhequeiras"],"chain_shirt":["Peitoral"],"ring_mail":["Peitoral"],"scale_mail":["Peitoral"],"splint":["Peitoral"],"hide":["Peitoral"],"leather":["Peitoral"],"studded_leather":["Peitoral"],"padded":["Peitoral"],"helmet":["Capacete"],"leather_cap":["Capacete"],"sabatons":["Botas"],"boots":["Botas"],"gauntlets":["Luvas"],"gloves":["Luvas"],"cape":["Capa"]}
+static func library_entries(classes:int)->Array:
+	var out:Array=[]
+	for cls in classes:
+		for key in LIBRARY_WEAPONS:
+			var shield:bool=str(key).begins_with("shield")
+			if shield and cls not in [0,1]:continue
+			if not shield and cls not in [0,1,3,4]:continue
+			out.append(enrich({"kind":"equip","class":cls,"slot":"Arma secundária" if shield else "Arma principal","name":LIBRARY_WEAPONS[key]+" • Stuffin3D","rarity":3,"power":8,"price":10,"weapon_key":key,"model_source":"Stuffin3D","model_asset":LIBRARY_ASSETS[key]}))
+		for key in KAYKIT_KEYS:
+			var shield:bool=str(key).begins_with("shield")
+			if shield and cls not in [0,1]:continue
+			if str(key).begins_with("bow") and cls!=3:continue
+			out.append(enrich({"kind":"equip","class":cls,"slot":"Arma secundária" if shield else ("Arma à distância" if str(key).begins_with("bow") else "Arma principal"),"name":WEAPON_LABELS[key]+" • KayKit ("+key+")","rarity":3,"power":8,"price":10,"weapon_key":key,"model_source":"KayKit","model_asset":key}))
+		if cls in [0,1]:
+			for asset in STUFFIN_ARMOR:
+				for slot in STUFFIN_ARMOR[asset]:
+					out.append(enrich({"kind":"equip","class":cls,"slot":slot,"name":slot+" • "+str(asset).replace("-"," ")+" • Stuffin3D","rarity":3,"power":8,"price":10,"model_source":"Stuffin3D","model_asset":asset}))
+		for variant in SEA_ARMOR:
+			var allowed:Array= [0,1] if variant in ["breastplate","plate","half_plate","splint","sabatons","gauntlets"] else ([0,1,3] if variant in ["chain_mail","chain_shirt","ring_mail","scale_mail","helmet"] else ([3,4,7] if variant in ["hide","leather","studded_leather","leather_cap"] else range(classes)))
+			if cls not in allowed:continue
+			for slot in SEA_ARMOR[variant]:
+				out.append(enrich({"kind":"equip","class":cls,"slot":slot,"name":slot+" • "+str(variant).replace("_"," ")+" • Seahill","rarity":2,"power":6,"price":10,"model_source":"Seahill","model_asset":variant}))
+	return out
+
 static func weapon_key(item:Dictionary)->String:
+	if item.get("model_source","") in ["Stuffin3D","KayKit"] and item.get("weapon_key","") in (LIBRARY_WEAPONS.keys()+KAYKIT_KEYS):return str(item.weapon_key)
 	if item.get("weapon_key","") in WEAPON_LABELS and item.get("weapon_key")!="shield_A":return str(item.weapon_key)
 	if item.get("weapon_key","")=="shield_A":return shield_variant(item)
 	var cls:=clampi(int(item.get("class",0)),0,7)
@@ -53,6 +84,7 @@ static func enrich(item:Dictionary,generated:=false)->Dictionary:
 			else:item["sleeve"]=sleeve_mode(item)
 		item["visual_id"]=str(item.get("visual_set",style(item)))+"|"+slot+"|"+str(rarity)+"|"+str(item.get("class",0))
 	if slot in ["Peitoral","Camisa"]:item["visual_id"]+="|"+item.sleeve
+	if item.has("model_asset"):item["visual_id"]+="|"+str(item.model_source)+"|"+str(item.model_asset)
 	if generated:
 		var label:String=WEAPON_LABELS.get(item.get("weapon_key",""),slot.trim_suffix(" 1").trim_suffix(" 2"))
 		item["name"]=label+" "+SET_NAMES[rarity]
@@ -62,7 +94,7 @@ static func enrich(item:Dictionary,generated:=false)->Dictionary:
 
 ## Enumerate each available class/slot/rarity and the existing weapon models.
 static func test_catalog(slots:Array,classes:int)->Array:
-	var list:Array=[]
+	var list:Array=library_entries(classes)
 	for cls in classes:
 		for rank in SET_NAMES.size():
 			for slot in slots:

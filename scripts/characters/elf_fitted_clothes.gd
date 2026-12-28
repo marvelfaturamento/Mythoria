@@ -1,6 +1,7 @@
 extends RefCounted
 ## Separate skinned cloth meshes from the actual elf profile. Original
 ## vertex positions, normals and skin weights survive; only boundaries are cut.
+const WeightTransfer=preload("res://scripts/characters/elf_garment_weights.gd")
 const Fit=preload("res://scripts/characters/elf_body_fit.gd")
 const Wear=preload("res://scripts/characters/skin_wear.gd")
 const Catalog=preload("res://scripts/characters/item_catalog.gd")
@@ -33,11 +34,12 @@ static func cloth_surface(d:Dictionary,dist:PackedFloat32Array,section:String)->
 		var q:Vector3=d.to_rig*p
 		# Only broad torso/hips need more smoothing than limbs.
 		var broad:bool=(section=="torso" and absf(q.x)<d.height*0.092) or (section=="pants" and q.y>d.height*0.47)
-		var rad:=size*1.24 if broad else size*0.62
+		var rad:=size*1.45 if broad else size*0.75
 		for x in range(-1,2):
 			for y in range(-1,2):
 				for z in range(-1,2):
 					for j in grid.get(cell+Vector3i(x,y,z),[]):
+						if section=="pants" and q.y/d.height<0.56 and signf(q.x)!=signf((d.to_rig*d.vertices[j]).x):continue
 						var delta:Vector3=d.vertices[j]-p
 						var ds:=delta.length_squared()
 						if ds>rad*rad:continue
@@ -61,7 +63,7 @@ static func emit(st:SurfaceTool,d:Dictionary,smoothed:Dictionary,a:int,b:int,t:f
 	var navy:=Color("263444");var panel:=Color("405268")
 	var trim:=Color("bca079") if int(item.get("rarity",1))>=2 else Color("83929c")
 	if style in ["Tecido","Couro"]:navy=Color("433436");panel=Color("69534f");trim=Color("a98c6b")
-	var relief:=0.0055*scale
+	var relief:=0.0085*scale if section=="pants" else 0.010*scale
 	var col:=navy
 	if section=="pants":
 		var outer:=smoothstep(0.085,0.18,absf(q.x))
@@ -69,10 +71,8 @@ static func emit(st:SurfaceTool,d:Dictionary,smoothed:Dictionary,a:int,b:int,t:f
 		var stripe:=1.0-smoothstep(0.005,0.014,absf(absf(q.x)-0.169))
 		stripe*=smoothstep(0.57,0.66,q.y)*(1.0-smoothstep(0.86,0.92,q.y))*smoothstep(0.035,0.07,q.z)
 		col=navy.lerp(panel,leg_panel*0.48+outer*0.09).lerp(trim,stripe*0.6)
-		var band:=1.0-smoothstep(0.007,0.022,1.107-q.y)
-		col=col.lerp(navy.lightened(0.11),band)
-		var piping:=1.0-smoothstep(0.0017,0.0048,absf(1.107-q.y-0.009))
-		col=col.lerp(trim,piping*0.8);relief+=0.0018*scale*piping
+		var band:=1.0-smoothstep(0.013,0.04,1.119-q.y)
+		col=col.lerp(navy.darkened(0.10),band)
 	else:
 		var front:=maxf(0.0,nr.z)
 		var x:=absf(q.x)
@@ -107,31 +107,71 @@ static func emit(st:SurfaceTool,d:Dictionary,smoothed:Dictionary,a:int,b:int,t:f
 	st.set_bones(bones);st.set_weights(ws);st.set_normal(n);st.set_color(col)
 	st.set_uv(Vector2(q.x,q.y))
 	st.add_vertex(p+n*relief)
-static func collar(mesh:ArrayMesh,rig:Skeleton3D,actor:MeshInstance3D,data:Array,style:String)->void:
-	var neck:=Shared.target_bone(rig,"Neck");var neck_bind:=Stuffin.stable_bind(rig,actor.skin,"Neck");var chest_bind:=Stuffin.stable_bind(rig,actor.skin,"UpperChest")
-	if mini(neck,mini(neck_bind,chest_bind))<0:return
+# A continuous collar and waistband have their own clean topology and
+# inherit the body deformation. Sample the body's cross section instead of
+# drawing gold highlights on irregular triangles.
+static func tailored_band(mesh:ArrayMesh,rig:Skeleton3D,actor:MeshInstance3D,data:Array,style:String,section:String,item:Dictionary)->void:
 	var h:float=data[0].height
 	var scale:=h/1.716336
-	var center:=rig.get_bone_global_rest(neck).origin
 	var inv:Transform3D=data[0].to_rig.affine_inverse()
+	var neck:Vector3=rig.get_bone_global_rest(Shared.target_bone(rig,"Neck")).origin
+	var hips:Vector3=rig.get_bone_global_rest(Shared.target_bone(rig,"Hips")).origin
+	var is_collar:=section=="torso"
+	var is_core:=section=="torso_shell"
+	var center:=neck if is_collar else hips
+	var low:=1.448 if is_collar else (1.19 if is_core else 1.078)
+	var high:=1.495 if is_collar else (1.445 if is_core else 1.120)
+	var samples:Array[Vector3]=[]
+	for d in data:
+		for i in d.vertices.size():
+			var p:Vector3=d.to_rig*d.vertices[i]
+			if p.y/scale<low-0.028 or p.y/scale>high+0.028 or d.hair[i]:continue
+			if d.names[i].trim_prefix("Left").trim_prefix("Right") in ["Hand","UpperArm","LowerArm","Shoulder"]:continue
+			if is_collar and absf(p.x-center.x)>0.13*scale:continue
+			if not is_collar and absf(p.x-center.x)>(0.182 if is_core else 0.22)*scale:continue
+			samples.append(p)
+	const C:=72
+	var R:=24 if is_core else 8
+	var weights:=WeightTransfer.new(data,"torso" if is_core else section)
 	var st:=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var dark:=Color("263444") if style in ["Placas","Malha"] else Color("433436")
-	var seam:=dark.lightened(0.22)
-	for row in 4:
-		var t:=float(row)/3.0
-		var y:float=center.y+lerpf(0.011,0.039,t)*scale
-		var rad:=lerpf(0.068,0.058,t)*scale
-		for j in 48:
-			var a:=TAU*float(j)/48.0
-			var p:=Vector3(center.x+cos(a)*rad,y,center.z+sin(a)*rad*0.77)
-			st.set_bones(PackedInt32Array([chest_bind,neck_bind,0,0]));st.set_weights(PackedFloat32Array([1.0-t*0.8,t*0.8,0,0]))
-			st.set_color(seam if row==3 else dark);st.set_uv(Vector2(float(j)/48.0,t));st.add_vertex(inv*p)
-	for row in 3:
-		for j in 48:
-			var a:=row*48+j;var b:=row*48+(j+1)%48
-			for i in [a,b,a+48,b,b+48,a+48]:st.add_index(i)
+	var line:=Color("a58b62") if int(item.get("rarity",1))>=2 else Color("71828f")
+	for row in R:
+		var t:=float(row)/(R-1)
+		var y:=lerpf(low,high,t)*scale
+		var rad:=PackedFloat32Array();rad.resize(C)
+		for j in C:
+			var angle:=TAU*float(j)/C
+			var dir:=Vector3(cos(angle),0,sin(angle))
+			var radius:=0.047*scale if is_collar else 0.09*scale
+			for sample in samples:
+				if absf(sample.y-y)>(0.013 if is_core else 0.016)*scale:continue
+				var delta:=sample-Vector3(center.x,y,center.z)
+				var flat:=Vector3(delta.x,0,delta.z)
+				if flat.normalized().dot(dir)>0.985:radius=maxf(radius,flat.length())
+			rad[j]=minf(radius,0.116*scale if is_collar else (0.185 if is_core else 0.20)*scale)
+		for j in C+1:
+			var angle:=TAU*float(j)/C
+			var dir:=Vector3(cos(angle),0,sin(angle))
+			var offset:=lerpf(0.003,0.009,t) if is_collar else 0.012
+			if is_core:offset=lerpf(-0.008,0.022,pow(maxf(0.0,sin(PI*t)),0.50)*smoothstep(0.10,0.60,dir.z))
+			var radius:float=(rad[(j+C-1)%C]+rad[j%C]*2.0+rad[(j+1)%C])*0.25+scale*offset
+			var p:=Vector3(center.x,y,center.z)+dir*radius
+			weights.apply(st,p)
+			if is_core:
+				var front:=maxf(0.0,dir.z)
+				var pigment:=dark.lerp(Color("405268") if style in ["Placas","Malha"] else Color("69534f"),front*0.42)
+				var seam:float=(1.0-smoothstep(0.004,0.010,absf(absf(p.x)-0.106*scale)))*front*(1.0-smoothstep(1.22,1.28,y/scale))
+				st.set_color(pigment.lerp(dark.lightened(0.17),seam))
+			else:st.set_color(line if row==R-2 else (dark.lightened(0.09) if row in [0,R-1] else dark))
+			st.set_uv(Vector2(float(j)/C,t));st.add_vertex(inv*p)
+	for row in R-1:
+		for j in C:
+			if is_core and sin(TAU*(float(j)+0.5)/C)<0.12:continue
+			var a:=row*(C+1)+j;var b:=a+1;var c:=a+C+1
+			for i in [a,b,c,b,c+1,c]:st.add_index(i)
 	st.generate_normals()
-	var mat:=Wear.material("Camisa",{},style,h);mat.roughness=0.84;mat.metallic=0.02;mat.normal_enabled=false;mat.transparency=BaseMaterial3D.TRANSPARENCY_DISABLED
+	var mat:=Wear.material("Camisa",item,style,h);mat.roughness=0.90;mat.metallic=0.0;mat.normal_enabled=false;mat.transparency=BaseMaterial3D.TRANSPARENCY_DISABLED
 	st.set_material(mat);st.commit(mesh)
 
 static func make(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,item:Dictionary,slot:String,style:String,section:String,boots:bool=false)->MeshInstance3D:
@@ -174,9 +214,13 @@ static func make(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,it
 	var node:=MeshInstance3D.new();node.name="Elf_FittedTunic" if section=="torso" else "Elf_FittedTrousers"
 	node.mesh=st.commit();node.skin=actor.skin;holder.add_child(node);node.skeleton=node.get_path_to(rig);node.custom_aabb=actor.custom_aabb
 	node.set_meta("elf_weight_transfer",true);node.set_meta("elf_body_topology",true)
-	if section=="torso":node.set_meta("opaque_tunic",true);collar(node.mesh,rig,actor,data,style)
+	if section=="torso":
+		node.set_meta("opaque_tunic",true)
+		tailored_band(node.mesh,rig,actor,data,style,"torso_shell",item)
+		tailored_band(node.mesh,rig,actor,data,style,section,item);node.set_meta("continuous_collar",true)
 	else:
 		node.set_meta("elf_replacement_pants",true)
-		node.set_meta("waist_y",1.107*data[0].height/1.716336)
+		tailored_band(node.mesh,rig,actor,data,style,section,item);node.set_meta("continuous_waist",true)
+		node.set_meta("waist_y",1.119*data[0].height/1.716336)
 		node.set_meta("bottom_y",(0.28 if boots else 0.105)*data[0].height/1.716336)
 	return node
