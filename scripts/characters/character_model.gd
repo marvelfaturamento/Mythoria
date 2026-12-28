@@ -373,7 +373,7 @@ func play(state: StringName, blend := 0.15, speed := 1.0, start := 0.0) -> void:
 	# slower cadence without changing the controller's world velocity.
 	if heavy_gait and state in [&"Walk",&"Run",&"Backpedal",&"TurnLeft",&"TurnRight",&"StrafeLeft",&"StrafeRight",&"DiagonalLeft",&"DiagonalRight"]:
 		speed *= HEAVY_GAIT_RATE
-	if female_profile and state in [&"Run", &"shared/Sprint"]:
+	if female_profile and state in [&"Run", &"shared/Sprint"] and not elf_profile:
 		speed *= FEMALE_RUN_RATE
 	anim.speed_scale = speed
 	if current == state and anim.is_playing():
@@ -508,7 +508,7 @@ func _install_female_motion() -> bool:
 	var sequence := SHARED.female_retarget("Run, jump, stop, run",skeleton,anim)
 	if not sprint or not jump: return false
 	_center_hips(sprint)
-	_calibrate_sprint(sprint)
+	if not elf_profile:_calibrate_sprint(sprint)
 	sprint.loop_mode = Animation.LOOP_LINEAR
 	# Authoring clip includes anticipation and recovery; physics controls height
 	# and movement. Match the game's takeoff, midair and landing durations.
@@ -517,7 +517,7 @@ func _install_female_motion() -> bool:
 	var land := _slice_female_clip(jump,1.67,2.20,0.375)
 	_flatten_support_feet(land,false)
 	if uses_custom_art:
-		_standardize_arm_tracks(sprint,"Jog")
+		if not elf_profile:_standardize_arm_tracks(sprint,"Jog")
 		_standardize_arm_tracks(launch,"Jump takeoff")
 		_standardize_arm_tracks(air,"Jump airborne",0.46)
 		_standardize_arm_tracks(land,"Ninja jump landing")
@@ -1176,9 +1176,10 @@ func _prepare_body_shape() -> void:
 	morphed.add_blend_shape(&"Gluteos")
 	for surface in original.get_surface_count():
 		var a := original.surface_get_arrays(surface)
-		_smooth_human_elbows(a,centers)
-		_reweight_female_shoulders(a,centers,lateral)
-		_stabilize_female_torso(a,centers,lateral,forward)
+		if not elf_profile:
+			_smooth_human_elbows(a,centers)
+			_reweight_female_shoulders(a,centers,lateral)
+			_stabilize_female_torso(a,centers,lateral,forward)
 		var vertices: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 		var shape := []
 		shape.resize(Mesh.ARRAY_MAX)
@@ -1645,6 +1646,7 @@ func _build_strafe(state: StringName, direction: float, diagonal: bool = false) 
 func _stabilize_elf_locomotion()->void:
 	for state in [&"Walk",&"Run",&"StrafeLeft",&"StrafeRight"]:
 		if not _names.has(state):continue
+		if state==&"Run" and uses_female_motion:continue # Preserve the authored elf Sprint.
 		var clip:=anim.get_animation(_names[state])
 		for track in clip.get_track_count():
 			if clip.track_get_type(track)!=Animation.TYPE_ROTATION_3D:continue
