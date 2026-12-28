@@ -176,7 +176,7 @@ static func make(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,sl
 					rows.append(inner)
 			rings(mesh,actor,rig,d,bind_name,frame,rows,style)
 	elif slot=="Cinto":
-		var center:=hips+Vector3.UP*h*0.015
+		var center:=hips+Vector3.UP*h*(0.075 if race=="elfa_noturna" else 0.015)
 		var depth:=0.0
 		for surface in data:
 			for i in surface.vertices.size():
