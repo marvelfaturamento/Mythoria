@@ -4,6 +4,8 @@ extends RefCounted
 const Fit=preload("res://scripts/characters/elf_body_fit.gd")
 const Wear=preload("res://scripts/characters/skin_wear.gd")
 const Catalog=preload("res://scripts/characters/item_catalog.gd")
+const Stuffin=preload("res://scripts/characters/stuffin3d_armor.gd")
+const Shared=preload("res://scripts/characters/shared_animations.gd")
 # Weld-aware local smoothing removes the shallow underwear ridges while
 # retaining the real profile (waist, hips, bust, knees and calf).
 static func cloth_surface(d:Dictionary,dist:PackedFloat32Array,section:String)->Dictionary:
@@ -105,6 +107,33 @@ static func emit(st:SurfaceTool,d:Dictionary,smoothed:Dictionary,a:int,b:int,t:f
 	st.set_bones(bones);st.set_weights(ws);st.set_normal(n);st.set_color(col)
 	st.set_uv(Vector2(q.x,q.y))
 	st.add_vertex(p+n*relief)
+static func collar(mesh:ArrayMesh,rig:Skeleton3D,actor:MeshInstance3D,data:Array,style:String)->void:
+	var neck:=Shared.target_bone(rig,"Neck");var neck_bind:=Stuffin.stable_bind(rig,actor.skin,"Neck");var chest_bind:=Stuffin.stable_bind(rig,actor.skin,"UpperChest")
+	if mini(neck,mini(neck_bind,chest_bind))<0:return
+	var h:float=data[0].height
+	var scale:=h/1.716336
+	var center:=rig.get_bone_global_rest(neck).origin
+	var inv:Transform3D=data[0].to_rig.affine_inverse()
+	var st:=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var dark:=Color("263444") if style in ["Placas","Malha"] else Color("433436")
+	var seam:=dark.lightened(0.22)
+	for row in 4:
+		var t:=float(row)/3.0
+		var y:float=center.y+lerpf(0.011,0.039,t)*scale
+		var rad:=lerpf(0.068,0.058,t)*scale
+		for j in 48:
+			var a:=TAU*float(j)/48.0
+			var p:=Vector3(center.x+cos(a)*rad,y,center.z+sin(a)*rad*0.77)
+			st.set_bones(PackedInt32Array([chest_bind,neck_bind,0,0]));st.set_weights(PackedFloat32Array([1.0-t*0.8,t*0.8,0,0]))
+			st.set_color(seam if row==3 else dark);st.set_uv(Vector2(float(j)/48.0,t));st.add_vertex(inv*p)
+	for row in 3:
+		for j in 48:
+			var a:=row*48+j;var b:=row*48+(j+1)%48
+			for i in [a,b,a+48,b,b+48,a+48]:st.add_index(i)
+	st.generate_normals()
+	var mat:=Wear.material("Camisa",{},style,h);mat.roughness=0.84;mat.metallic=0.02;mat.normal_enabled=false;mat.transparency=BaseMaterial3D.TRANSPARENCY_DISABLED
+	st.set_material(mat);st.commit(mesh)
+
 static func make(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,item:Dictionary,slot:String,style:String,section:String,boots:bool=false)->MeshInstance3D:
 	if data.is_empty():return null
 	var long_sleeve:=Catalog.sleeve_mode(item)=="long"
@@ -145,7 +174,7 @@ static func make(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,it
 	var node:=MeshInstance3D.new();node.name="Elf_FittedTunic" if section=="torso" else "Elf_FittedTrousers"
 	node.mesh=st.commit();node.skin=actor.skin;holder.add_child(node);node.skeleton=node.get_path_to(rig);node.custom_aabb=actor.custom_aabb
 	node.set_meta("elf_weight_transfer",true);node.set_meta("elf_body_topology",true)
-	if section=="torso":node.set_meta("opaque_tunic",true)
+	if section=="torso":node.set_meta("opaque_tunic",true);collar(node.mesh,rig,actor,data,style)
 	else:
 		node.set_meta("elf_replacement_pants",true)
 		node.set_meta("waist_y",1.107*data[0].height/1.716336)

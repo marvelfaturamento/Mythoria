@@ -1,0 +1,40 @@
+extends SceneTree
+func _initialize():call_deferred("run")
+func run():
+	var game=load("res://vale.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	game.select(root.get_node("RaceDB").order.find("corvo"))
+	game.play();game.set_process(false);game.inventory_save_path=""
+	game.bag_items.clear();game.equipped_items.clear();game.selected_class=1
+	var valid:Dictionary=game.ItemCatalog.enrich({"name":"Espada de teste","kind":"equip","class":1,"rarity":2,"slot":"Arma principal","power":5,"price":4})
+	var invalid:Dictionary=game.ItemCatalog.enrich({"name":"Cajado de teste","kind":"equip","class":2,"rarity":2,"slot":"Arma principal","power":4,"price":4})
+	game.bag_items.append(valid);game.bag_items.append(invalid)
+	game.show_items("equip");game.show_items("bag")
+	assert(is_instance_valid(game.character_window) and is_instance_valid(game.bag_window))
+	var character_pos:=Vector2(110,80)
+	game.character_window.position=character_pos;game.character_window.scale=Vector2.ONE*0.9
+	assert(game.bag_window.slots[1].tooltip_text.contains("Incompatível"))
+	var slot=game.character_window.find_child("Equipment_Arma principal",true,false)
+	assert(slot._can_drop_data(Vector2.ZERO,{"mythoria_item":0,"material":"","expected":valid}))
+	assert(not slot._can_drop_data(Vector2.ZERO,{"mythoria_item":1,"material":"","expected":invalid}))
+	slot._drop_data(Vector2.ZERO,{"mythoria_item":0,"material":"","expected":valid})
+	assert(game.equipped_items.has("Arma principal") and game.bag_items.size()==1)
+	assert(game.character_window.position.is_equal_approx(character_pos))
+	assert(game.character_window.scale.is_equal_approx(Vector2.ONE*0.9))
+	assert(is_instance_valid(game.bag_window))
+	game.bag_window._drop_data(Vector2.ZERO,{"mythoria_equipped":"Arma principal"})
+	assert(not game.equipped_items.has("Arma principal") and game.bag_items.size()==2)
+	game.character_window.select_tab(1)
+	assert(game.character_window.selected_tab==1)
+	game.close_player_window("equip")
+	assert(not is_instance_valid(game.character_window) and is_instance_valid(game.bag_window))
+	game.show_items("equip");assert(game.character_window.selected_tab==1)
+	if OS.is_debug_build():
+		game.show_items("admin");assert(is_instance_valid(game.admin_window))
+		assert(game.admin_window.all.size()>1000)
+		var before:int=game.bag_items.size();game.admin_grant(valid)
+		assert(game.bag_items.size()==before+1 and is_instance_valid(game.admin_window))
+	game.close_items()
+	assert(not is_instance_valid(game.character_window) and not is_instance_valid(game.bag_window) and not is_instance_valid(game.admin_window))
+	print("PLAYER_WINDOWS_OK");game.free();quit()

@@ -32,9 +32,13 @@ func run():
 	game.equipped_items={"Peitoral":epic}
 	var panel:=Equipment.new();root.add_child(panel);panel.setup(game)
 	var buttons:=panel.find_children("*","Button",true,false)
-	assert(buttons.size()==20)
+	var equipment_slots:=0
 	for b in buttons:
-		if b.text!="×":assert(b.icon!=null)
+		if String(b.name).begins_with("Equipment_"):
+			assert(b.icon!=null);equipment_slots+=1
+	assert(equipment_slots==18)
+	assert(not panel.find_child("Equipment_Camisa",true,false))
+	assert(Catalog.enrich({"kind":"equip","slot":"Camisa","name":"Camisa","class":1}).slot=="Peitoral")
 	panel.free();game.free()
 	print("ITEM_CATALOG_UI_OK")
 	quit()

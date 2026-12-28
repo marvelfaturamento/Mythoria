@@ -1,4 +1,4 @@
-extends Panel
+extends "res://scripts/ui/floating_panel.gd"
 const SlotButton := preload("res://scripts/ui/inventory_slot.gd")
 const Icons := preload("res://scripts/ui/item_icons.gd")
 const SLOT := 46
@@ -45,7 +45,7 @@ func setup(owner_game) -> void:
 	var groups: Array = game.bag_slots()
 	var capacity: int = game.bag_capacity()
 	var start := 0
-	var count := capacity
+	var count := maxi(capacity,groups.size())
 	if game.bag_page >= 0:
 		for i in range(game.bag_page): start += game.bag_sizes[i]
 		count = game.bag_sizes[game.bag_page]
@@ -66,7 +66,7 @@ func setup(owner_game) -> void:
 	close.position = Vector2(394,9)
 	close.size = Vector2(30,29)
 	button_skin(close,Color("68533d"))
-	close.pressed.connect(game.close_items)
+	close.pressed.connect(func():game.close_player_window("bag"))
 	add_child(close)
 	search = LineEdit.new()
 	search.placeholder_text = "Buscar item..."
@@ -145,15 +145,16 @@ func setup(owner_game) -> void:
 	coin.texture = Icons.icon("gold")
 	coin.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	coin.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	coin.position = Vector2(399,footer_y)
+	coin.position = Vector2(380,footer_y)
 	coin.size = Vector2(23,23)
 	coin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(coin)
-	gold_label = label(self,"%d gold"%game.coins,Vector2(185,footer_y),Vector2(207,23),16,Color("f0d28a"))
+	gold_label = label(self,"%d gold"%game.coins,Vector2(185,footer_y),Vector2(190,23),16,Color("f0d28a"))
 	gold_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	gold_label.name = "GoldTotal"
 	search.text_changed.connect(apply_search)
 	apply_search(search.text)
+	enable_floating()
 
 func make_slot(entry: Dictionary) -> SlotButton:
 	var b := SlotButton.new()
@@ -164,17 +165,22 @@ func make_slot(entry: Dictionary) -> SlotButton:
 	b.add_theme_constant_override("icon_max_width",38)
 	if entry.is_empty():
 		button_skin(b,Color("35404b"),Color("0e151f"))
-		b.disabled = true
 		b.tooltip_text = "Espaço livre"
 		return b
 	var item: Dictionary = entry.item
 	var rarity := clampi(int(item.get("rarity",1)),0,game.RARITY_COLORS.size()-1)
-	button_skin(b,Color(game.RARITY_COLORS[rarity]).darkened(0.18))
+	var incompatible:bool=item.get("kind")=="equip" and not game.item_compatible(item)
+	button_skin(b,Color("dc5656") if incompatible else Color(game.RARITY_COLORS[rarity]).darkened(0.18),Color("512329") if incompatible else Color("202833"))
 	b.icon = Icons.for_item(item,game)
 	b.set_meta("item_name",str(item.name))
 	b.tooltip_text = "%s\n%s • %s"%[item.name,game.RARITY_NAMES[rarity],str(item.get("kind","Item"))]
 	if item.has("power") and int(item.power)>0: b.tooltip_text += "\nPoder +%d"%int(item.power)
-	if item.get("kind")=="equip": b.tooltip_text += "\nBotão direito para equipar"
+	if item.get("kind")=="equip":
+		var cls:=clampi(int(item.get("class",0)),0,game.CLASSES.size()-1)
+		b.tooltip_text+="\nClasse: "+str(game.CLASSES[cls])+" • "+str(item.get("slot",""))
+		if float(item.get("parry",0))>0:b.tooltip_text+="\nAparar +%.1f%%"%float(item.parry)
+		if float(item.get("block",0))>0:b.tooltip_text+="\nBloquear +%.1f%%"%float(item.block)
+	if item.get("kind")=="equip": b.tooltip_text += "\nIncompatível com sua classe" if incompatible else "\nArraste para equipar ou clique direito"
 	elif item.get("kind")=="consume": b.tooltip_text += "\nBotão direito para consumir"
 	if game.is_trade_open(): b.tooltip_text += "\nVender por %d gold (1 unidade)\nBotão direito ou arraste à loja"%int(item.get("price",0))
 	b.tooltip_text += "\nArraste para fora para descartar"
@@ -201,5 +207,10 @@ func apply_search(query: String) -> void:
 		var item_name := str(b.get_meta("item_name",""))
 		var matching := query.strip_edges().is_empty() or item_name.to_lower().contains(query.strip_edges().to_lower())
 		b.modulate = Color.WHITE if matching else Color(1,1,1,0.22)
-		b.disabled = item_name.is_empty() or not matching
+		b.disabled = not item_name.is_empty() and not matching
 
+
+func _can_drop_data(_at:Vector2,data:Variant)->bool:
+	return data is Dictionary and data.has("mythoria_equipped") and game.can_unequip(str(data.mythoria_equipped),data.get("expected",{}))
+func _drop_data(_at:Vector2,data:Variant)->void:
+	if _can_drop_data(_at,data):game.unequip_item(str(data.mythoria_equipped))

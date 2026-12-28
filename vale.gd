@@ -8,6 +8,7 @@ const ClassVFX := preload("res://scripts/effects/class_vfx.gd")
 const MagicFX := preload("res://scripts/effects/magic_fx.gd")
 const ItemCatalog := preload("res://scripts/characters/item_catalog.gd")
 const EquipmentPanel := preload("res://scripts/ui/equipment_panel.gd")
+const AdminCatalog := preload("res://scripts/ui/admin_catalog.gd")
 const ItemIcons := preload("res://scripts/ui/item_icons.gd")
 const Model = preload("res://scripts/characters/character_model.gd")
 const EquipmentVisuals = preload("res://scripts/characters/equipment_visuals.gd")
@@ -990,12 +991,14 @@ func open_trade(kind: String):
 
 func open_trade_bag():
 	if is_instance_valid(trade_bag):
+		remember_window("bag",trade_bag)
 		trade_bag.hide()
 		trade_bag.queue_free()
 	var backpack := Backpack.new()
 	ui.add_child(backpack)
 	trade_bag=backpack
 	backpack.setup(self)
+	restore_window("bag",backpack)
 
 func merchant_buy(item: Dictionary, price: int):
 	if not is_trade_open() or not trade_near(): return
@@ -1816,8 +1819,8 @@ func _input(e):
 		if e.pressed and e.button_index==MOUSE_BUTTON_RIGHT and not (hold_left or hold_right) and interact_pointer(e.position):
 			get_viewport().set_input_as_handled()
 			return
-		if e.pressed and e.button_index == MOUSE_BUTTON_WHEEL_UP: zoom = maxf(2.4,zoom-0.55)
-		if e.pressed and e.button_index == MOUSE_BUTTON_WHEEL_DOWN: zoom = minf(13,zoom+0.55)
+		if e.pressed and e.button_index == MOUSE_BUTTON_WHEEL_UP: zoom = maxf(0.90,zoom-0.30)
+		if e.pressed and e.button_index == MOUSE_BUTTON_WHEEL_DOWN: zoom = minf(13,zoom+0.35)
 		if e.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]:
 			var right = e.button_index == MOUSE_BUTTON_RIGHT
 			if e.pressed and not (hold_left or hold_right):
@@ -1847,6 +1850,7 @@ func _input(e):
 			KEY_J: interact_city_quest()
 			KEY_M: show_mining_materials()
 			KEY_C: toggle_items("equip")
+			KEY_V: toggle_items("admin")
 			KEY_Z:
 				if respawn_time<=0 and action_time<=0 and casting_slot<0:
 					set_weapons_sheathed(not weapons_sheathed)
@@ -1886,7 +1890,7 @@ func _input(e):
 			KEY_4, KEY_KP_4: cast(3)
 
 
-const EQUIP_SLOTS = ["Capacete","Colar","Ombreiras","Capa","Peitoral","Camisa","Munhequeiras","Tabardo","Luvas","Cinto","Calças","Botas","Anel 1","Anel 2","Amuleto 1","Amuleto 2","Arma principal","Arma secundária","Arma à distância"]
+const EQUIP_SLOTS = ["Capacete","Colar","Ombreiras","Capa","Peitoral","Munhequeiras","Tabardo","Luvas","Cinto","Calças","Botas","Anel 1","Anel 2","Amuleto 1","Amuleto 2","Arma principal","Arma secundária","Arma à distância"]
 const ARMOR_TYPES = ["Placas","Placas","Tecido","Malha","Couro","Tecido","Tecido","Couro"]
 const RARITY_NAMES = ["Inferior","Comum","Incomum","Raro","Épico","Lendário","Mítico"]
 const RARITY_COLORS = ["999999","ffffff","45db63","459cff","c76bff","ff9b39","ff4545"]
@@ -1909,6 +1913,10 @@ var gather_total := 0.0
 var interaction_npcs: Array[Dictionary] = []
 var quest_markers: Array[Dictionary] = []
 var item_window: Control
+var character_window:Control
+var bag_window:Control
+var admin_window:Control
+var player_window_layout:Dictionary={}
 var bag_status: Label
 var item_mode = ""
 var inventory_save_path: String = ""
@@ -1916,7 +1924,7 @@ var inventory_save_path: String = ""
 func item_power() -> int:
 	var power = 0
 	for item in equipped_items.values():
-		power += int(item.power)
+		power += int(item.get("power",0))
 	return power
 
 const STACK_LIMIT := 20
@@ -2013,6 +2021,10 @@ func load_inventory():
 	if gear is Dictionary:
 		for slot in gear:
 			if slot in EQUIP_SLOTS and gear[slot] is Dictionary: equipped_items[slot] = ItemCatalog.enrich(gear[slot])
+		if gear.get("Camisa") is Dictionary:
+			var old_shirt:Dictionary=ItemCatalog.enrich(gear.Camisa)
+			if equipped_items.has("Peitoral"):bag_items.append(old_shirt)
+			else:equipped_items["Peitoral"]=old_shirt
 	coins = maxi(0,int(cfg.get_value("inventory","coins",0)))
 	xp = maxi(0,int(cfg.get_value("progress","xp",0)))
 	supply_quest_stage = clampi(int(cfg.get_value("progress","supply_stage",0)),0,2)
@@ -2100,60 +2112,109 @@ func stop_social():
 	if is_instance_valid(hero) and hero.anim and String(hero.current).begins_with("shared/"):
 		hero.play(&"Idle",0.15)
 
+func remember_window(mode:String,node:Control):
+	if is_instance_valid(node):
+		player_window_layout[mode]={"position":node.position,"scale":node.scale,"tab":node.get("selected_tab") if mode=="equip" else 0}
+func restore_window(mode:String,node:Control):
+	if player_window_layout.has(mode):
+		var layout:Dictionary=player_window_layout[mode];node.position=layout.position;node.scale=layout.scale
+		if mode=="equip" and int(layout.tab)>0:node.select_tab(int(layout.tab))
+	if node.has_method("clamp_window"):node.clamp_window()
+func close_player_window(mode:String):
+	var node:Control
+	match mode:
+		"equip":node=character_window;character_window=null
+		"bag":
+			if is_trade_open():node=trade_bag;trade_bag=null
+			else:node=bag_window;bag_window=null
+		"admin":node=admin_window;admin_window=null
+	if is_instance_valid(node):
+		remember_window(mode,node);node.hide();node.queue_free()
 func close_items():
 	if is_instance_valid(trade_bag):
-		trade_bag.hide()
-		trade_bag.queue_free()
+		remember_window("bag",trade_bag);trade_bag.hide();trade_bag.queue_free()
 	trade_bag=null
 	active_trade=""
 	if loot_source!=null:
-		loot_source=null
-		loot_hold_time=-1
-		action_time=0.0
-		if is_instance_valid(hero): hero.play(&"Idle",0.15,1.0)
-	if is_instance_valid(item_window):
-		item_window.hide()
-		item_window.queue_free()
-	item_window = null
-	item_mode = ""
-
-func toggle_items(mode: String):
-	if is_instance_valid(item_window) and item_mode==mode:
-		close_items()
+		loot_source=null;loot_hold_time=-1;action_time=0.0
+		if is_instance_valid(hero):hero.play(&"Idle",0.15,1.0)
+	if is_instance_valid(item_window):item_window.hide();item_window.queue_free()
+	item_window=null;item_mode=""
+	close_player_window("equip");close_player_window("bag");close_player_window("admin")
+func player_window(mode:String)->Control:
+	match mode:
+		"equip":return character_window
+		"bag":return trade_bag if is_trade_open() else bag_window
+		"admin":return admin_window
+	return null
+func toggle_items(mode:String):
+	if is_instance_valid(player_window(mode)):close_player_window(mode)
+	else:show_items(mode)
+func show_items(mode:String):
+	if mode=="admin" and not admin_allowed():return
+	if is_instance_valid(item_window) and not is_trade_open():close_items()
+	cancel_gather();_cancel_cast("Magia cancelada");close_social_menu();stop_social();release_mouse();auto_run=false
+	if is_instance_valid(player_window(mode)):close_player_window(mode)
+	match mode:
+		"bag":
+			if is_trade_open():open_trade_bag();return
+			var backpack:=Backpack.new();ui.add_child(backpack);bag_window=backpack;backpack.setup(self);restore_window(mode,backpack)
+		"equip":
+			var equipment:=EquipmentPanel.new();ui.add_child(equipment);character_window=equipment;equipment.setup(self);restore_window(mode,equipment)
+		"admin":
+			var catalog:=AdminCatalog.new();ui.add_child(catalog);admin_window=catalog;catalog.setup(self);restore_window(mode,catalog)
+func refresh_player_windows():
+	# Preserve the independent windows, position, size and chosen tab.
+	if is_instance_valid(character_window):show_items("equip")
+	if is_instance_valid(player_window("bag")):show_items("bag")
+func open_bag_slot(_index:int):
+	bag_page=-1;bag_search="";show_items("bag")
+func select_bag(index:int):
+	if index>=0 and bag_sizes[index]==0:return
+	bag_page=index
+	if is_trade_open():open_trade_bag()
+	else:show_items("bag")
+func character_spells()->Array:
+	var result:Array=[]
+	for spec in Skills.TABLE[selected_class]:
+		result.append({"name":spec[Skills.NAME],"description":"Custo %s • Recarga %.1f s • Alcance %.1f m"%[spec[Skills.MANA],float(spec[Skills.COOLDOWN]),float(spec[Skills.RANGE])]})
+	return result
+func item_compatible(item:Dictionary)->bool:
+	return item.get("kind")!="equip" or (int(item.get("class",-1))==selected_class and str(item.get("slot","")) in EQUIP_SLOTS)
+func can_equip_index(index:int,slot:String,expected:Dictionary={})->bool:
+	if index<0 or index>=bag_items.size():return false
+	var item:Dictionary=bag_items[index]
+	return (expected.is_empty() or item==expected) and item.get("kind")=="equip" and item_compatible(item) and item.get("slot","")==slot
+func can_unequip(slot:String,expected:Dictionary={})->bool:
+	return equipped_items.has(slot) and (expected.is_empty() or equipped_items[slot]==expected) and bag_has_space(equipped_items[slot])
+func equip_from_bag(index:int,slot:String,expected:Dictionary={}):
+	if not can_equip_index(index,slot,expected):return
+	var item:Dictionary=ItemCatalog.enrich(bag_items[index])
+	bag_items.remove_at(index)
+	if equipped_items.has(slot):bag_items.append(equipped_items[slot])
+	equipped_items[slot]=item
+	refresh_equipment_visuals();save_inventory();refresh_player_windows()
+func admin_allowed()->bool:
+	# This offline prototype has no account roles. The local debug build
+	# is the administrator testing environment; release builds cannot grant.
+	return OS.is_debug_build()
+func admin_items()->Array:
+	if not admin_allowed():return []
+	return ItemCatalog.test_catalog(EQUIP_SLOTS,CLASSES.size())
+func admin_grant(item:Dictionary):
+	if not admin_allowed():return
+	if item.get("kind")=="bag":
+		var index:=bag_sizes.find(0)
+		if index>=0:bag_sizes[index]=12
+		else:notice.text="Todas as bolsas já estão equipadas";return
+	elif item.get("kind")=="material" and item.has("resource_key"):
+		var key:String=item.resource_key;mining_materials[key]=int(mining_materials.get(key,0))+1;save_mining()
 	else:
-		show_items(mode)
-
-func show_items(mode: String):
-	cancel_gather()
-	_cancel_cast("Magia cancelada")
-	close_social_menu()
-	stop_social()
-	close_items()
-	release_mouse()
-	auto_run = false
-	item_mode = mode
-	if mode=="bag":
-		var backpack := Backpack.new()
-		ui.add_child(backpack)
-		item_window = backpack
-		backpack.setup(self)
-		return
-	if mode=="equip":
-		var equipment:=EquipmentPanel.new()
-		ui.add_child(equipment)
-		item_window=equipment
-		equipment.setup(self)
-
-func open_bag_slot(_index: int):
-	bag_page = -1
-	bag_search = ""
+		if not bag_has_space(item):notice.text="Mochila cheia";return
+		bag_items.append(item.duplicate(true))
+	notice.text="Admin: "+str(item.name)+" adicionado"
+	refresh_bags()
 	show_items("bag")
-
-func select_bag(index: int):
-	if index>=0 and bag_sizes[index]==0: return
-	bag_page = index
-	if is_trade_open(): open_trade_bag()
-	else: show_items("bag")
 
 func refresh_equipment_visuals():
 	if is_instance_valid(hero) and not menu:
@@ -2165,32 +2226,20 @@ func set_weapons_sheathed(value:bool,show_message:bool=true):
 		EquipmentVisuals.set_weapons_sheathed(hero,value)
 	if show_message and is_instance_valid(notice):notice.text="Armas guardadas • Z para sacar" if value else "Armas em mãos • Z para guardar"
 
-func unequip_item(slot: String):
-	if not equipped_items.has(slot) or bag_used()>=bag_capacity(): return
-	bag_items.append(equipped_items[slot])
-	equipped_items.erase(slot)
-	refresh_equipment_visuals()
-	save_inventory()
-	show_items("equip")
-
-func use_item(index: int):
-	if index<0 or index>=bag_items.size(): return
-	var item = ItemCatalog.enrich(bag_items[index])
+func unequip_item(slot:String):
+	if not can_unequip(slot):
+		if is_instance_valid(notice):notice.text="Mochila cheia"
+		return
+	bag_items.append(equipped_items[slot]);equipped_items.erase(slot)
+	refresh_equipment_visuals();save_inventory();refresh_player_windows()
+func use_item(index:int):
+	if index<0 or index>=bag_items.size():return
+	var item:Dictionary=ItemCatalog.enrich(bag_items[index])
 	if item.kind=="consume":
-		hp = minf(120+int(xp/100)*20,hp+item.power)
-		bag_items.remove_at(index)
+		hp=minf(120+int(xp/100)*20,hp+item.power);bag_items.remove_at(index);save_inventory();refresh_player_windows()
 	elif item.kind=="equip":
-		if item["class"]!=selected_class:
-			notice.text = "Equipamento incompatível com sua classe"
-			return
-		bag_items.remove_at(index)
-		if equipped_items.has(item.slot): bag_items.append(equipped_items[item.slot])
-		equipped_items[item.slot] = item
-		refresh_equipment_visuals()
-	save_inventory()
-	show_items("bag")
-	if is_instance_valid(bag_status): bag_status.text = "%d/%d   •   %d gold"%[bag_used(),bag_capacity(),coins]
-
+		if not item_compatible(item):notice.text="Equipamento incompatível com sua classe";return
+		equip_from_bag(index,item.slot)
 func pulse(pos,c,r):
 	var n = MeshInstance3D.new()
 	var t = TorusMesh.new()
@@ -2711,7 +2760,7 @@ func _process(dt):
 		if cursor != last_game_cursor:
 			Input.set_default_cursor_shape(cursor)
 			last_game_cursor = cursor
-	if not is_instance_valid(item_window) and gather_left<=0 and combat_target != null and hero.position.distance_to(combat_target.node.position) <= attack_range() and action_time <= 0 and melee_cd <= 0:
+	if not is_instance_valid(item_window) and not is_instance_valid(character_window) and not is_instance_valid(bag_window) and not is_instance_valid(admin_window) and gather_left<=0 and combat_target != null and hero.position.distance_to(combat_target.node.position) <= attack_range() and action_time <= 0 and melee_cd <= 0:
 		basic_attack()
 	move_hero(minf(dt,0.05))
 	_update_breath(dt)
@@ -3230,7 +3279,9 @@ func _ready():
 
 
 func pointer_over_items(pointer: Vector2) -> bool:
-	return (is_instance_valid(item_window) and item_window.get_global_rect().has_point(pointer)) or (is_instance_valid(trade_bag) and trade_bag.get_global_rect().has_point(pointer))
+	for popup in [item_window,trade_bag,character_window,bag_window,admin_window]:
+		if is_instance_valid(popup) and popup.visible and popup.get_global_rect().has_point(pointer):return true
+	return false
 
 func face_point(point: Vector3):
 	var delta := point-hero.global_position
@@ -3414,7 +3465,7 @@ func sell_material(key: String):
 	open_trade(active_trade)
 
 func inventory_drop(index: int,material: String,pointer: Vector2):
-	if not is_instance_valid(item_window): return
+	if not is_instance_valid(player_window("bag")):return
 	if is_trade_open() and item_window.get_global_rect().has_point(pointer):
 		inventory_right_click(index,material)
 		return
@@ -3438,7 +3489,7 @@ func inventory_drop(index: int,material: String,pointer: Vector2):
 			save_mining()
 		refresh_bags()
 		if is_trade_open(): open_trade(active_trade)
-		elif item_mode=="bag": show_items("bag")
+		elif is_instance_valid(bag_window):show_items("bag")
 		dialog.queue_free())
 	dialog.canceled.connect(dialog.queue_free)
 	dialog.popup_centered(Vector2i(320,120))

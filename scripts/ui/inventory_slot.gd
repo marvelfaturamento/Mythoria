@@ -19,10 +19,16 @@ func _get_drag_data(_at: Vector2):
 	preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_drag_preview(preview)
 	dragged = true
-	return {"mythoria_item": item_index,"material":material_key}
+	return {"mythoria_item": item_index,"material":material_key,"expected":game.bag_items[item_index].duplicate(true) if item_index>=0 and item_index<game.bag_items.size() else {}}
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_DRAG_END and dragged:
 		dragged = false
-		if is_instance_valid(game):
+		if is_instance_valid(game) and not get_viewport().gui_is_drag_successful():
 			game.inventory_drop.call_deferred(item_index,material_key,get_viewport().get_mouse_position())
+
+
+func _can_drop_data(_at:Vector2,data:Variant)->bool:
+	return data is Dictionary and data.has("mythoria_equipped") and game.can_unequip(str(data.mythoria_equipped),data.get("expected",{}))
+func _drop_data(_at:Vector2,data:Variant)->void:
+	if _can_drop_data(_at,data):game.unequip_item(str(data.mythoria_equipped))

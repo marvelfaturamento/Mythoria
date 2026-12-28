@@ -22,6 +22,8 @@ static func distance(d:Dictionary,v:int,section:String,long_sleeve:bool,boots:bo
 	var sleeve:=maxf(0.157-absf(p.x),sleeve_edge)
 	var hem:=maxf(p.y-1.091,absf(p.x)-0.187)
 	var collar_top:=1.49+0.046*smoothstep(0.070,0.145,absf(p.x))
+	# Keep the rear neckline at a level height instead of an angular dip.
+	if p.z< -0.055 and absf(p.x)<0.085:collar_top=1.485
 	return minf(minf(collar_top-p.y,hem),sleeve)*scale
 
 static func distances(d:Dictionary,section:String,long_sleeve:bool,boots:bool)->PackedFloat32Array:

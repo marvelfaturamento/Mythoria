@@ -46,7 +46,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 		if slot not in SLOTS and slot not in WEAPONS and slot!="Capa": continue
 		var item=items[slot]
 		if not item is Dictionary: continue
-		keys[slot]=JSON.stringify(["tailored_v20",armor_type,race,item,items.get("Luvas",{}) if slot=="Munhequeiras" else ([items.get("Cinto",{}),items.get("Peitoral",{}),items.get("Botas",{})] if slot=="Calças" else (items.get("Peitoral",{}) if slot=="Camisa" else {}))])
+		keys[slot]=JSON.stringify(["tailored_v21",armor_type,race,item,items.get("Luvas",{}) if slot=="Munhequeiras" else ([items.get("Cinto",{}),items.get("Peitoral",{}),items.get("Botas",{})] if slot=="Calças" else (items.get("Peitoral",{}) if slot=="Camisa" else {}))])
 	for group in [holder,attachments]:
 		for child in group.get_children():
 			var slot: String=child.get_meta("slot","")
@@ -723,7 +723,7 @@ static func weapon(rig:Skeleton3D,group:Node3D,slot:String,item:Dictionary,data:
 			orientation=orientation*Basis(Vector3.RIGHT,deg_to_rad(19.0 if key=="shield_tower" else 15.0))
 		# Attach the rear strap flush to the outside of the arm, not to
 		# the fist. Measure the forearm radius along the shield normal.
-		center=elbow.lerp(wrist,0.54)
+		center=elbow.lerp(wrist,0.73 if race=="elfa_noturna" else 0.54)
 		var radius:=height*0.027
 		for d in data:
 			for i in d.vertices.size():
@@ -734,12 +734,24 @@ static func weapon(rig:Skeleton3D,group:Node3D,slot:String,item:Dictionary,data:
 					radius=maxf(radius,delta.dot(normal))
 		# For the bulky Tauren, nest the straps into the vambrace so
 		# the shield's back rests against metal instead of hanging in air.
-		center+=normal*(minf(radius,height*0.085)+height*0.005)
+		center+=normal*(minf(radius,height*0.085)+height*(0.025 if race=="elfa_noturna" else 0.005))
+		if race=="elfa_noturna":
+			var tilted_up:Vector3=(orientation.y+outward*0.35).normalized()
+			var tilted_normal:Vector3=(orientation.z-tilted_up*orientation.z.dot(tilted_up)).normalized()
+			orientation=Basis(tilted_up.cross(tilted_normal).normalized(),tilted_up,tilted_normal)
 		amount=height*(0.51 if key=="shield_tower" else (0.43 if key=="shield_bastion" else 0.34))
 	elif key.begins_with("dagger"):amount=height*0.30
 	elif key.begins_with("wand"):amount=height*0.30
 	scene.transform=Transform3D(rest.basis.inverse()*orientation.scaled(Vector3.ONE*amount),rest.basis.inverse()*(center-rest.origin))
 	attachment.set_meta("weapon_key",key)
+	attachment.set_meta("elf_carry",race=="elfa_noturna")
+	if is_shield and race=="elfa_noturna":
+		var box:=AABB();var found:=false
+		for mesh_node in scene.find_children("*","MeshInstance3D",true,false):
+			var local_xf:Transform3D=scene.global_transform.affine_inverse()*mesh_node.global_transform
+			var bounds:AABB=local_xf*mesh_node.get_aabb()
+			box=box.merge(bounds) if found else bounds;found=true
+		if found:attachment.set_meta("shield_box",box)
 	attachment.set_meta("anchor_bone",rig.get_bone_name(anchor))
 	attachment.set_meta("drawn_transform",scene.transform)
 	return attachment
@@ -807,17 +819,51 @@ static func update_sword_carry(rig:Skeleton3D,moving:bool,dt:float)->void:
 	var attachments:=rig.get_node_or_null("EquippedAttachments")
 	if not attachments:return
 	var forward:=Vector3.BACK if at(rig,"LeftToes",Vector3.BACK).z>=at(rig,"LeftFoot",Vector3.ZERO).z else Vector3.FORWARD
+	var h:=maxf(0.1,at(rig,"Head",Vector3.UP*1.5).y-at(rig,"LeftFoot",Vector3.ZERO).y)*1.16
 	for part in attachments.get_children():
-		if not part is BoneAttachment3D or part.get_meta("sheathed",false) or not str(part.get_meta("weapon_key","")).begins_with("sword") or part.get_child_count()==0:continue
+		if not part is BoneAttachment3D or part.get_meta("sheathed",false) or part.get_child_count()==0:continue
+		var key:String=part.get_meta("weapon_key","")
+		var elf:bool=part.get_meta("elf_carry",false)
+		var shield:=key.begins_with("shield")
+		var melee:=key.begins_with("sword") or key.begins_with("hammer") or key.begins_with("axe") or key.begins_with("staff")
+		if not key.begins_with("sword") and not (elf and (melee or shield)):continue
 		var b:=rig.find_bone(part.bone_name)
 		if b<0:continue
 		var scene:=part.get_child(0) as Node3D
 		var drawn:Transform3D=part.get_meta("drawn_transform",scene.transform)
 		var wanted:=drawn
 		if moving:
-			var hand_basis:=rig.get_bone_global_pose(b).basis.orthonormalized()
+			var pose:=rig.get_bone_global_pose(b)
+			var hand_basis:=pose.basis.orthonormalized()
 			var direction:Vector3=(hand_basis*drawn.basis.y).normalized()
-			var aim:=(forward*0.91-Vector3.UP*0.40).normalized()
-			var rotation:=Basis(Quaternion(direction,aim))
-			wanted.basis=hand_basis.inverse()*rotation*hand_basis*drawn.basis
-		scene.transform=scene.transform.interpolate_with(wanted,1.0-exp(-dt*19.0))
+			if shield:
+				var side:=signf(at(rig,"LeftUpperArm",Vector3.RIGHT).x-at(rig,"Hips",Vector3.ZERO).x)
+				var outward:=Vector3.RIGHT*side
+				var aim:Vector3=(Vector3.UP*0.80+outward*0.60+forward*0.10).normalized()
+				var rotation:=Basis(Quaternion(direction,aim))
+				wanted.basis=hand_basis.inverse()*rotation*hand_basis*drawn.basis
+				wanted.origin=drawn.origin+hand_basis.inverse()*(outward*h*0.032-Vector3.UP*h*0.023)
+			else:
+				var outward:=Vector3.LEFT if part.bone_name.begins_with("Right") else Vector3.RIGHT
+				var aim:Vector3=(forward*0.91-Vector3.UP*0.40).normalized()
+				if elf and not key.begins_with("sword"):
+					aim=(forward*0.68-Vector3.UP*0.69+outward*0.24).normalized()
+				var rotation:=Basis(Quaternion(direction,aim))
+				wanted.basis=hand_basis.inverse()*rotation*hand_basis*drawn.basis
+		if shield and elf and part.has_meta("shield_box"):
+			var upper:=bone(rig,"LeftUpperArm")
+			if upper>=0:
+				var pose:=rig.get_bone_global_pose(b)
+				var outward:=Vector3.RIGHT*signf(at(rig,"LeftUpperArm",Vector3.RIGHT).x)
+				var shoulder:=rig.get_bone_global_pose(upper).origin+outward*h*0.023+Vector3.UP*h*0.018
+				var box:AABB=part.get_meta("shield_box")
+				# Measure against the actual shield bounds in its posed frame.
+				# Move only as far outward as is needed to clear the pauldron.
+				for i in 5:
+					var world:Transform3D=pose*wanted
+					var q:Vector3=world.affine_inverse()*shoulder
+					var closest:Vector3=world*q.clamp(box.position,box.end)
+					var distance:=closest.distance_to(shoulder)
+					if distance>=h*0.102:break
+					wanted.origin+=pose.basis.inverse()*(outward*minf(h*0.017,h*0.102-distance+0.004))
+		scene.transform=scene.transform.interpolate_with(wanted,1.0-exp(-dt*(32.0 if moving else 19.0)))

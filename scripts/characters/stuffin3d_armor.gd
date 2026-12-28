@@ -418,6 +418,12 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 					var portion:=clampf((sg.v[i].y-sbox.position.y)/sbox.size.y,0.0,1.0)
 					var mapped_y:=portion*0.68 if portion<0.34 else lerpf(0.34*0.68,1.0,(portion-0.34)/0.66)
 					p.y=target.position.y+target.size.y*mapped_y
+					# Flare the upper boot opening around the calf, leaving the
+					# original lower foot and greave proportions intact.
+					var flare:=1.0+0.16*smoothstep(0.78,1.0,portion)
+					var mid:=target.get_center()
+					p.x=mid.x+(p.x-mid.x)*flare
+					p.z=mid.z+(p.z-mid.z)*flare
 				vout.append(to_actor*(t.frame*p))
 				var index:int=sg.picked[i]
 				var normal:Vector3=(normal_transform*surface.n[index]).normalized()

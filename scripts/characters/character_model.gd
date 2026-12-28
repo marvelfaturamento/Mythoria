@@ -1861,7 +1861,7 @@ func set_look_twist(angle: float) -> void:
 
 func _process(dt: float) -> void:
 	if is_instance_valid(skeleton):
-		preload("res://scripts/characters/equipment_visuals.gd").update_sword_carry(skeleton,current in [&"Walk",&"Run",&"Backpedal",&"StrafeLeft",&"StrafeRight",&"DiagonalLeft",&"DiagonalRight"],dt)
+		preload("res://scripts/characters/equipment_visuals.gd").update_sword_carry(skeleton,current in [&"Walk",&"Run",&"Backpedal",&"StrafeLeft",&"StrafeRight",&"DiagonalLeft",&"DiagonalRight",&"shared/Sprint"],dt)
 	if not uses_reference_gait or not is_instance_valid(skeleton): return
 	_update_floor_contact(dt)
 	var upper_chest := skeleton.find_bone("UpperChest") >= 0
