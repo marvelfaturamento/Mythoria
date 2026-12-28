@@ -337,8 +337,10 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 				elif slot in ["Peitoral","Calças","Botas"]:padding=height*0.026
 			if detail in ["glove_cuff","bracer_upper"]:padding=height*0.014
 			if slot=="Capacete" and race=="minotauro":padding=height*0.009
-			if slot=="Botas" and race=="elfa_noturna":padding=height*0.006
+			if slot=="Botas" and race=="elfa_noturna":padding=height*0.003
 			target=target.grow(padding)
+			if slot=="Botas" and race=="elfa_noturna":
+				target.size.y=minf(target.size.y,height*0.212)
 			if slot=="Capacete" and race=="elfa_noturna":
 				# Fit the skull instead of ears and braided hair.
 				var shell:=Vector3(0.155,0.191,0.165)*height
@@ -391,7 +393,7 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 				for p in sg.v:mapped.append(target.position+(p-sbox.position)*ratio)
 				var expansion:=shell_scale(mapped,target,t.bounds,t.envelope,height*0.012)
 				if race=="minotauro" and slot in ["Calças","Botas","Cinto"]:expansion=minf(expansion,1.12)
-				if race=="elfa_noturna" and slot=="Botas":expansion=clampf(expansion,1.09,1.16)
+				if race=="elfa_noturna" and slot=="Botas":expansion=clampf(expansion,1.015,1.065)
 				var center:=target.get_center()
 				target.size.x*=expansion;target.size.z*=expansion
 				target.position.x=center.x-target.size.x*0.5
@@ -425,8 +427,19 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 				if slot=="Botas" and not exotic and (p.y<t.bounds.position.y+t.bounds.size.y*0.19 or (race=="elfa_noturna" and p.y<target.position.y+target.size.y*0.30)):
 					var foot_bind:=stable_bind(rig,actor.skin,g)
 					if foot_bind>=0:joint=foot_bind
-				jout.append_array(PackedInt32Array([joint,0,0,0]))
-				wout.append_array(PackedFloat32Array([1,0,0,0]))
+				if race=="elfa_noturna" and slot=="Botas":
+					var local_y:float=(t.frame*p).y/height
+					var calf_mix:=smoothstep(0.061,0.105,local_y)
+					var foot_bind:=stable_bind(rig,actor.skin,g)
+					var toe_bind:=stable_bind(rig,actor.skin,side_for(g)+"Toes")
+					var toe_mix:float=(1.0-calf_mix)*smoothstep(0.035,0.078,(t.frame*p).z*forward.z/height)
+					if foot_bind<0:foot_bind=bind
+					if toe_bind<0:toe_bind=foot_bind
+					jout.append_array(PackedInt32Array([bind,foot_bind,toe_bind,0]))
+					wout.append_array(PackedFloat32Array([calf_mix,1.0-calf_mix-toe_mix,toe_mix,0.0]))
+				else:
+					jout.append_array(PackedInt32Array([joint,0,0,0]))
+					wout.append_array(PackedFloat32Array([1,0,0,0]))
 			var arrays:=[];arrays.resize(Mesh.ARRAY_MAX)
 			arrays[Mesh.ARRAY_VERTEX]=vout;arrays[Mesh.ARRAY_NORMAL]=nout;arrays[Mesh.ARRAY_TEX_UV]=uvout
 			arrays[Mesh.ARRAY_BONES]=jout;arrays[Mesh.ARRAY_WEIGHTS]=wout;arrays[Mesh.ARRAY_INDEX]=sg.indices
@@ -455,6 +468,8 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 	node.skeleton=node.get_path_to(rig)
 	node.custom_aabb=actor.custom_aabb
 	node.set_meta("stuffin3d_asset",key)
+	if slot=="Botas" and race=="elfa_noturna":
+		node.set_meta("elf_closed_boots",true);node.set_meta("elf_replacement_boots",true)
 	if slot=="Capacete" and race in ["minotauro","kitsune","elfa_noturna"]:
 		node.set_meta("horn_clearance",true)
 		node.set_meta("closed_helm",race in ["kitsune","elfa_noturna"])
