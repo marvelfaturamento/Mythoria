@@ -263,7 +263,7 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 				var side:="Left" if d.names[i].begins_with("Left") else "Right"
 				var foot:Vector3=points.get(side+"Foot",Vector3.ZERO)
 				var knee:Vector3=points.get(side+"LowerLeg",foot+Vector3.UP*height*0.25)
-				if (to_rig*d.vertices[i]).y>lerpf(foot.y,knee.y,0.64):continue
+				if (to_rig*d.vertices[i]).y>lerpf(foot.y,knee.y,0.88):continue
 			var g:=target_group(slot,d.names[i],exotic)
 			if g.is_empty():continue
 			if detail in ["glove_cuff","bracer_upper"]:
@@ -308,6 +308,7 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 		for i in range(0,indices.size()-2,3):
 			var a:=indices[i];var b:=indices[i+1];var c:=indices[i+2]
 			var center:Vector3=(v[a]+v[b]+v[c])/3.0
+			if slot=="Botas" and race=="elfa_noturna" and minf(v[a].y,minf(v[b].y,v[c].y))>src.box.position.y+src.box.size.y*0.47:continue
 			var g:=source_group(slot,center,src.box,key,exotic)
 			if detail=="glove_cuff":
 				var h:float=(center.y-src.box.position.y)/maxf(src.box.size.y,0.00001)
@@ -323,7 +324,9 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 				if not sg.map.has(index):
 					sg.map[index]=sg.picked.size()
 					sg.picked.append(index)
-					sg.v.append(sg.frame.affine_inverse()*v[index])
+					var source_vertex:Vector3=v[index]
+					if slot=="Botas" and race=="elfa_noturna":source_vertex.y=minf(source_vertex.y,src.box.position.y+src.box.size.y*0.47)
+					sg.v.append(sg.frame.affine_inverse()*source_vertex)
 				sg.indices.append(sg.map[index])
 		for g in source_groups:
 			var sg:Dictionary=source_groups[g]
@@ -340,7 +343,7 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 			if slot=="Botas" and race=="elfa_noturna":padding=height*0.003
 			target=target.grow(padding)
 			if slot=="Botas" and race=="elfa_noturna":
-				target.size.y=minf(target.size.y,height*0.212)
+				target.size.y=minf(target.size.y,height*0.265)
 			if slot=="Capacete" and race=="elfa_noturna":
 				# Fit the skull instead of ears and braided hair.
 				var shell:=Vector3(0.155,0.191,0.165)*height
@@ -411,6 +414,10 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 			var normal_transform:Basis=position_transform.inverse().transposed()
 			for i in sg.picked.size():
 				var p:Vector3=target.position+(sg.v[i]-sbox.position)*ratio
+				if slot=="Botas" and race=="elfa_noturna":
+					var portion:=clampf((sg.v[i].y-sbox.position.y)/sbox.size.y,0.0,1.0)
+					var mapped_y:=portion*0.68 if portion<0.34 else lerpf(0.34*0.68,1.0,(portion-0.34)/0.66)
+					p.y=target.position.y+target.size.y*mapped_y
 				vout.append(to_actor*(t.frame*p))
 				var index:int=sg.picked[i]
 				var normal:Vector3=(normal_transform*surface.n[index]).normalized()
@@ -470,6 +477,7 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 	node.set_meta("stuffin3d_asset",key)
 	if slot=="Botas" and race=="elfa_noturna":
 		node.set_meta("elf_closed_boots",true);node.set_meta("elf_replacement_boots",true)
+		node.set_meta("elf_boot_cover_y",0.425);node.set_meta("elf_knee_guard_removed",true)
 	if slot=="Capacete" and race in ["minotauro","kitsune","elfa_noturna"]:
 		node.set_meta("horn_clearance",true)
 		node.set_meta("closed_helm",race in ["kitsune","elfa_noturna"])
