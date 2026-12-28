@@ -3,8 +3,8 @@ extends RefCounted
 const Shared=preload("res://scripts/characters/shared_animations.gd")
 const Stuffin=preload("res://scripts/characters/stuffin3d_armor.gd")
 const Wear=preload("res://scripts/characters/skin_wear.gd")
-const R:=18
-const C:=40
+const R:=80
+const C:=120
 static func make(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,item:Dictionary,slot:String,style:String)->MeshInstance3D:
 	if data.is_empty():return null
 	var h:float=data[0].height
@@ -72,17 +72,55 @@ static func make(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,it
 			st.set_weights(PackedFloat32Array([1.0-low,low*(1.0-upper),low*upper,0]))
 			st.set_uv(Vector2(float(j)/C,float(row)/(R-1)))
 			var n:=Vector3(cos(a),0,sin(a))
-			var color:=Wear.design(slot,item,style,p,n,hips+Vector3.UP*h*0.060,h,forward)
-			if row in [0,R-1]:color=color.darkened(0.22)
+			var t:=float(row)/(R-1)
+			var front:=maxf(0.0,sin(a)*forward)
+			var side:=absf(cos(a))
+			var plate_width:=0.24+0.57*sin(PI*t)
+			var plate:=smoothstep(0.25,0.68,front)*(1.0-smoothstep(plate_width-0.045,plate_width+0.045,side))
+			var frame:=(1.0-smoothstep(0.012,0.045,absf(side-plate_width)))*smoothstep(0.12,0.58,front)
+			var emblem:=absf(side*0.9+absf(t-0.65)*1.9-0.20)
+			var insignia:=(1.0-smoothstep(0.012,0.035,emblem))*smoothstep(0.78,0.96,front)
+			var band:=1.0 if row in [1,2,3,R-4,R-3,R-2] else 0.0
+			var dark:=Color("202a38");var metal:=Color("52657a");var gold:=Color("c6a477") if int(item.get("rarity",1))>=2 else Color("88949e")
+			if style in ["Tecido","Couro"]:dark=Color("392b2c");metal=Color("70534b");gold=Color("ad8966")
+			var color:=dark.lerp(metal,plate*0.93+front*0.05).lerp(gold,maxf(maxf(frame,insignia),band))
+			p+=n*h*(0.005*plate+0.003*frame+0.002*band)
+			if row in [0,R-1]:color=dark
 			st.set_color(color)
 			st.add_vertex(inv*p)
 	for row in R-1:
 		for j in C:
 			var a:=row*C+j;var b:=row*C+(j+1)%C
 			for i in [a,b,a+C,b,b+C,a+C]:st.add_index(i)
+	# Integral shoulder yoke closes the upper opening around the neck.
+	# Its inside lip moves with the upper chest, so running cannot expose
+	# the hollow interior or the original underwear underneath.
+	var scale:=h/1.716336
+	var gold:=Color("c6a477") if int(item.get("rarity",1))>=2 else Color("88949e")
+	var dark:=Color("202a38") if style in ["Placas","Malha"] else Color("392b2c")
+	if style in ["Tecido","Couro"]:gold=Color("ad8966")
+	for ring in 4:
+		var t:=float(ring+1)/4.0
+		for j in C:
+			var a:=TAU*float(j)/C
+			var profile:Dictionary=profiles[R-1]
+			var radius:float=profile.r[j]
+			var outer:=Vector3(hips.x+cos(a)*radius,top,profile.z+sin(a)*radius)
+			var inner:=Vector3(neck.x+cos(a)*0.060*scale,neck.y-h*0.006,neck.z+sin(a)*0.055*scale)
+			var p:=outer.lerp(inner,t)
+			if ring==2:p.y+=h*0.002
+			st.set_bones(PackedInt32Array([upper_bind,chest_bind,0,0]))
+			st.set_weights(PackedFloat32Array([1.0,0.0,0.0,0.0]))
+			st.set_color(gold if ring==2 else dark)
+			st.set_uv(Vector2(float(j)/C,t))
+			st.add_vertex(inv*p)
+		var previous:=(R-1+ring)*C
+		for j in C:
+			var a:=previous+j;var b:=previous+(j+1)%C
+			for index in [a,b,a+C,b,b+C,a+C]:st.add_index(index)
 	st.generate_normals()
 	var mat:=Wear.material(slot,item,style,h)
-	mat.transparency=BaseMaterial3D.TRANSPARENCY_DISABLED;mat.cull_mode=BaseMaterial3D.CULL_DISABLED;mat.disable_receive_shadows=true
+	mat.transparency=BaseMaterial3D.TRANSPARENCY_DISABLED;mat.cull_mode=BaseMaterial3D.CULL_DISABLED;mat.roughness=0.6;mat.metallic=0.42 if style=="Placas" else 0.12;mat.normal_enabled=false
 	st.set_material(mat)
 	var node:=MeshInstance3D.new();node.name="Elf_OpaqueTunic";node.mesh=st.commit();node.skin=actor.skin
 	holder.add_child(node);node.skeleton=node.get_path_to(rig);node.custom_aabb=actor.custom_aabb
