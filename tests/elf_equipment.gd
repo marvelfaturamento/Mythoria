@@ -25,6 +25,16 @@ func run():
 	assert(active.Botas.get_meta("elf_closed_boots",false))
 	assert(active.Botas.get_meta("elf_replacement_boots",false))
 	assert(active.Botas.get_child_count()==0)
+	assert(active.Botas.get_meta("stuffin3d_asset","")=="steel-greaves")
+	assert(active.Calças.get_meta("elf_weight_transfer",false))
+	assert(active.Peitoral.get_meta("elf_weight_transfer",false))
+	for garment in [active.Calças,active.Peitoral]:
+		var weights:PackedFloat32Array=garment.mesh.surface_get_arrays(0)[Mesh.ARRAY_WEIGHTS]
+		var flexible:=0
+		for i in range(0,weights.size(),4):
+			assert(absf(weights[i]+weights[i+1]+weights[i+2]+weights[i+3]-1.0)<0.001)
+			if weights[i+1]>0.03:flexible+=1
+		assert(flexible>500)
 	assert(active.Calças.get_meta("elf_replacement_pants",false))
 	assert(model.model_mesh.get_meta("hidden_pants_triangles",0)>0)
 	assert(model.model_mesh.get_meta("hidden_boot_triangles",0)>0)
