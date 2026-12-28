@@ -116,6 +116,9 @@ func set_obstacles(actor:MeshInstance3D,holder:Node3D,data:Array)->void:
 	var neck:=Shared.target_bone(rig,"Neck")
 	var rest_top:=rest_center+Vector3.UP*height*0.060
 	if neck>=0:rest_top=rig.get_bone_global_rest(neck).origin-Vector3.UP*height*0.009
+	if flexible_elf:
+		# The actual nape is above the chest bone; the shoulders slope down.
+		rest_top=rig.get_bone_global_rest(neck).origin+Vector3.UP*height*0.002
 	var rest_inv:=rig.get_bone_global_rest(chest).affine_inverse()
 	pinned_rows.clear()
 	for row in 2:
@@ -139,8 +142,8 @@ func set_obstacles(actor:MeshInstance3D,holder:Node3D,data:Array)->void:
 				for b in obstacles:
 					for local in obstacles[b].values():
 						var sample:Vector3=rig.get_bone_global_rest(b)*local
-						if absf(sample.x-desired.x)<height*0.032 and absf(sample.y-desired.y)<height*0.026:rear=maxf(rear,sample.dot(back))
-			desired+=back*(rear-desired.dot(back)+height*(0.011 if flexible_elf else (0.003 if row==0 else 0.005)))
+						if absf(sample.x-desired.x)<height*0.016 and absf(sample.y-desired.y)<height*0.012:rear=maxf(rear,sample.dot(back))
+			desired+=back*(rear-desired.dot(back)+height*(0.0035 if flexible_elf else (0.003 if row==0 else 0.005)))
 			pinned_rows.append(rest_inv*desired)
 	anchor_local=pinned_rows[int(COLS/2.0)]
 	anchor_ready=true
@@ -179,7 +182,7 @@ func _build_rest_profile()->void:
 				var t:=float(row)/(ROWS-1)
 				if absf(p.y-rest_centers[row].y)>height*0.033:continue
 				if absf(p.x-rest_centers[row].x)>width*(0.80+t*0.30)+height*0.012:continue
-				rest_profile[row]=maxf(rest_profile[row],p.dot(back)+height*(0.018+0.010*t if flexible_elf else 0.006+0.006*t))
+				rest_profile[row]=maxf(rest_profile[row],p.dot(back)+height*(0.006+0.006*t if flexible_elf else 0.006+0.006*t))
 	var smooth:=rest_profile.duplicate()
 	for iteration in 14:
 		var next:=smooth.duplicate()
@@ -201,7 +204,7 @@ func _rebuild(dt:float)->void:
 	# Ignore jumps, ground bumps and stand animation entirely. There is no
 	# vertical drive and no spring/oscillator; the cloth settles monotonically.
 	var local_v:=rig.global_basis.inverse()*Vector3(velocity.x,0,velocity.z)
-	var target_flow:=clampf(maxf(0.0,-local_v.dot(back))*(0.036 if flexible_elf else 0.022),0.0,(0.14 if flexible_elf else 0.085))
+	var target_flow:=clampf(maxf(0.0,-local_v.dot(back))*(0.013 if flexible_elf else 0.022),0.0,(0.052 if flexible_elf else 0.085))
 	var target_sway:=clampf(-local_v.x*0.010,-height*0.025,height*0.025)
 	var response:=1.0-exp(-maxf(dt,0.0)*5.0)
 	flow=lerpf(flow,target_flow,response)
@@ -225,7 +228,7 @@ func _rebuild(dt:float)->void:
 			p.y+=height*0.012*t*u*u
 			if length_ratio<0.35:p.y+=height*0.065*t*t*(1.0-u*u)
 			if row<2 and pinned_rows.size()==2*COLS:p=chest_rest*pinned_rows[row*COLS+column]
-			var hip_mix:=smoothstep(0.23,0.74,t)*0.64 if flexible_elf and hip_bind>=0 else 0.0
+			var hip_mix:=smoothstep(0.27,0.80,t)*0.72 if flexible_elf and hip_bind>=0 else 0.0
 			st.set_bones(PackedInt32Array([bind_index,maxi(0,hip_bind),0,0]))
 			st.set_weights(PackedFloat32Array([1.0-hip_mix,hip_mix,0,0]))
 			st.set_uv(Vector2((u+1.0)*0.5,t))
