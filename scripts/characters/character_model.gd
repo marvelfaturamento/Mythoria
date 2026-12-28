@@ -29,6 +29,7 @@ var uses_marrow := false
 var uses_native_pack := false
 var female_profile := false
 var human_female := false
+var elf_profile := false
 var uses_female_motion := false
 var heavy_gait := false
 const HEAVY_GAIT_RATE := 0.64
@@ -83,6 +84,7 @@ func setup(race_id: String, sex: String) -> bool:
 	uses_female_motion = false
 	female_profile = sex == "F"
 	human_female = female_profile and race_id == "humano" and uses_custom_art
+	elf_profile = female_profile and race_id == "elfa_noturna" and uses_custom_art
 	heavy_gait = race_id == "minotauro" and sex == "M" and uses_custom_art
 	foot_samples.clear()
 	foot_sample_offsets.clear()
@@ -128,7 +130,9 @@ func setup(race_id: String, sex: String) -> bool:
 	model_mesh.custom_aabb = AABB(Vector3(-1.0, -0.35, -1.15) * model_height,
 		Vector3(2.0, 1.7, 2.3) * model_height)
 	add_child(_scene)
-	if female_profile and uses_custom_art: _correct_female_shoulder_rig()
+	if elf_profile:
+		shoulder_rig_corrected=preload("res://scripts/characters/elf_rig.gd").install(skeleton,model_mesh)
+	elif female_profile and uses_custom_art: _correct_female_shoulder_rig()
 	_measure_leg()
 	for side in ["Left","Right"]:
 		var suffix := ".L" if side == "Left" else ".R"
@@ -155,6 +159,7 @@ func setup(race_id: String, sex: String) -> bool:
 			_calibrate_female_motion()
 			uses_female_motion = _install_female_motion()
 		if heavy_gait: _calibrate_heavy_stride()
+		if elf_profile:_stabilize_elf_locomotion()
 		_build_reverse_walk()
 		_build_strafe(&"TurnLeft", -1.0)
 		_build_strafe(&"TurnRight", 1.0)
@@ -341,7 +346,7 @@ func has_clip(state: StringName) -> bool:
 
 func ref_speed(state: StringName) -> float:
 	if state == &"Backpedal":
-		return ref_speed(&"Walk")
+		return ref_speed(&"Run" if elf_profile else &"Walk")
 	if state in [&"DiagonalLeft", &"DiagonalRight"]:
 		return ref_speed(&"Run")
 	if state in [&"StrafeLeft", &"StrafeRight"]:
@@ -1635,12 +1640,44 @@ func _build_strafe(state: StringName, direction: float, diagonal: bool = false) 
 	_names[state] = StringName(String(library_name) + "/" + String(state))
 
 
+# Use the elf's actual bone axes, with small distributed spine rotations
+# and a simple continuous arm swing instead of compensated Corvino arms.
+func _stabilize_elf_locomotion()->void:
+	for state in [&"Walk",&"Run",&"StrafeLeft",&"StrafeRight"]:
+		if not _names.has(state):continue
+		var clip:=anim.get_animation(_names[state])
+		for track in clip.get_track_count():
+			if clip.track_get_type(track)!=Animation.TYPE_ROTATION_3D:continue
+			var name:=String(clip.track_get_path(track)).get_slice(":",1)
+			var b:=skeleton.find_bone(name)
+			if b<0:continue
+			var part:=SHARED.source_bone(name,skeleton).trim_prefix("Left").trim_prefix("Right")
+			var side:=1.0 if name.begins_with("Left") else -1.0
+			var rest:=skeleton.get_bone_rest(b).basis.get_rotation_quaternion()
+			var frame:=skeleton.get_bone_global_rest(b).basis.get_rotation_quaternion()
+			for k in clip.track_get_key_count(track):
+				var q:Quaternion=clip.track_get_key_value(track,k)
+				var e:Vector3=(frame*(rest.inverse()*q)*frame.inverse()).get_euler()*180.0/PI
+				var phase:=clip.track_get_key_time(track,k)/maxf(clip.length,0.001)*TAU
+				var run:bool=state!=&"Walk"
+				match part:
+					"Hips":e=Vector3(clampf(e.x,-8,10),clampf(e.y,-9,9),clampf(e.z,-4,4))
+					"Spine","Chest","UpperChest":e=Vector3(clampf(e.x*0.35,-4,4),clampf(e.y*0.30,-3,3),clampf(e.z*0.25,-2,2))
+					"Neck","Head":e=Vector3(clampf(e.x,-6,6),clampf(e.y,-8,8),clampf(e.z,-3,3))
+					"Shoulder":e=Vector3.ZERO
+					"UpperArm":e=Vector3(side*sin(phase)*(24.0 if run else 14.0)-5.0,0.0,side*3.0)
+					"LowerArm":e=Vector3(-42.0-side*sin(phase)*12.0 if run else -18.0-side*sin(phase)*7.0,0.0,0.0)
+					"Hand":e=Vector3.ZERO
+					_:continue
+				clip.track_set_key_value(track,k,(rest*frame.inverse()*Quaternion.from_euler(e*PI/180.0)*frame).normalized())
+
 func _build_reverse_walk() -> void:
 	# Marrow sideways/backwards turns the hips over 90 degrees. Reverse the
 	# straight native Walk instead, including all body rotations for Corvino.
-	if not has_clip(&"Walk"):
+	var base:=&"Run" if elf_profile and has_clip(&"Run") else &"Walk"
+	if not has_clip(base):
 		return
-	var clip := anim.get_animation(_names[&"Walk"]).duplicate(true) as Animation
+	var clip := anim.get_animation(_names[base]).duplicate(true) as Animation
 	clip.loop_mode = Animation.LOOP_LINEAR
 	for track in clip.get_track_count():
 		var part := _gait_bone(String(clip.track_get_path(track)).get_slice(":", 1)).get_slice(".", 0)
