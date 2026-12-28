@@ -46,7 +46,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 		if slot not in SLOTS and slot not in WEAPONS and slot!="Capa": continue
 		var item=items[slot]
 		if not item is Dictionary: continue
-		keys[slot]=JSON.stringify(["tailored_v18",armor_type,race,item,items.get("Luvas",{}) if slot=="Munhequeiras" else ([items.get("Cinto",{}),items.get("Peitoral",{}),items.get("Botas",{})] if slot=="Calças" else (items.get("Peitoral",{}) if slot=="Camisa" else {}))])
+		keys[slot]=JSON.stringify(["tailored_v19",armor_type,race,item,items.get("Luvas",{}) if slot=="Munhequeiras" else ([items.get("Cinto",{}),items.get("Peitoral",{}),items.get("Botas",{})] if slot=="Calças" else (items.get("Peitoral",{}) if slot=="Camisa" else {}))])
 	for group in [holder,attachments]:
 		for child in group.get_children():
 			var slot: String=child.get_meta("slot","")
@@ -90,7 +90,8 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 					piece=Shapes.make(rig,actor,holder,data,slot,items.get("Luvas",item) if slot=="Munhequeiras" else item,armor_type,race)
 				"Botas":
 					if race=="elfa_noturna":
-						piece=preload("res://scripts/characters/elf_boots.gd").make(rig,actor,holder,data,item,armor_type)
+						piece=Stuffin.fit(rig,actor,holder,data,slot,item,armor_type,race,mask(slot))
+						if not piece:piece=preload("res://scripts/characters/elf_boots.gd").make(rig,actor,holder,data,item,armor_type)
 						if not piece:piece=fitted(rig,actor,holder,data,slot,item,armor_type,race)
 					if not piece:piece=Shapes.make(rig,actor,holder,data,slot,item,armor_type,race)
 					if not piece:piece=fitted(rig,actor,holder,data,slot,item,armor_type,race,false,false,"greave_only")
@@ -747,6 +748,7 @@ static func set_weapons_sheathed(model:Node3D,sheathed:bool)->void:
 	var attachments:=rig.get_node_or_null("EquippedAttachments")
 	if not attachments:return
 	var h:=maxf(0.1,at(rig,"Head",Vector3.UP*1.5).y-at(rig,"LeftFoot",Vector3.ZERO).y)*1.16
+	var elf:bool=model.get("elf_profile")==true
 	var forward:=Vector3.BACK if at(rig,"LeftToes",Vector3.BACK).z>=at(rig,"LeftFoot",Vector3.ZERO).z else Vector3.FORWARD
 	var back:=-forward
 	var chest:=bone(rig,"UpperChest")
@@ -783,10 +785,10 @@ static func set_weapons_sheathed(model:Node3D,sheathed:bool)->void:
 			z=(back-y*back.dot(y)).normalized()
 		elif shield:
 			# Shield farther back than the sword, so the shield covers it.
-			pos+=back*h*0.172-Vector3.UP*h*0.065
+			pos+=back*h*(0.132 if elf else 0.172)-Vector3.UP*h*0.065
 			y=Vector3.UP
 		else:
-			pos+=Vector3.RIGHT*side*h*0.123+Vector3.UP*h*0.136+back*h*(0.105 if main_hand else 0.126)
+			pos+=Vector3.RIGHT*side*h*0.123+Vector3.UP*h*0.136+back*h*((0.075 if main_hand else 0.092) if elf else (0.105 if main_hand else 0.126))
 			y=(Vector3.DOWN-Vector3.RIGHT*side*0.49).normalized()
 		var orientation:=Basis(y.cross(z).normalized(),y,z)
 		part.bone_name=rig.get_bone_name(anchor)
