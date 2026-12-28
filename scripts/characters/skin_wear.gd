@@ -148,7 +148,7 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 	var sigs:Array=[]
 	for slot in PAINTED:
 		if items.has(slot):sigs.append([slot,items[slot]])
-	var signature:=JSON.stringify(["fitted_v14",style,race,sigs,closed_helm])
+	var signature:=JSON.stringify(["fitted_v15",style,race,sigs,closed_helm])
 	if actor.get_meta("skin_wear_signature","")==signature:return
 	if not base:return
 	var blend_values:=PackedFloat32Array()
@@ -189,10 +189,16 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 			if closed_helm:
 				for v in [a,b,c]:
 					var pos:Vector3=d.to_rig*d.vertices[v]
-					if d.names[v]=="Head" or (race=="elfa_noturna" and d.hair[v]) or (race=="kitsune" and d.names[v]=="Neck" and pos.y>=d.limits.Head.y-d.height*0.082):covered+=1
+					if (d.names[v]=="Head" and (race!="elfa_noturna" or pos.y>=d.limits.Head.y-d.height*0.045)) or (race=="elfa_noturna" and d.hair[v] and pos.y>=d.limits.Neck.y+d.height*0.008) or (race=="kitsune" and d.names[v]=="Neck" and pos.y>=d.limits.Head.y-d.height*0.082):covered+=1
 			if covered>=2:
 				hidden+=1
 				continue
+			if race=="elfa_noturna" and items.has("Botas"):
+				var boot_votes:=0
+				for v in [a,b,c]:
+					var p:Vector3=d.to_rig*d.vertices[v]
+					if anatomy(d.names[v]) in ["Foot","Toes","LowerLeg"] and p.y<d.height*0.168:boot_votes+=1
+				if boot_votes>=2:continue
 			var hoof_face:=false
 			for v in [a,b,c]:
 				if d.names[v]=="Tail" or (d.has("protected") and d.protected[v]):hoof_face=true
@@ -210,7 +216,9 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 					if votes>=2:
 						chosen=slot;break
 			buckets[chosen].append(a);buckets[chosen].append(b);buckets[chosen].append(c)
-		var tailored:=tailor(arrays,d,buckets,style,hips,forward,items)
+		# The elf is already a smooth mesh. Seam snapping and spatial smoothing
+		# deform its original overlapping ornamental surfaces and create cracks.
+		var tailored:Dictionary={"vertices":arrays[Mesh.ARRAY_VERTEX],"normals":arrays[Mesh.ARRAY_NORMAL]} if race=="elfa_noturna" else tailor(arrays,d,buckets,style,hips,forward,items)
 		for slot in buckets:
 			var indices:PackedInt32Array=buckets[slot]
 			if indices.is_empty():continue
