@@ -46,7 +46,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 		if slot not in SLOTS and slot not in WEAPONS and slot!="Capa": continue
 		var item=items[slot]
 		if not item is Dictionary: continue
-		keys[slot]=JSON.stringify(["tailored_v19",armor_type,race,item,items.get("Luvas",{}) if slot=="Munhequeiras" else ([items.get("Cinto",{}),items.get("Peitoral",{}),items.get("Botas",{})] if slot=="Calças" else (items.get("Peitoral",{}) if slot=="Camisa" else {}))])
+		keys[slot]=JSON.stringify(["tailored_v20",armor_type,race,item,items.get("Luvas",{}) if slot=="Munhequeiras" else ([items.get("Cinto",{}),items.get("Peitoral",{}),items.get("Botas",{})] if slot=="Calças" else (items.get("Peitoral",{}) if slot=="Camisa" else {}))])
 	for group in [holder,attachments]:
 		for child in group.get_children():
 			var slot: String=child.get_meta("slot","")
@@ -122,14 +122,17 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 	var elf_shell:=false
 	var elf_pants:=false
 	var elf_boots:=false
+	var elf_boot_top:=0.352
 	for part in holder.get_children():
 		if part.get_meta("opaque_tunic",false):elf_shell=true
 		if part.get_meta("elf_replacement_pants",false):elf_pants=true
-		if part.get_meta("elf_replacement_boots",false):elf_boots=true
+		if part.get_meta("elf_replacement_boots",false):
+			elf_boots=true
+			elf_boot_top=float(part.get_meta("elf_boot_cover_y",0.352))
 		if part.get_meta("slot","")=="Capacete":closed=part.get_meta("closed_helm",false)
 	var garment_hips:=at(rig,"Hips",Vector3.ZERO)
 	if race=="elfa_noturna" and not data.is_empty():garment_hips.y+=float(data[0].height)*0.060
-	SkinWear.apply(actor,Occlusion.original(actor) as ArrayMesh,data,items,armor_type,race,garment_hips,forward,SLOTS,closed,elf_shell,elf_pants,elf_boots)
+	SkinWear.apply(actor,Occlusion.original(actor) as ArrayMesh,data,items,armor_type,race,garment_hips,forward,SLOTS,closed,elf_shell,elf_pants,elf_boots,elf_boot_top)
 	for part in holder.get_children():
 		if part.get_meta("dynamic_cape",false):part.set_obstacles(actor,holder,data)
 
