@@ -79,6 +79,8 @@ static func make(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,sl
 	var dark:=Color("424a59") if style=="Placas" else Color("4c3930")
 	var main:=Color("8290a0") if style=="Placas" else Color("77604d")
 	var trim:=Color("d1ac74") if int(item.get("rarity",1))>=2 else Color("8d8576")
+	if race=="elfa_noturna" and style=="Placas":
+		dark=Color("202a38");main=Color("52657a");trim=Color("c6a477") if int(item.get("rarity",1))>=2 else Color("88949e")
 	var mesh:=ArrayMesh.new()
 	var closed:=false
 	if slot=="Ombreiras":
@@ -103,6 +105,8 @@ static func make(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,sl
 			# Rounded layered outer shoulder, above the deltoid. The
 			# pronounced rim is a raised edge, not part of the torso.
 			var rows:Array=[[top,rx*0.16,rz*0.16,trim],[top*0.86,rx*0.49,rz*0.50,main],[top*0.55,rx*0.81,rz*0.83,main],[top*0.30,rx*0.91,rz*0.93,dark],[top*0.19,rx*1.11,rz*1.06,trim],[top*0.10,rx*1.13,rz*1.08,trim],[-top*0.02,rx*0.87,rz*0.86,dark],[-top*0.15,rx*0.91,rz*0.90,main],[-top*0.23,rx*1.02,rz*0.98,trim],[-top*0.29,rx*1.02,rz*0.98,trim],[-top*0.35,rx*0.78,rz*0.78,dark],[-top*0.45,rx*0.85,rz*0.84,main],[-top*0.52,rx*0.89,rz*0.87,trim],[-top*0.56,rx*0.71,rz*0.71,dark]]
+			if race=="elfa_noturna":
+				rows.push_front([top*1.004,0.0001,0.0001,main])
 			var b:String=side+"Shoulder" if Shared.target_bone(rig,side+"Shoulder")>=0 else side+"UpperArm"
 			rings(mesh,actor,rig,d,b,Transform3D(Basis.IDENTITY,center),rows,style,false,true)
 			if style=="Placas" and int(item.get("rarity",1))>=2:
