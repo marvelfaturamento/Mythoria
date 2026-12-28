@@ -509,6 +509,7 @@ func _install_female_motion() -> bool:
 	if not sprint or not jump: return false
 	_center_hips(sprint)
 	if not elf_profile:_calibrate_sprint(sprint)
+	else:_upright_elf_run(sprint)
 	sprint.loop_mode = Animation.LOOP_LINEAR
 	# Authoring clip includes anticipation and recovery; physics controls height
 	# and movement. Match the game's takeoff, midair and landing durations.
@@ -598,6 +599,42 @@ func _clip_pose(clip: Animation, time: float, rotations: Dictionary, positions: 
 		var parent := skeleton.get_bone_parent(b)
 		poses.append(poses[parent]*pose if parent>=0 else pose)
 	return poses
+
+# Preserve the native sprint cycle, but keep the torso closer to vertical.
+# Correct the pelvis in world-rest axes and compensate the thigh tracks so
+# the original foot stride and knee bend do not rotate along with it.
+func _upright_elf_run(clip:Animation)->void:
+	var rotations:Dictionary={}
+	var positions:Dictionary={}
+	for t in clip.get_track_count():
+		var b:=skeleton.find_bone(String(clip.track_get_path(t)).get_slice(":",1))
+		if b<0:continue
+		if clip.track_get_type(t)==Animation.TYPE_ROTATION_3D:rotations[b]=t
+		elif clip.track_get_type(t)==Animation.TYPE_POSITION_3D:positions[b]=t
+	var hip:=SHARED.target_bone(skeleton,"Hips")
+	var chest:=SHARED.target_bone(skeleton,"UpperChest")
+	var left:=SHARED.target_bone(skeleton,"LeftUpperLeg")
+	var right:=SHARED.target_bone(skeleton,"RightUpperLeg")
+	if mini(mini(hip,chest),mini(left,right))<0:return
+	if not rotations.has(hip) or not rotations.has(left) or not rotations.has(right):return
+	var replacements:Dictionary={hip:[],left:[],right:[]}
+	var samples:=maxi(2,ceili(clip.length*60.0))
+	for i in samples+1:
+		var time:=clip.length*float(i)/samples
+		var poses:=_clip_pose(clip,time,rotations,positions)
+		var torso:Vector3=(poses[chest].origin-poses[hip].origin).normalized()
+		var desired:=Vector3(clampf(torso.x,-0.045,0.045),maxf(0.95,torso.y),clampf(torso.z,-0.24,0.24)).normalized()
+		var correction:=Quaternion(torso,desired)
+		var parent:=skeleton.get_bone_parent(hip)
+		var parent_q:=poses[parent].basis.get_rotation_quaternion() if parent>=0 else Quaternion.IDENTITY
+		var new_hip:Quaternion=(correction*poses[hip].basis.get_rotation_quaternion()).normalized()
+		replacements[hip].append([time,(parent_q.inverse()*new_hip).normalized()])
+		for leg in [left,right]:
+			replacements[leg].append([time,(new_hip.inverse()*poses[leg].basis.get_rotation_quaternion()).normalized()])
+	for b in replacements:
+		var track:int=rotations[b]
+		for k in range(clip.track_get_key_count(track)-1,-1,-1):clip.track_remove_key(track,k)
+		for sample in replacements[b]:clip.rotation_track_insert_key(track,sample[0],sample[1])
 
 func _calibrate_sprint(clip: Animation) -> void:
 	var rotations := {}
