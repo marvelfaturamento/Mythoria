@@ -46,7 +46,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 		if slot not in SLOTS and slot not in WEAPONS and slot!="Capa": continue
 		var item=items[slot]
 		if not item is Dictionary: continue
-		keys[slot]=JSON.stringify(["tailored_v14",armor_type,race,item,items.get("Luvas",{}) if slot=="Munhequeiras" else ([items.get("Cinto",{}),items.get("Peitoral",{})] if slot=="Calças" else (items.get("Peitoral",{}) if slot=="Camisa" else {}))])
+		keys[slot]=JSON.stringify(["tailored_v15",armor_type,race,item,items.get("Luvas",{}) if slot=="Munhequeiras" else ([items.get("Cinto",{}),items.get("Peitoral",{})] if slot=="Calças" else (items.get("Peitoral",{}) if slot=="Camisa" else {}))])
 	for group in [holder,attachments]:
 		for child in group.get_children():
 			var slot: String=child.get_meta("slot","")
@@ -85,7 +85,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 					piece=Shapes.make(rig,actor,holder,data,slot,items.get("Luvas",item) if slot=="Munhequeiras" else item,armor_type,race)
 				"Botas":
 					if race=="elfa_noturna":
-						piece=Stuffin.fit(rig,actor,holder,data,slot,item,armor_type,race,mask(slot))
+						piece=preload("res://scripts/characters/elf_boots.gd").make(rig,actor,holder,data,item,armor_type)
 						if not piece:piece=fitted(rig,actor,holder,data,slot,item,armor_type,race)
 					if not piece:piece=Shapes.make(rig,actor,holder,data,slot,item,armor_type,race)
 					if not piece:piece=fitted(rig,actor,holder,data,slot,item,armor_type,race,false,false,"greave_only")
@@ -94,7 +94,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 				"Capacete":
 					piece=Shapes.make(rig,actor,holder,data,slot,item,armor_type,race) if item.get("helmet_mode","")=="open" or (race not in ["kitsune","elfa_noturna"] and item.has("helmet_mode")) else Stuffin.fit(rig,actor,holder,data,slot,item,armor_type,race,mask(slot))
 					if not piece:piece=Shapes.make(rig,actor,holder,data,slot,item,armor_type,race)
-					if piece and piece.get_meta("closed_helm",false):helmet_guard(piece,rig,actor,data,item,armor_type)
+					if piece and piece.get_meta("closed_helm",false) and race!="elfa_noturna":helmet_guard(piece,rig,actor,data,item,armor_type)
 				"Capa":
 					piece=cape(rig,actor,holder,item,armor_type,race)
 				_:
@@ -270,7 +270,15 @@ static func geometry(rig: Skeleton3D,actor: MeshInstance3D,race:String="") -> Ar
 					hair[v]=1;protected[v]=1
 				if protected[v] or name=="Tail" or (race in ["kitsune","lupareo","felino","dragonide"] and (name=="Hips" or name.ends_with("UpperLeg")) and (p.z-hips.z)*forward_sign < -height*0.135):
 					protected[v]=1
-				else:masks[v]=vertex_mask(name,p,rig,hips,height,limits)
+				else:
+					masks[v]=vertex_mask(name,p,rig,hips,height,limits)
+					if race=="elfa_noturna":
+						var neck:Vector3=limits.Neck
+						var x:=absf(p.x-hips.x)
+						if p.y>=hips.y-height*0.008 and p.y<neck.y-height*0.011 and x<height*0.105:
+							masks[v]|=mask("Peitoral")|mask("Camisa")
+						if p.y<height*0.173 and (name.ends_with("Foot") or name.ends_with("Toes") or name.ends_with("LowerLeg")):
+							masks[v]|=mask("Botas")
 		result.append({"surface":i,"vertices":verts,"normals":normals,"joints":joints,"weights":weights,"stride":stride,"indices":indices,"masks":masks,"height":height,"names":names,"protected":protected,"hair":hair,"to_rig":to_rig,"limits":limits})
 	return result
 
@@ -648,7 +656,7 @@ static func weapon(rig:Skeleton3D,group:Node3D,slot:String,item:Dictionary,data:
 	group.add_child(attachment)
 	attachment.external_skeleton=attachment.get_path_to(rig)
 	attachment.bone_name=rig.get_bone_name(anchor)
-	var scene:=weapon_model(key,int(item.get("rarity",1)))
+	var scene:=Forge.create(key,int(item.get("rarity",1))) if race=="elfa_noturna" and key.begins_with("bow") else weapon_model(key,int(item.get("rarity",1)))
 	attachment.add_child(scene)
 	var height:=maxf(0.1,at(rig,"Head",Vector3.UP*1.5).y-at(rig,"LeftFoot",Vector3.ZERO).y)*1.16
 	var rest:=rig.get_bone_global_rest(anchor)
@@ -676,6 +684,13 @@ static func weapon(rig:Skeleton3D,group:Node3D,slot:String,item:Dictionary,data:
 	if key.begins_with("staff"):amount=height*0.69
 	elif key.begins_with("bow"):
 		orientation=Basis.IDENTITY;amount=height*0.47
+		if race=="elfa_noturna" and not palm.is_empty():
+			var y:Vector3=palm.across
+			if y.dot(Vector3.UP)<0:y=-y
+			var z:Vector3=(forward-y*forward.dot(y)).normalized()
+			if z.length_squared()<0.01:z=palm.normal
+			orientation=Basis(y.cross(z).normalized(),y,z)
+			center-=orientation*Vector3(0,0,0.18)*amount
 	elif is_shield:
 		var elbow:=at(rig,side+"LowerArm",rest.origin)
 		var wrist:=at(rig,side+"Hand",elbow+Vector3.DOWN)
