@@ -22,7 +22,7 @@ static func at(rig: Skeleton3D, name: String, fallback: Vector3) -> Vector3:
 	var b:=bone(rig,name)
 	return rig.get_bone_global_rest(b).origin if b>=0 else fallback
 
-static func apply(model: Node3D, items: Dictionary, armor_type: String, race: String = "") -> void:
+static func apply(model: Node3D, items: Dictionary, armor_type: String, race: String = "", sheathed: bool = false) -> void:
 	if not is_instance_valid(model): return
 	var rig: Skeleton3D=model.skeleton
 	var actor: MeshInstance3D=model.model_mesh
@@ -46,7 +46,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 		if slot not in SLOTS and slot not in WEAPONS and slot!="Capa": continue
 		var item=items[slot]
 		if not item is Dictionary: continue
-		keys[slot]=JSON.stringify(["tailored_v16",armor_type,race,item,items.get("Luvas",{}) if slot=="Munhequeiras" else ([items.get("Cinto",{}),items.get("Peitoral",{})] if slot=="Calças" else (items.get("Peitoral",{}) if slot=="Camisa" else {}))])
+		keys[slot]=JSON.stringify(["tailored_v17",armor_type,race,item,items.get("Luvas",{}) if slot=="Munhequeiras" else ([items.get("Cinto",{}),items.get("Peitoral",{})] if slot=="Calças" else (items.get("Peitoral",{}) if slot=="Camisa" else {}))])
 	for group in [holder,attachments]:
 		for child in group.get_children():
 			var slot: String=child.get_meta("slot","")
@@ -71,9 +71,14 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 			# Rigid accessories are fitted independently.
 			match slot:
 				"Peitoral":
-					if armor_type=="Tecido" and bool(item.get("robe",int(item.get("class",2)) in [2,5,6])):
+					if race=="elfa_noturna":
+						piece=preload("res://scripts/characters/elf_tunic.gd").make(rig,actor,holder,data,item,slot,armor_type)
+					elif armor_type=="Tecido" and bool(item.get("robe",int(item.get("class",2)) in [2,5,6])):
 						piece=robe(rig,actor,holder,data,item)
-				"Calças","Camisa","Tabardo":
+				"Camisa":
+					if race=="elfa_noturna" and not items.has("Peitoral"):
+						piece=preload("res://scripts/characters/elf_tunic.gd").make(rig,actor,holder,data,item,slot,armor_type)
+				"Calças","Tabardo":
 					# Cloth and flexible belt are surfaces of the original skinned
 					# body; no standalone sleeve, vest or waist ring.
 					pass
@@ -87,6 +92,12 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 					if race=="elfa_noturna":
 						piece=preload("res://scripts/characters/elf_boots.gd").make(rig,actor,holder,data,item,armor_type)
 						if not piece:piece=fitted(rig,actor,holder,data,slot,item,armor_type,race)
+						if piece and armor_type=="Placas":
+							var plates:=Stuffin.fit(rig,actor,holder,data,slot,item,armor_type,race,mask(slot))
+							if plates:
+								plates.reparent(piece,false)
+								plates.skeleton=plates.get_path_to(rig)
+								piece.set_meta("original_boot_plates",true)
 					if not piece:piece=Shapes.make(rig,actor,holder,data,slot,item,armor_type,race)
 					if not piece:piece=fitted(rig,actor,holder,data,slot,item,armor_type,race,false,false,"greave_only")
 				"Ombreiras","Cinto":
@@ -107,22 +118,19 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 	var grip:=rig.get_node_or_null("EquipmentGrip")
 	if not grip:
 		grip=Grip.new();grip.name="EquipmentGrip";rig.add_child(grip)
-	var gripping:Array[String]=[]
-	for child in attachments.get_children():
-		var key:String=child.get_meta("weapon_key","")
-		if key.is_empty() or key.begins_with("shield"):continue
-		gripping.append("Right" if child.get_meta("slot","")=="Arma principal" else "Left")
-	grip.grip_sides=gripping
+	set_weapons_sheathed(model,sheathed)
 	# Replace covered regions with smoothed and relieved garment surfaces.
 	# The underlying original is retained for unequip and body customization.
 	if data.is_empty():data=geometry(rig,actor,race)
 	var forward:=1.0 if at(rig,"LeftToes",Vector3.BACK).z>=at(rig,"LeftFoot",Vector3.ZERO).z else -1.0
 	var closed:=false
+	var elf_shell:=false
 	for part in holder.get_children():
+		if part.get_meta("opaque_tunic",false):elf_shell=true
 		if part.get_meta("slot","")=="Capacete":closed=part.get_meta("closed_helm",false)
 	var garment_hips:=at(rig,"Hips",Vector3.ZERO)
 	if race=="elfa_noturna" and not data.is_empty():garment_hips.y+=float(data[0].height)*0.060
-	SkinWear.apply(actor,Occlusion.original(actor) as ArrayMesh,data,items,armor_type,race,garment_hips,forward,SLOTS,closed)
+	SkinWear.apply(actor,Occlusion.original(actor) as ArrayMesh,data,items,armor_type,race,garment_hips,forward,SLOTS,closed,elf_shell)
 	for part in holder.get_children():
 		if part.get_meta("dynamic_cape",false):part.set_obstacles(actor,holder,data)
 
@@ -731,4 +739,82 @@ static func weapon(rig:Skeleton3D,group:Node3D,slot:String,item:Dictionary,data:
 	scene.transform=Transform3D(rest.basis.inverse()*orientation.scaled(Vector3.ONE*amount),rest.basis.inverse()*(center-rest.origin))
 	attachment.set_meta("weapon_key",key)
 	attachment.set_meta("anchor_bone",rig.get_bone_name(anchor))
+	attachment.set_meta("drawn_transform",scene.transform)
 	return attachment
+
+# Z changes attachment anchors without rebuilding armor or changing inventory.
+static func set_weapons_sheathed(model:Node3D,sheathed:bool)->void:
+	if not is_instance_valid(model) or not is_instance_valid(model.skeleton):return
+	var rig:Skeleton3D=model.skeleton
+	var attachments:=rig.get_node_or_null("EquippedAttachments")
+	if not attachments:return
+	var h:=maxf(0.1,at(rig,"Head",Vector3.UP*1.5).y-at(rig,"LeftFoot",Vector3.ZERO).y)*1.16
+	var forward:=Vector3.BACK if at(rig,"LeftToes",Vector3.BACK).z>=at(rig,"LeftFoot",Vector3.ZERO).z else Vector3.FORWARD
+	var back:=-forward
+	var chest:=bone(rig,"UpperChest")
+	if chest<0:chest=bone(rig,"Chest")
+	var hips:=bone(rig,"Hips")
+	var gripping:Array[String]=[]
+	for part in attachments.get_children():
+		if not part is BoneAttachment3D or part.get_child_count()==0:continue
+		var key:String=part.get_meta("weapon_key","")
+		if key.is_empty():continue
+		var scene:=part.get_child(0) as Node3D
+		var drawn:Transform3D=part.get_meta("drawn_transform",scene.transform)
+		var right_side:=signf(at(rig,"RightHand",Vector3.LEFT).x-at(rig,"Hips",Vector3.ZERO).x)
+		if is_zero_approx(right_side):right_side=-1.0
+		var main_hand:bool=part.get_meta("slot","")=="Arma principal"
+		var side:=right_side if main_hand else -right_side
+		var shield:=key.begins_with("shield")
+		if not sheathed or chest<0 or hips<0:
+			part.bone_name=part.get_meta("anchor_bone",part.bone_name)
+			scene.transform=drawn
+			if not shield:gripping.append("Right" if main_hand else "Left")
+			part.set_meta("sheathed",false)
+			continue
+		var short:=key.begins_with("dagger") or key.begins_with("wand")
+		var anchor:=hips if short else chest
+		var rest:=rig.get_bone_global_rest(anchor)
+		var amount:=drawn.basis.get_scale().y
+		var pos:=rest.origin
+		var y:=Vector3.DOWN
+		var z:=back
+		if short:
+			pos+=Vector3.RIGHT*side*h*0.128+Vector3.UP*h*0.017+back*h*0.025
+			y=(Vector3.DOWN+back*0.24).normalized()
+			z=(back-y*back.dot(y)).normalized()
+		elif shield:
+			# Shield farther back than the sword, so the shield covers it.
+			pos+=back*h*0.172-Vector3.UP*h*0.065
+			y=Vector3.UP
+		else:
+			pos+=Vector3.RIGHT*side*h*0.123+Vector3.UP*h*0.136+back*h*(0.105 if main_hand else 0.126)
+			y=(Vector3.DOWN-Vector3.RIGHT*side*0.49).normalized()
+		var orientation:=Basis(y.cross(z).normalized(),y,z)
+		part.bone_name=rig.get_bone_name(anchor)
+		scene.transform=Transform3D(rest.basis.inverse()*orientation.scaled(Vector3.ONE*amount),rest.affine_inverse()*pos)
+		part.set_meta("sheathed",true)
+	var grip:=rig.get_node_or_null("EquipmentGrip")
+	if grip:grip.grip_sides=gripping
+
+# Relax the carried sword to point forward/down rather than into the head.
+# Always preserve the actual handle pivot; attacks keep their authored pose.
+static func update_sword_carry(rig:Skeleton3D,moving:bool,dt:float)->void:
+	if not is_instance_valid(rig):return
+	var attachments:=rig.get_node_or_null("EquippedAttachments")
+	if not attachments:return
+	var forward:=Vector3.BACK if at(rig,"LeftToes",Vector3.BACK).z>=at(rig,"LeftFoot",Vector3.ZERO).z else Vector3.FORWARD
+	for part in attachments.get_children():
+		if not part is BoneAttachment3D or part.get_meta("sheathed",false) or not str(part.get_meta("weapon_key","")).begins_with("sword") or part.get_child_count()==0:continue
+		var b:=rig.find_bone(part.bone_name)
+		if b<0:continue
+		var scene:=part.get_child(0) as Node3D
+		var drawn:Transform3D=part.get_meta("drawn_transform",scene.transform)
+		var wanted:=drawn
+		if moving:
+			var hand_basis:=rig.get_bone_global_pose(b).basis.orthonormalized()
+			var direction:Vector3=(hand_basis*drawn.basis.y).normalized()
+			var aim:=(forward*0.91-Vector3.UP*0.40).normalized()
+			var rotation:=Basis(Quaternion(direction,aim))
+			wanted.basis=hand_basis.inverse()*rotation*hand_basis*drawn.basis
+		scene.transform=scene.transform.interpolate_with(wanted,1.0-exp(-dt*19.0))
