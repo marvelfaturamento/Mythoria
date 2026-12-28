@@ -148,7 +148,7 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 	var sigs:Array=[]
 	for slot in PAINTED:
 		if items.has(slot):sigs.append([slot,items[slot]])
-	var signature:=JSON.stringify(["fitted_v18",style,race,sigs,closed_helm,elf_shell,elf_pants,elf_boots])
+	var signature:=JSON.stringify(["fitted_v19",style,race,sigs,closed_helm,elf_shell,elf_pants,elf_boots])
 	if actor.get_meta("skin_wear_signature","")==signature:return
 	if not base:return
 	var blend_values:=PackedFloat32Array()
@@ -205,9 +205,9 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 				var inside:=0
 				for v in [a,b,c]:
 					var p:Vector3=d.to_rig*d.vertices[v]
-					if p.y>hips.y-d.height*0.003 and p.y<d.limits.Neck.y-d.height*0.026 and absf(p.x-hips.x)<d.height*0.087:
+					if p.y>hips.y-d.height*0.003 and p.y<d.limits.Neck.y-d.height*0.021 and absf(p.x-hips.x)<d.height*0.093 and not (d.hair[v] and d.names[v]=="Head"):
 						inside+=1
-				if inside==3:
+				if inside>=2:
 					hidden_torso+=1
 					continue
 			if elf_pants or elf_boots:
@@ -218,7 +218,7 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 					var p:Vector3=d.to_rig*d.vertices[v]
 					if absf(p.x)>0.285*scale or anatomy(d.names[v]) in ["Hand","LowerArm","UpperArm","Shoulder"]:continue
 					if elf_boots and p.y<0.352*scale:boot_votes+=1
-					if elf_pants and p.y<=1.107*scale and p.y>= (0.32 if elf_boots else 0.108)*scale:pants_votes+=1
+					if elf_pants and p.y<=1.107*scale and p.y>= (0.28 if elf_boots else 0.108)*scale:pants_votes+=1
 				if boot_votes>=2:
 					hidden_boots+=1
 					continue
