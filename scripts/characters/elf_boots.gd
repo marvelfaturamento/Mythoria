@@ -40,9 +40,13 @@ static func make(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,it
 				var center:=ankle.lerp(knee,clampf((y-ankle.y)/(knee.y-ankle.y),0,1))
 				min_x=center.x-h*0.036;max_x=center.x+h*0.036;min_z=center.z-h*0.044;max_z=center.z+h*0.044
 			var mid:=Vector3((min_x+max_x)*0.5,y,(min_z+max_z)*0.5)
-			var pad:=h*(0.010 if row in [0,1,7,8,9] else 0.006)
+			var pad:=h*(0.005 if row in [0,1,7,8,9] else 0.003)
 			var rx:float=(max_x-min_x)*0.5+pad
 			var rz:float=(max_z-min_z)*0.5+pad
+			# The imported plates are the outside; fitted liner stays inside.
+			if style=="Placas":
+				rx*=0.88 if row<5 else 0.94
+				rz*=0.88 if row<5 else 0.94
 			for j in C:
 				var a:=TAU*float(j)/C
 				var p:=mid+Vector3(signf(cos(a))*pow(absf(cos(a)),0.72)*rx,0,signf(sin(a))*pow(absf(sin(a)),0.72)*rz)
