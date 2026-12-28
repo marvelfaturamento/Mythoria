@@ -259,6 +259,11 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 		var to_rig:Transform3D=d.to_rig
 		for i in d.vertices.size():
 			if (int(d.masks[i]) & bit)==0 and slot!="Capacete" and not (slot=="Botas" and d.names[i].ends_with("LowerLeg")) and not (detail in ["glove_cuff","bracer_upper"] and d.names[i].ends_with("LowerArm")):continue
+			if race=="elfa_noturna" and slot=="Botas":
+				var side:="Left" if d.names[i].begins_with("Left") else "Right"
+				var foot:Vector3=points.get(side+"Foot",Vector3.ZERO)
+				var knee:Vector3=points.get(side+"LowerLeg",foot+Vector3.UP*height*0.25)
+				if (to_rig*d.vertices[i]).y>lerpf(foot.y,knee.y,0.64):continue
 			var g:=target_group(slot,d.names[i],exotic)
 			if g.is_empty():continue
 			if detail in ["glove_cuff","bracer_upper"]:
@@ -332,7 +337,12 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 				elif slot in ["Peitoral","Calças","Botas"]:padding=height*0.026
 			if detail in ["glove_cuff","bracer_upper"]:padding=height*0.014
 			if slot=="Capacete" and race=="minotauro":padding=height*0.009
+			if slot=="Botas" and race=="elfa_noturna":padding=height*0.006
 			target=target.grow(padding)
+			if slot=="Capacete" and race=="elfa_noturna":
+				# Fit the skull instead of ears and braided hair.
+				var shell:=Vector3(0.119,0.148,0.136)*height
+				target=AABB(Vector3(0,0.037,0.006)*height-shell*0.5,shell)
 			if slot=="Capacete" and race=="kitsune":
 				var shell:=Vector3(0.164,0.186,0.177)*height
 				target=AABB(Vector3(0,0.027,-0.021)*height-shell*0.5,shell)
@@ -372,6 +382,7 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 					target.position.y=center_y-target.size.y*0.5
 			var binding:=plate_bind_name(slot,g)
 			if slot=="Ombreiras" and race=="minotauro":binding=side_for(g)+"Shoulder"
+			if slot=="Botas" and race=="elfa_noturna":binding=side_for(g)+"LowerLeg"
 			var bind:=stable_bind(rig,actor.skin,binding)
 			if bind<0:continue
 			var ratio:=target.size/sbox.size
@@ -380,6 +391,7 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 				for p in sg.v:mapped.append(target.position+(p-sbox.position)*ratio)
 				var expansion:=shell_scale(mapped,target,t.bounds,t.envelope,height*0.012)
 				if race=="minotauro" and slot in ["Calças","Botas","Cinto"]:expansion=minf(expansion,1.12)
+				if race=="elfa_noturna" and slot=="Botas":expansion=minf(expansion,1.06)
 				var center:=target.get_center()
 				target.size.x*=expansion;target.size.z*=expansion
 				target.position.x=center.x-target.size.x*0.5
@@ -410,7 +422,7 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 				# Hard metal must not stretch with neighboring joints. Four
 				# weights work reliably in the Compatibility renderer.
 				var joint:=bind
-				if slot=="Botas" and not exotic and p.y<t.bounds.position.y+t.bounds.size.y*0.19:
+				if slot=="Botas" and not exotic and (p.y<t.bounds.position.y+t.bounds.size.y*0.19 or (race=="elfa_noturna" and p.y<target.position.y+target.size.y*0.30)):
 					var foot_bind:=stable_bind(rig,actor.skin,g)
 					if foot_bind>=0:joint=foot_bind
 				jout.append_array(PackedInt32Array([joint,0,0,0]))
@@ -443,9 +455,9 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 	node.skeleton=node.get_path_to(rig)
 	node.custom_aabb=actor.custom_aabb
 	node.set_meta("stuffin3d_asset",key)
-	if slot=="Capacete" and race in ["minotauro","kitsune"]:
+	if slot=="Capacete" and race in ["minotauro","kitsune","elfa_noturna"]:
 		node.set_meta("horn_clearance",true)
-		node.set_meta("closed_helm",race=="kitsune")
+		node.set_meta("closed_helm",race in ["kitsune","elfa_noturna"])
 	return node
 
 ## Renderable unskinned item geometry for weapon attachments and item thumbnails.
