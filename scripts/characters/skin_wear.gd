@@ -140,7 +140,7 @@ static func compact_fields(arrays:Array,selected:PackedInt32Array,count:int)->Ar
 		result[field]=dest
 	return result
 
-static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionary,style:String,race:String,hips:Vector3,forward:float,slots:Array,closed_helm:bool=false)->void:
+static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionary,style:String,race:String,hips:Vector3,forward:float,slots:Array,closed_helm:bool=false,elf_shell:bool=false)->void:
 	if items.has("Calças") and not items.has("Cinto"):
 		items=items.duplicate()
 		items["Cinto"]=items["Calças"].duplicate()
@@ -148,7 +148,7 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 	var sigs:Array=[]
 	for slot in PAINTED:
 		if items.has(slot):sigs.append([slot,items[slot]])
-	var signature:=JSON.stringify(["fitted_v15",style,race,sigs,closed_helm])
+	var signature:=JSON.stringify(["fitted_v17",style,race,sigs,closed_helm,elf_shell])
 	if actor.get_meta("skin_wear_signature","")==signature:return
 	if not base:return
 	var blend_values:=PackedFloat32Array()
@@ -159,6 +159,7 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 		actor.set_meta("skin_wear_signature",signature)
 		actor.set_meta("skin_wear_faces",{})
 		actor.set_meta("hidden_head_triangles",0)
+		actor.set_meta("hidden_torso_triangles",0)
 		for i in blend_values.size():actor.set_blend_shape_value(i,blend_values[i])
 		return
 	var out:=ArrayMesh.new()
@@ -166,6 +167,7 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 	out.blend_shape_mode=base.blend_shape_mode
 	var counts:Dictionary={}
 	var hidden:=0
+	var hidden_torso:=0
 	var by_surface:Dictionary={}
 	for d in data:by_surface[d.surface]=d
 	for i in base.get_surface_count():
@@ -193,6 +195,17 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 			if covered>=2:
 				hidden+=1
 				continue
+			if elf_shell:
+				# The opaque outer layer replaces the original fused top/skin
+				# in its interior. Preserve sleeves, collar and exposed waist.
+				var inside:=0
+				for v in [a,b,c]:
+					var p:Vector3=d.to_rig*d.vertices[v]
+					if p.y>hips.y-d.height*0.003 and p.y<d.limits.Neck.y-d.height*0.030 and absf(p.x-hips.x)<d.height*0.087:
+						inside+=1
+				if inside==3:
+					hidden_torso+=1
+					continue
 			if race=="elfa_noturna" and items.has("Botas"):
 				var boot_votes:=0
 				for v in [a,b,c]:
@@ -264,6 +277,7 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 	actor.set_meta("skin_wear_signature",signature)
 	actor.set_meta("skin_wear_faces",counts)
 	actor.set_meta("hidden_head_triangles",hidden)
+	actor.set_meta("hidden_torso_triangles",hidden_torso)
 
 # Smooth each painted region in rig coordinates, not in UV space. This also
 # welds duplicated UV seam vertices into the same neighborhood. No body
