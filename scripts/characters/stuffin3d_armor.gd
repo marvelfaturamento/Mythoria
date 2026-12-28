@@ -391,7 +391,7 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 				for p in sg.v:mapped.append(target.position+(p-sbox.position)*ratio)
 				var expansion:=shell_scale(mapped,target,t.bounds,t.envelope,height*0.012)
 				if race=="minotauro" and slot in ["Calças","Botas","Cinto"]:expansion=minf(expansion,1.12)
-				if race=="elfa_noturna" and slot=="Botas":expansion=minf(expansion,1.06)
+				if race=="elfa_noturna" and slot=="Botas":expansion=clampf(expansion,1.09,1.16)
 				var center:=target.get_center()
 				target.size.x*=expansion;target.size.z*=expansion
 				target.position.x=center.x-target.size.x*0.5
