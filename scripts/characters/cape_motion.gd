@@ -21,6 +21,8 @@ var sway:=0.0
 var rest_profile:=PackedFloat32Array()
 var rest_centers:=PackedVector3Array()
 var bind_index:=-1
+var hip_bind:=-1
+var flexible_elf:=false
 var rest_to_mesh:=Transform3D.IDENTITY
 var last_flow:=-1.0
 var last_sway:=-1.0
@@ -34,16 +36,17 @@ const ROWS:=18
 const COLS:=13
 const PIN_ROWS:=4
 
-func setup(skeleton_ref:Skeleton3D,chest_bone:int,hip_bone:int,knee_l:int,knee_r:int,body_height:float,cape_width:float,back_dir:Vector3,material_ref:Material,color:Color,cape_length:float,actor:MeshInstance3D)->void:
+func setup(skeleton_ref:Skeleton3D,chest_bone:int,hip_bone:int,knee_l:int,knee_r:int,body_height:float,cape_width:float,back_dir:Vector3,material_ref:Material,color:Color,cape_length:float,actor:MeshInstance3D,elf:bool=false)->void:
 	rig=skeleton_ref;chest=chest_bone;hips=hip_bone;left_knee=knee_l;right_knee=knee_r
-	height=body_height;width=cape_width;back=back_dir;mat=material_ref;col=color;length_ratio=cape_length
+	height=body_height;width=cape_width;back=back_dir;mat=material_ref;col=color;length_ratio=cape_length;flexible_elf=elf
 	rest_center=rig.get_bone_global_rest(chest).origin
 	skin=actor.skin
 	skeleton=get_path_to(rig)
 	for i in skin.get_bind_count():
 		var b:=skin.get_bind_bone(i)
 		if b<0:b=rig.find_bone(skin.get_bind_name(i))
-		if b==chest:bind_index=i;break
+		if b==chest:bind_index=i
+		if b==hips:hip_bind=i
 	if bind_index>=0:
 		rest_to_mesh=(rig.get_bone_global_rest(chest)*skin.get_bind_pose(bind_index)).affine_inverse()
 	# The geometry is not regenerated from current bone poses. GPU skinning
@@ -132,7 +135,12 @@ func set_obstacles(actor:MeshInstance3D,holder:Node3D,data:Array)->void:
 						best=dist;rear=sample.dot(back)
 					elif absf(dist-best)<height*height*0.000025:
 						rear=maxf(rear,sample.dot(back))
-			desired+=back*(rear-desired.dot(back)+height*(0.003 if row==0 else 0.005))
+			if flexible_elf:
+				for b in obstacles:
+					for local in obstacles[b].values():
+						var sample:Vector3=rig.get_bone_global_rest(b)*local
+						if absf(sample.x-desired.x)<height*0.032 and absf(sample.y-desired.y)<height*0.026:rear=maxf(rear,sample.dot(back))
+			desired+=back*(rear-desired.dot(back)+height*(0.011 if flexible_elf else (0.003 if row==0 else 0.005)))
 			pinned_rows.append(rest_inv*desired)
 	anchor_local=pinned_rows[int(COLS/2.0)]
 	anchor_ready=true
@@ -171,7 +179,7 @@ func _build_rest_profile()->void:
 				var t:=float(row)/(ROWS-1)
 				if absf(p.y-rest_centers[row].y)>height*0.033:continue
 				if absf(p.x-rest_centers[row].x)>width*(0.80+t*0.30)+height*0.012:continue
-				rest_profile[row]=maxf(rest_profile[row],p.dot(back)+height*(0.006+0.006*t))
+				rest_profile[row]=maxf(rest_profile[row],p.dot(back)+height*(0.018+0.010*t if flexible_elf else 0.006+0.006*t))
 	var smooth:=rest_profile.duplicate()
 	for iteration in 14:
 		var next:=smooth.duplicate()
@@ -193,7 +201,7 @@ func _rebuild(dt:float)->void:
 	# Ignore jumps, ground bumps and stand animation entirely. There is no
 	# vertical drive and no spring/oscillator; the cloth settles monotonically.
 	var local_v:=rig.global_basis.inverse()*Vector3(velocity.x,0,velocity.z)
-	var target_flow:=clampf(maxf(0.0,-local_v.dot(back))*0.022,0.0,0.085)
+	var target_flow:=clampf(maxf(0.0,-local_v.dot(back))*(0.036 if flexible_elf else 0.022),0.0,(0.14 if flexible_elf else 0.085))
 	var target_sway:=clampf(-local_v.x*0.010,-height*0.025,height*0.025)
 	var response:=1.0-exp(-maxf(dt,0.0)*5.0)
 	flow=lerpf(flow,target_flow,response)
@@ -217,8 +225,9 @@ func _rebuild(dt:float)->void:
 			p.y+=height*0.012*t*u*u
 			if length_ratio<0.35:p.y+=height*0.065*t*t*(1.0-u*u)
 			if row<2 and pinned_rows.size()==2*COLS:p=chest_rest*pinned_rows[row*COLS+column]
-			st.set_bones(PackedInt32Array([bind_index,0,0,0]))
-			st.set_weights(PackedFloat32Array([1.0,0,0,0]))
+			var hip_mix:=smoothstep(0.23,0.74,t)*0.64 if flexible_elf and hip_bind>=0 else 0.0
+			st.set_bones(PackedInt32Array([bind_index,maxi(0,hip_bind),0,0]))
+			st.set_weights(PackedFloat32Array([1.0-hip_mix,hip_mix,0,0]))
 			st.set_uv(Vector2((u+1.0)*0.5,t))
 			var tint:=col.lightened(0.12) if row==0 else (col.darkened(0.20) if row==1 or column in [0,COLS-1] or row==ROWS-1 else col)
 			st.set_color(tint)
