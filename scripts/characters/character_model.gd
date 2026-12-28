@@ -647,7 +647,7 @@ func _narrow_elf_run(clip:Animation)->void:
 		if b<0:continue
 		if clip.track_get_type(t)==Animation.TYPE_ROTATION_3D:rotations[b]=t
 		elif clip.track_get_type(t)==Animation.TYPE_POSITION_3D:positions[b]=t
-	_refine_female_stride(clip,rotations,positions,0.77,0.0,0.85,0.0)
+	_refine_female_stride(clip,rotations,positions,0.65,0.0,0.85,0.0)
 	var replacements:Dictionary={}
 	for side in ["Left","Right"]:
 		var upper:=SHARED.target_bone(skeleton,side+"UpperArm")
@@ -661,8 +661,8 @@ func _narrow_elf_run(clip:Animation)->void:
 			var poses:=_clip_pose(clip,time,rotations,positions)
 			var v:Vector3=(poses[lower].origin-poses[upper].origin).normalized()
 			var w:Vector3=(poses[hand].origin-poses[lower].origin).normalized()
-			var target:=Vector3(v.x*0.48,v.y,v.z).normalized()
-			var lower_target:=Vector3(w.x*0.65,w.y,w.z).normalized()
+			var target:=Vector3(v.x*0.33,v.y,v.z).normalized()
+			var lower_target:=Vector3(w.x*0.50,w.y,w.z).normalized()
 			var up_q:Quaternion=Quaternion(v,target)*poses[upper].basis.get_rotation_quaternion()
 			var low_q:Quaternion=Quaternion(w,lower_target)*poses[lower].basis.get_rotation_quaternion()
 			var parent:=skeleton.get_bone_parent(upper)
