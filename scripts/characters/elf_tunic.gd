@@ -3,6 +3,7 @@ extends RefCounted
 const Shared=preload("res://scripts/characters/shared_animations.gd")
 const Stuffin=preload("res://scripts/characters/stuffin3d_armor.gd")
 const Wear=preload("res://scripts/characters/skin_wear.gd")
+const Transfer=preload("res://scripts/characters/elf_garment_weights.gd")
 const R:=80
 const C:=120
 static func make(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,item:Dictionary,slot:String,style:String)->MeshInstance3D:
@@ -28,6 +29,7 @@ static func make(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,it
 			samples.append(p)
 	if samples.size()<30:return null
 	var st:=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var transfer:=Transfer.new(data,"torso")
 	var forward:=1.0 if rig.get_bone_global_rest(Shared.target_bone(rig,"LeftToes")).origin.z>=rig.get_bone_global_rest(Shared.target_bone(rig,"LeftFoot")).origin.z else -1.0
 	# Smooth cross sections measured from the mesh. The waist remains
 	# narrow, the bust retains volume, and the sleeves are independent.
@@ -41,14 +43,11 @@ static func make(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,it
 	for row in R:
 		var t:=float(row)/(R-1)
 		var y:=lerpf(bottom,top,t)
-		var idx:=0
-		while idx<shape.size()-2 and t>float(shape[idx+1][0]):idx+=1
-		var a:Array=shape[idx];var b:Array=shape[idx+1]
-		var u:=inverse_lerp(float(a[0]),float(b[0]),t)
+		var dims:=Transfer.profile(shape,t)
 		var scale:=h/1.716336
-		var width:=lerpf(a[1],b[1],u)*scale+h*0.004
-		var lo:=lerpf(a[2],b[2],u)*scale-h*0.004
-		var hi:=lerpf(a[3],b[3],u)*scale+h*0.004
+		var width:float=dims[0]*scale+h*0.008
+		var lo:float=dims[1]*scale-h*0.005
+		var hi:float=dims[2]*scale+h*0.010
 		var z:=(lo+hi)*0.5
 		var rz:=(hi-lo)*0.5
 		var radii:=PackedFloat32Array();radii.resize(C)
@@ -66,10 +65,7 @@ static func make(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,it
 			# Round the contour without collapsing it beneath the sampled body.
 			radius=(radius*2.0+profile.r[(j+C-1)%C]+profile.r[(j+1)%C])*0.25
 			var p:=Vector3(hips.x+cos(a)*radius,y,profile.z+sin(a)*radius)
-			var low:=smoothstep(bottom,bottom+h*0.105,y)
-			var upper:=smoothstep(bottom+h*0.075,bottom+h*0.15,y)
-			st.set_bones(PackedInt32Array([spine_bind,chest_bind,upper_bind,0]))
-			st.set_weights(PackedFloat32Array([1.0-low,low*(1.0-upper),low*upper,0]))
+
 			st.set_uv(Vector2(float(j)/C,float(row)/(R-1)))
 			var n:=Vector3(cos(a),0,sin(a))
 			var t:=float(row)/(R-1)
@@ -84,7 +80,8 @@ static func make(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,it
 			var dark:=Color("202a38");var metal:=Color("52657a");var gold:=Color("c6a477") if int(item.get("rarity",1))>=2 else Color("88949e")
 			if style in ["Tecido","Couro"]:dark=Color("392b2c");metal=Color("70534b");gold=Color("ad8966")
 			var color:=dark.lerp(metal,plate*0.93+front*0.05).lerp(gold,maxf(maxf(frame,insignia),band))
-			p+=n*h*(0.005*plate+0.003*frame+0.002*band)
+			p+=n*h*(0.002*plate+0.0015*frame+0.001*band)
+			transfer.apply(st,p)
 			if row in [0,R-1]:color=dark
 			st.set_color(color)
 			st.add_vertex(inv*p)
@@ -109,8 +106,7 @@ static func make(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,it
 			var inner:=Vector3(neck.x+cos(a)*0.060*scale,neck.y-h*0.006,neck.z+sin(a)*0.055*scale)
 			var p:=outer.lerp(inner,t)
 			if ring==2:p.y+=h*0.002
-			st.set_bones(PackedInt32Array([upper_bind,chest_bind,0,0]))
-			st.set_weights(PackedFloat32Array([1.0,0.0,0.0,0.0]))
+			transfer.apply(st,p)
 			st.set_color(gold if ring==2 else dark)
 			st.set_uv(Vector2(float(j)/C,t))
 			st.add_vertex(inv*p)
@@ -120,9 +116,10 @@ static func make(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,it
 			for index in [a,b,a+C,b,b+C,a+C]:st.add_index(index)
 	st.generate_normals()
 	var mat:=Wear.material(slot,item,style,h)
-	mat.transparency=BaseMaterial3D.TRANSPARENCY_DISABLED;mat.cull_mode=BaseMaterial3D.CULL_DISABLED;mat.roughness=0.6;mat.metallic=0.42 if style=="Placas" else 0.12;mat.normal_enabled=false
+	mat.transparency=BaseMaterial3D.TRANSPARENCY_DISABLED;mat.cull_mode=BaseMaterial3D.CULL_DISABLED;mat.roughness=0.79;mat.metallic=0.18 if style=="Placas" else 0.03;mat.normal_enabled=false
 	st.set_material(mat)
 	var node:=MeshInstance3D.new();node.name="Elf_OpaqueTunic";node.mesh=st.commit();node.skin=actor.skin
 	holder.add_child(node);node.skeleton=node.get_path_to(rig);node.custom_aabb=actor.custom_aabb
+	node.set_meta("elf_weight_transfer",true)
 	node.set_meta("opaque_tunic",true)
 	return node
