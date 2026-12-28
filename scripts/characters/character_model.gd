@@ -346,7 +346,7 @@ func has_clip(state: StringName) -> bool:
 
 func ref_speed(state: StringName) -> float:
 	if state == &"Backpedal":
-		return ref_speed(&"Run" if elf_profile else &"Walk")
+		return ref_speed(&"Walk")
 	if state in [&"DiagonalLeft", &"DiagonalRight"]:
 		return ref_speed(&"Run")
 	if state in [&"StrafeLeft", &"StrafeRight"]:
@@ -509,7 +509,9 @@ func _install_female_motion() -> bool:
 	if not sprint or not jump: return false
 	_center_hips(sprint)
 	if not elf_profile:_calibrate_sprint(sprint)
-	else:_upright_elf_run(sprint)
+	else:
+		_upright_elf_run(sprint)
+		_narrow_elf_run(sprint)
 	sprint.loop_mode = Animation.LOOP_LINEAR
 	# Authoring clip includes anticipation and recovery; physics controls height
 	# and movement. Match the game's takeoff, midair and landing durations.
@@ -631,6 +633,41 @@ func _upright_elf_run(clip:Animation)->void:
 		replacements[hip].append([time,(parent_q.inverse()*new_hip).normalized()])
 		for leg in [left,right]:
 			replacements[leg].append([time,(new_hip.inverse()*poses[leg].basis.get_rotation_quaternion()).normalized()])
+	for b in replacements:
+		var track:int=rotations[b]
+		for k in range(clip.track_get_key_count(track)-1,-1,-1):clip.track_remove_key(track,k)
+		for sample in replacements[b]:clip.rotation_track_insert_key(track,sample[0],sample[1])
+
+# Narrow the stance using bone directions, without shrinking segments.
+func _narrow_elf_run(clip:Animation)->void:
+	var rotations:Dictionary={}
+	var positions:Dictionary={}
+	for t in clip.get_track_count():
+		var b:=skeleton.find_bone(String(clip.track_get_path(t)).get_slice(":",1))
+		if b<0:continue
+		if clip.track_get_type(t)==Animation.TYPE_ROTATION_3D:rotations[b]=t
+		elif clip.track_get_type(t)==Animation.TYPE_POSITION_3D:positions[b]=t
+	_refine_female_stride(clip,rotations,positions,0.77,0.0,0.85,0.0)
+	var replacements:Dictionary={}
+	for side in ["Left","Right"]:
+		var upper:=SHARED.target_bone(skeleton,side+"UpperArm")
+		var lower:=SHARED.target_bone(skeleton,side+"LowerArm")
+		var hand:=SHARED.target_bone(skeleton,side+"Hand")
+		if mini(upper,mini(lower,hand))<0 or not rotations.has(upper) or not rotations.has(lower):continue
+		replacements[upper]=[];replacements[lower]=[]
+		var samples:=maxi(2,ceili(clip.length*60.0))
+		for i in samples+1:
+			var time:=clip.length*float(i)/samples
+			var poses:=_clip_pose(clip,time,rotations,positions)
+			var v:Vector3=(poses[lower].origin-poses[upper].origin).normalized()
+			var w:Vector3=(poses[hand].origin-poses[lower].origin).normalized()
+			var target:=Vector3(v.x*0.48,v.y,v.z).normalized()
+			var lower_target:=Vector3(w.x*0.65,w.y,w.z).normalized()
+			var up_q:Quaternion=Quaternion(v,target)*poses[upper].basis.get_rotation_quaternion()
+			var low_q:Quaternion=Quaternion(w,lower_target)*poses[lower].basis.get_rotation_quaternion()
+			var parent:=skeleton.get_bone_parent(upper)
+			replacements[upper].append([time,(poses[parent].basis.get_rotation_quaternion().inverse()*up_q).normalized()])
+			replacements[lower].append([time,(up_q.inverse()*low_q).normalized()])
 	for b in replacements:
 		var track:int=rotations[b]
 		for k in range(clip.track_get_key_count(track)-1,-1,-1):clip.track_remove_key(track,k)
@@ -1713,7 +1750,7 @@ func _stabilize_elf_locomotion()->void:
 func _build_reverse_walk() -> void:
 	# Marrow sideways/backwards turns the hips over 90 degrees. Reverse the
 	# straight native Walk instead, including all body rotations for Corvino.
-	var base:=&"Run" if elf_profile and has_clip(&"Run") else &"Walk"
+	var base:=&"Walk"
 	if not has_clip(base):
 		return
 	var clip := anim.get_animation(_names[base]).duplicate(true) as Animation
@@ -1823,6 +1860,8 @@ func set_look_twist(angle: float) -> void:
 	look_twist = angle
 
 func _process(dt: float) -> void:
+	if is_instance_valid(skeleton):
+		preload("res://scripts/characters/equipment_visuals.gd").update_sword_carry(skeleton,current in [&"Walk",&"Run",&"Backpedal",&"StrafeLeft",&"StrafeRight",&"DiagonalLeft",&"DiagonalRight"],dt)
 	if not uses_reference_gait or not is_instance_valid(skeleton): return
 	_update_floor_contact(dt)
 	var upper_chest := skeleton.find_bone("UpperChest") >= 0
