@@ -125,6 +125,7 @@ static func install(rig:Skeleton3D,actor:MeshInstance3D)->bool:
 					var k:=mini(2,int(floor(t)));var mix:=smoothstep(0,1,t-k)
 					var b0:int=torso_bones[k];var b1:int=torso_bones[k+1]
 					_set_weights(bones,weights,i,stride,[bind_for[b0],bind_for[b1]],[1.0-mix,mix])
+			_weld_weights(verts,bones,weights,stride)
 			a[Mesh.ARRAY_BONES]=bones;a[Mesh.ARRAY_WEIGHTS]=weights
 		out.add_surface_from_arrays(source.surface_get_primitive_type(surf),a,source.surface_get_blend_shape_arrays(surf),{},source.surface_get_format(surf)&Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
 		out.surface_set_material(surf,source.surface_get_material(surf));out.surface_set_name(surf,source.surface_get_name(surf))
@@ -137,3 +138,29 @@ static func _set_weights(bones:PackedInt32Array,weights:PackedFloat32Array,i:int
 	for k in stride:
 		bones[i*stride+k]=ids[k] if k<ids.size() else 0
 		weights[i*stride+k]=values[k] if k<values.size() else 0.0
+
+
+# UV/material seam duplicates must move as a single point. Otherwise retargeted
+# shoulders and hair split open when their independent weights diverge.
+static func _weld_weights(verts:PackedVector3Array,bones:PackedInt32Array,weights:PackedFloat32Array,stride:int)->void:
+	var groups:Dictionary={}
+	for i in verts.size():
+		var key:=Vector3i((verts[i]*20000.0).round())
+		if not groups.has(key):groups[key]=[]
+		groups[key].append(i)
+	for group in groups.values():
+		if group.size()<2:continue
+		var totals:Dictionary={}
+		for i in group:
+			for k in stride:
+				var b:=bones[i*stride+k]
+				if weights[i*stride+k]>0.00001:totals[b]=float(totals.get(b,0.0))+weights[i*stride+k]
+		var ids:=totals.keys()
+		ids.sort_custom(func(a,b):return totals[a]>totals[b])
+		ids.resize(mini(ids.size(),stride))
+		var vals:Array=[]
+		var sum:=0.0
+		for id in ids:sum+=float(totals[id])
+		if sum<=0.0:continue
+		for id in ids:vals.append(float(totals[id])/sum)
+		for i in group:_set_weights(bones,weights,i,stride,ids,vals)
