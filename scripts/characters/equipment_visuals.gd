@@ -333,7 +333,7 @@ static func garment_color(slot:String,style:String,rarity:int) -> Color:
 	return c
 
 static func fitted(rig: Skeleton3D,actor: MeshInstance3D,holder: Node3D,data: Array,slot: String,item: Dictionary,style: String,race: String="",panel: bool=false,lining: bool=false,detail:String="") -> MeshInstance3D:
-	if slot=="Capacete" and race in ["minotauro","corvo","dragonide","kitsune","lupareo","felino"]:return null
+	if slot=="Capacete" and race in ["velyriano","minotauro","corvo","dragonide","kitsune","lupareo","felino"]:return null
 	var bit:=mask(slot)
 	var mesh:=ArrayMesh.new()
 	var rarity:=clampi(int(item.get("rarity",1)),0,PALETTES.size()-1)

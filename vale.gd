@@ -1359,6 +1359,15 @@ func creation():
 		pic.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		pic.position = Vector2(5,5)
 		pic.size = Vector2(89,56)
+		var portrait_path: String = RaceDB.get_race(id).get("portrait", "")
+		if not portrait_path.is_empty():
+			if ResourceLoader.exists(portrait_path):
+				pic.texture = load(portrait_path) as Texture2D
+			elif FileAccess.file_exists(portrait_path):
+				var portrait := Image.load_from_file(portrait_path)
+				if portrait and not portrait.is_empty():
+					portrait.generate_mipmaps()
+					pic.texture = ImageTexture.create_from_image(portrait)
 		b.add_child(pic)
 		thumbnails.append(pic)
 		if id in ["humano","elfa_noturna"]:

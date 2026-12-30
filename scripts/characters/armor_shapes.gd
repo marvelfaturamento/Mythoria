@@ -197,6 +197,9 @@ static func make(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,sl
 		var frame:=Transform3D(Basis(Quaternion(Vector3.UP,forward)),buckle)
 		rings(mesh,actor,rig,d,"Hips",frame,[[h*0.009,0.0,0.0,trim],[h*0.007,h*0.006,h*0.009,main],[h*0.004,h*0.010,h*0.011,dark],[h*0.006,h*0.016,h*0.014,trim],[h*0.004,h*0.022,h*0.017,trim],[-h*0.008,h*0.021,h*0.015,dark]],style,false,true)
 	elif slot=="Capacete":
+		# Large curved horns require their own model-specific crown. Keep
+		# the item stats, but do not force a generic helmet over the horns.
+		if race=="velyriano":return null
 		var head:=at(rig,"Head",hips+Vector3.UP*h*0.35)
 		closed=str(item.get("helmet_mode","closed" if race=="kitsune" and style=="Placas" else "open"))=="closed"
 		if closed:

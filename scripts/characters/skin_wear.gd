@@ -5,7 +5,7 @@ const ElfFit=preload("res://scripts/characters/elf_body_fit.gd")
 const Catalog=preload("res://scripts/characters/item_catalog.gd")
 const Materials=preload("res://scripts/characters/armor_materials.gd")
 const PAINTED=["Botas","Luvas","Cinto","Tabardo","Peitoral","Camisa","Calças"]
-const HOOFED=["minotauro","draenei","draenei_like","draenei_feminina"]
+const HOOFED=["velyriano","minotauro","draenei","draenei_like","draenei_feminina"]
 const DIGITIGRADE=HOOFED+["dragonide","corvo","kitsune","lupareo","felino"]
 const METALS=[Color("575e65"),Color("68727c"),Color("73828a"),Color("576e87"),Color("52636f"),Color("a28a59"),Color("766a90")]
 const ACCENTS=[Color("82745a"),Color("a08a5c"),Color("ad995b"),Color("c2a873"),Color("c5a45e"),Color("dcc18a"),Color("b7a7d5")]
@@ -478,3 +478,4 @@ static func tailor(arrays:Array,d:Dictionary,buckets:Dictionary,style:String,hip
 			out_normals[i]=smooth_local.lerp(n.normalized(),0.12).normalized()
 		else:out_normals[i]=smooth_local
 	return {"vertices":result,"normals":out_normals}
+
