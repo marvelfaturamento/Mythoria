@@ -6,7 +6,7 @@
     "orc": {"name": "Orc", "summary": "Forte, robusto e guerreiro.", "height": 2.10, "digitigrade": false, "tail": false},
     "lupareo": {"name": "Lupáreo", "summary": "Humanoide com características de lobo.", "height": 1.95, "digitigrade": true, "tail": true},
     "kitsune": {"name": "Kitsune", "summary": "Humanoide com características de raposa.", "height": 1.75, "digitigrade": true, "tail": true},
-    "minotauro": {"name": "Minotauro", "summary": "Grande, forte e resistente.", "height": 2.20, "digitigrade": true, "tail": true},
+    "minotauro": {"name": "Minotauro", "summary": "Grande, forte e resistente.", "height": 2.20, "digitigrade": true, "tail": true, "portrait_F": "res://assets/characters/minotauro/portrait_F.png"},
     "driade": {"name": "Dríade", "summary": "Humanoide conectado às árvores e à natureza.", "height": 1.90, "digitigrade": false, "tail": false},
     "golem": {"name": "Golem", "summary": "Gigante humanoide de pedra.", "height": 2.35, "digitigrade": false, "tail": false},
     "vampiro": {"name": "Vampiro", "summary": "Elegante, sombrio e sobrenatural.", "height": 1.88, "digitigrade": false, "tail": false},
@@ -18,4 +18,5 @@
     "velyriano": {"name": "Velyriano", "summary": "Linhagem de pele azulada, chifres e cascos, ligada às antigas correntes de energia.", "height": 1.96, "digitigrade": true, "tail": false, "portrait": "res://assets/characters/velyriano/portrait.png"}
   }
 }
+
 

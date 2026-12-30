@@ -1,0 +1,8 @@
+Minotauro — Mythoria, versão feminina
+Fonte: modelo "minotaur_woman_3d_model_rig.glb", fornecido pelo criador do projeto.
+Modelo de jogo: malha reduzida a 78.821 vértices e 141.657 triângulos.
+Três texturas 2048 px, chifres e cascos preservados.
+Esqueleto original de 55 ossos, incluindo os dedos, com nomes anatômicos
+padronizados. Oito clipes originais preservados no GLB.
+Movimentos de jogo reutilizam o padrão comum do Mythoria.
+Retrato renderizado do próprio modelo. Altura original de aproximadamente 2 m.

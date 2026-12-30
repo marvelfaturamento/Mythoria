@@ -1536,7 +1536,16 @@ func select(i):
 	title.text = RaceDB.get_race(id).name.to_upper()+"    ·    "+TYPES[index]
 	for j in choices.size():
 		frame(choices[j],j==i)
-		if atlas_texture and j < 12:
+		var portrait_variant: String = RaceDB.get_race(RaceDB.order[j]).get("portrait_"+sex, "")
+		if not portrait_variant.is_empty():
+			if ResourceLoader.exists(portrait_variant):
+				thumbnails[j].texture = load(portrait_variant) as Texture2D
+			elif FileAccess.file_exists(portrait_variant):
+				var portrait := Image.load_from_file(portrait_variant)
+				if portrait and not portrait.is_empty():
+					portrait.generate_mipmaps()
+					thumbnails[j].texture = ImageTexture.create_from_image(portrait)
+		elif atlas_texture and j < 12:
 			var atlas = AtlasTexture.new()
 			atlas.atlas = atlas_texture
 			atlas.region = Rect2((j%3)*180,(j/3+index*4)*150,180,150)
