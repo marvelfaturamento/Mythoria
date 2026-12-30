@@ -15,3 +15,9 @@ V28: transição contínua entre pelve e coxas para reduzir dobras de pele;
 máscara por distância na superfície separa costas, clavículas e braços.
 A geometria original, os pesos isolados nas mãos e o rig de 55 ossos
 permanecem preservados.
+V30: 18 centros articulares medidos e recalibrados na malha original,
+incluindo clavículas, ombros, cotovelos, pulsos, quadris, joelhos, cascos
+e pescoço/cabeça. Inverse binds compensados, mantendo os 55 ossos e a
+geometria em repouso. Pesos graduais de deltoide, cotovelo e joelho;
+chifres e focinho acompanham a cabeça. Casco e braço usam calibração
+da locomoção específica desta anatomia.

@@ -114,3 +114,24 @@ e costas não segue o braço. O rosto e as costuras UV continuam protegidos.
 medindo a separação de todos os vértices baixos dos cascos e a
 anticolisão de mão/quadril. Armaduras maiores e transições entre clips
 ainda dependem de verificação visual no jogo.
+
+## Rig anatômico Minotauro feminino (V30)
+
+Centros originais do rig foram conferidos com as seções da malha nativa
+por lado. Foram reposicionados 18 centros articulares (clavícula,
+ombro, cotovelo, pulso, quadril, joelho, casco, dedos, pescoço e cabeça).
+As matrizes inversas de bind e as traduções dos clipes nativos foram
+compensadas, mantendo a forma neutra e a hierarquia de 55 ossos.
+Não executar a correção genérica de ombro sobre este rig calibrado.
+
+Os pesos de flexão agora se distribuem gradualmente ao longo dos eixos
+de cotovelo e joelho, e a clavícula sustenta apenas a região do ombro.
+Chifres e focinho seguem rigidamente a cabeça, com transição no pescoço.
+O solver de faixas dos cascos também atende a Minotauro, usando suas
+próprias dimensões, além da anticolisão de mão/quadril.
+
+`tests/minotauro_anatomical_rig.gd` verifica centros, bind neutro, peso
+da cabeça e clavícula, 128 poses de locomoção e separação dos cascos.
+Renderizações isoladas de corrida e abertura dos braços conferem a
+deformação; combinações de armaduras e transições no jogo ainda exigem
+validação visual.

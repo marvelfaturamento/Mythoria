@@ -132,6 +132,9 @@ func setup(race_id: String, sex: String) -> bool:
 	add_child(_scene)
 	if elf_profile:
 		shoulder_rig_corrected=preload("res://scripts/characters/elf_rig.gd").install(skeleton,model_mesh)
+	elif female_profile and uses_custom_art and race_id=="minotauro":
+		# Native female Minotauro GLB now has measured joint centers and binds.
+		shoulder_rig_corrected=true
 	elif female_profile and uses_custom_art: _correct_female_shoulder_rig()
 	_measure_leg()
 	for side in ["Left","Right"]:
@@ -163,8 +166,8 @@ func setup(race_id: String, sex: String) -> bool:
 		_build_reverse_walk()
 		_build_strafe(&"TurnLeft", -1.0)
 		_build_strafe(&"TurnRight", 1.0)
-		if female_profile and not elf_profile: _narrow_female_locomotion_arms(0.68 if race_id=="velyriano" else 1.0)
-		if female_profile and race_id=="velyriano" and uses_custom_art: _separate_hoof_lanes()
+		if female_profile and not elf_profile: _narrow_female_locomotion_arms(0.68 if race_id in ["minotauro","velyriano"] else 1.0)
+		if female_profile and race_id in ["minotauro","velyriano"] and uses_custom_art: _separate_hoof_lanes()
 	if uses_fox and not uses_shared_gait:
 		_rebuild_gait(&"Walk", 22.0, 15.0, 22.0)
 		_rebuild_gait(&"Run", 33.0, 18.0, 36.0)
