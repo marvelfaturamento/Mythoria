@@ -9,7 +9,7 @@ func run()->void:
 	var skin:=mesh.skin
 	assert(rig.get_bone_count()==55 and model.shoulder_rig_corrected)
 	# Actual joint centers measured from the native mesh cross sections.
-	for spec in [["LeftUpperArm",Vector3(.177,1.535,-.060)],["RightUpperArm",Vector3(-.181,1.538,-.042)],["LeftLowerArm",Vector3(.227,1.300,-.075)],["RightLowerArm",Vector3(-.234,1.300,-.049)],["LeftLowerLeg",Vector3(.142,.652,.036)],["RightLowerLeg",Vector3(-.128,.651,.050)]]:
+	for spec in [["Hips",Vector3(0,1.055,.005)],["LeftUpperLeg",Vector3(.128,1.045,.008)],["RightUpperLeg",Vector3(-.128,1.045,.008)],["LeftUpperArm",Vector3(.174,1.560,-.052)],["RightUpperArm",Vector3(-.180,1.560,-.040)],["LeftLowerArm",Vector3(.227,1.300,-.075)],["RightLowerArm",Vector3(-.234,1.300,-.049)],["LeftLowerLeg",Vector3(.142,.652,.036)],["RightLowerLeg",Vector3(-.128,.651,.050)]]:
 		assert(rig.get_bone_global_rest(rig.find_bone(spec[0])).origin.distance_to(spec[1])<0.005)
 	var clearance:=rig.get_node_or_null("HandHipClearance")
 	assert(clearance!=null)
@@ -29,6 +29,7 @@ func run()->void:
 	var back_count:=0
 	var head_count:=0
 	var shoulder_count:=0
+	var pelvis_count:=0
 	for i in verts.size():
 		var p:=verts[i]
 		if absf(p.x)<0.130 and p.z< -0.035 and p.y>1.38 and p.y<1.63:
@@ -38,6 +39,12 @@ func run()->void:
 				if "Arm" in name or "Shoulder" in name or "Hand" in name:total+=ws[i*slots+k]
 			assert(total<0.001)
 			back_count+=1
+		if absf(p.x)<0.020 and p.y>0.92 and p.y<1.055:
+			var pelvic_weight:=0.0
+			for k in slots:
+				if rig.get_bone_name(binds[ids[i*slots+k]]) in ["Hips","Spine"]:pelvic_weight+=ws[i*slots+k]
+			assert(pelvic_weight>0.90)
+			pelvis_count+=1
 		if p.y>1.79 or (p.y>1.69 and p.z>0.035):
 			var head_weight:=0.0
 			for k in slots:
@@ -55,8 +62,8 @@ func run()->void:
 				var bind:=ids[i*slots+k]
 				influences.append([bind,skin.get_bind_pose(bind)*p,w])
 		probes.append([signf(p.x),influences])
-	assert(back_count>100 and probes.size()>1000 and head_count>100 and shoulder_count>100)
-	print("CORRECTED JOINTS AND BINDS OK; skull ",head_count," clavicle ",shoulder_count)
+	assert(back_count>100 and probes.size()>1000 and head_count>100 and shoulder_count>100 and pelvis_count>100)
+	print("CORRECTED JOINTS AND BINDS OK; skull ",head_count," clavicle ",shoulder_count," central pelvis ",pelvis_count)
 	for state in [&"Idle",&"Walk",&"Backpedal",&"Run"]:
 		var clip:Animation=model.anim.get_animation(model._names[state])
 		var rotations:Dictionary={};var positions:Dictionary={}

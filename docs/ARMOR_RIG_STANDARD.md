@@ -135,3 +135,26 @@ da cabeça e clavícula, 128 poses de locomoção e separação dos cascos.
 Renderizações isoladas de corrida e abertura dos braços conferem a
 deformação; combinações de armaduras e transições no jogo ainda exigem
 validação visual.
+
+## Pelve e linha de separação do braço (V31)
+
+A referência do quadril da Minotauro foi elevada de 0,98 m para
+1,055 m, e os dois centros coxofemorais para 1,045 m. Os centros dos
+joelhos permanecem nas posições calibradas da V30. A região medial
+da pelve recebe peso prioritário do quadril, com transição suave para
+cada coxa abaixo da junção. A clavícula e ombro foram elevados em
+relação à V30; o rig de 55 ossos mantém a forma neutra compensada.
+
+Na Velyriana, a afinidade do braço usa distância ao longo da superfície,
+a partir dos componentes separados abaixo da axila. Vértices próximos
+no espaço não são necessariamente parte do mesmo membro. Os centros
+do ombro, cotovelo e punho seguem a linha anatômica, com bind compensado.
+Os cascos preservam a flexão longitudinal moderada e limitam abertura
+lateral e torção, antes do cálculo das faixas de apoio; a rotação
+relativa dos dedos também foi limitada.
+
+Os testes de anatomia da Minotauro incluem a região medial da pelve;
+os testes da Velyriana verificam os limites de rotação dos cascos e
+dos dedos, bem como a separação das faixas. Poses de braços elevados
+foram renderizadas isoladamente. Armaduras equipadas e transições
+completas de gameplay ainda requerem teste visual.

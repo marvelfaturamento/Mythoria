@@ -21,3 +21,7 @@ e pescoço/cabeça. Inverse binds compensados, mantendo os 55 ossos e a
 geometria em repouso. Pesos graduais de deltoide, cotovelo e joelho;
 chifres e focinho acompanham a cabeça. Casco e braço usam calibração
 da locomoção específica desta anatomia.
+V31: referência da pelve elevada de 0,98 m para 1,055 m; centros
+coxofemorais elevados para 1,045 m. A região medial da pelve acompanha
+o quadril e faz transição suave para cada coxa, sem deslocar os joelhos
+em relação à V30. Ombros e clavículas elevados, linha do braço refinada.

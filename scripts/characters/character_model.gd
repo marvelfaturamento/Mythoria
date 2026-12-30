@@ -167,7 +167,7 @@ func setup(race_id: String, sex: String) -> bool:
 		_build_strafe(&"TurnLeft", -1.0)
 		_build_strafe(&"TurnRight", 1.0)
 		if female_profile and not elf_profile: _narrow_female_locomotion_arms(0.68 if race_id in ["minotauro","velyriano"] else 1.0)
-		if female_profile and race_id in ["minotauro","velyriano"] and uses_custom_art: _separate_hoof_lanes()
+		if female_profile and race_id in ["minotauro","velyriano"] and uses_custom_art: _separate_hoof_lanes(race_id=="velyriano")
 	if uses_fox and not uses_shared_gait:
 		_rebuild_gait(&"Walk", 22.0, 15.0, 22.0)
 		_rebuild_gait(&"Run", 33.0, 18.0, 36.0)
@@ -736,7 +736,7 @@ func _narrow_female_locomotion_arms(profile_scale:=1.0) -> void:
 # Hooved rigs are wider than the human motion source. Fit the actual
 # hoof mesh in each foot/toe bone frame and bake two independent stepping
 # lanes into the cyclic clips. Preserve segment lengths and foot rotation.
-func _separate_hoof_lanes() -> void:
+func _separate_hoof_lanes(stabilize_orientation:=false) -> void:
 	if not model_mesh.skin or dance_feet.size()!=2:return
 	var pelvis:=skeleton.find_bone("Hips")
 	if pelvis<0:return
@@ -788,6 +788,7 @@ func _separate_hoof_lanes() -> void:
 			if b<0:continue
 			if clip.track_get_type(t)==Animation.TYPE_ROTATION_3D:rotations[b]=t
 			elif clip.track_get_type(t)==Animation.TYPE_POSITION_3D:positions[b]=t
+		if stabilize_orientation:_stabilize_hoof_orientation(clip,rotations,positions,state)
 		var replacements:Dictionary={}
 		var samples:=maxi(2,ceili(clip.length*90.0))
 		for lane in lanes:
@@ -851,6 +852,46 @@ func _separate_hoof_lanes() -> void:
 			var track:int=rotations[bone]
 			for k in range(clip.track_get_key_count(track)-1,-1,-1):clip.track_remove_key(track,k)
 			for sample in replacements[bone]:clip.rotation_track_insert_key(track,sample[0],sample[1])
+
+
+# A solid hoof cannot inherit the extreme inversion/roll of a human
+# shoe. Preserve modest sagittal flexion, while keeping its sole and toe
+# pointing in the travel axis. Apply before measuring the lateral lanes.
+func _stabilize_hoof_orientation(clip:Animation, rotations:Dictionary, positions:Dictionary,state:StringName)->void:
+	var replacements:Dictionary={}
+	var samples:=maxi(2,ceili(clip.length*90.0))
+	var running:=state in [&"Run",&"DiagonalLeft",&"DiagonalRight"]
+	var low:=deg_to_rad(-30.0 if running else -20.0)
+	var high:=deg_to_rad(48.0 if running else 32.0)
+	for side in 2:
+		var foot:=dance_feet[side]
+		var toe:=dance_toes[side]
+		if foot<0 or not rotations.has(foot):continue
+		var parent:=skeleton.get_bone_parent(foot)
+		if parent<0:continue
+		var rest_basis:=skeleton.get_bone_global_rest(foot).basis
+		replacements[foot]=[]
+		if toe>=0 and rotations.has(toe):replacements[toe]=[]
+		for frame in samples+1:
+			var time:=clip.length*float(frame)/samples
+			var poses:=_clip_pose(clip,time,rotations,positions)
+			var delta:Basis=poses[foot].basis*rest_basis.inverse()
+			var f:Vector3=delta*Vector3.BACK
+			var pitch:=clampf(atan2(-f.y,maxf(0.001,f.z)),low,high)
+			var yaw:=clampf(atan2(f.x,maxf(0.001,f.z)),deg_to_rad(-8.0),deg_to_rad(8.0))
+			var roll:=clampf(delta.get_euler().z,deg_to_rad(-4.0),deg_to_rad(4.0))
+			var desired:=Basis.from_euler(Vector3(pitch,yaw,roll))*rest_basis
+			replacements[foot].append([time,(poses[parent].basis.inverse()*desired).get_rotation_quaternion().normalized()])
+			if replacements.has(toe):
+				var toe_rest:=skeleton.get_bone_rest(toe).basis
+				var local_delta:Basis=(poses[foot].basis.inverse()*poses[toe].basis)*toe_rest.inverse()
+				var toe_f:Vector3=local_delta*Vector3.BACK
+				var toe_pitch:=clampf(atan2(-toe_f.y,maxf(0.001,toe_f.z)),deg_to_rad(-7.0),deg_to_rad(7.0))
+				replacements[toe].append([time,(Basis.from_euler(Vector3(toe_pitch,0,0))*toe_rest).get_rotation_quaternion().normalized()])
+	for bone in replacements:
+		var track:int=rotations[bone]
+		for k in range(clip.track_get_key_count(track)-1,-1,-1):clip.track_remove_key(track,k)
+		for sample in replacements[bone]:clip.rotation_track_insert_key(track,sample[0],sample[1])
 
 
 func _calibrate_sprint(clip: Animation) -> void:

@@ -53,6 +53,13 @@ func run()->void:
 		var widest_after:=0.0
 		for frame in 32:
 			var poses:Array[Transform3D]=model._clip_pose(clip,clip.length*float(frame)/32.0,rotations,positions)
+			for side in ["Left","Right"]:
+				var foot:=rig.find_bone(side+"Foot")
+				var toe:=rig.find_bone(side+"Toes")
+				var angles:Vector3=(poses[foot].basis*rig.get_bone_global_rest(foot).basis.inverse()).get_euler()
+				assert(absf(angles.y)<deg_to_rad(8.5) and absf(angles.z)<deg_to_rad(4.5))
+				var toe_angles:Vector3=((poses[foot].basis.inverse()*poses[toe].basis)*rig.get_bone_rest(toe).basis.inverse()).get_euler()
+				assert(absf(toe_angles.y)<0.02 and absf(toe_angles.z)<0.02 and absf(toe_angles.x)<deg_to_rad(7.5))
 			var left:=INF;var right:=-INF
 			for probe in probes:
 				var p:=Vector3.ZERO

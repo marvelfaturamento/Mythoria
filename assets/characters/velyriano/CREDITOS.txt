@@ -17,3 +17,7 @@ O arquivo original foi preservado. Esta é uma versão otimizada para o jogo:
   pesos das costas independentes dos braços. A malha e o rig originais
   são mantidos. As animações de locomoção usam faixas de apoio separadas
   para os cascos (medidos na própria malha), e menor abertura dos braços.
+- V31: centros do ombro, cotovelo e punho ajustados à malha; pesos
+  separados pela conectividade real do braço e tronco na axila.
+  A rotação do casco e dedos durante locomoção foi limitada no eixo
+  lateral e de torção, preservando a flexão longitudinal moderada.
