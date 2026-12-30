@@ -3,6 +3,7 @@ extends RefCounted
 ## non-raw mesh and preserve its PBR textures; separate slots by anatomical region.
 const Catalog = preload("res://scripts/characters/item_catalog.gd")
 const Shared = preload("res://scripts/characters/shared_animations.gd")
+const Anchors = preload("res://scripts/characters/armor_anchors.gd")
 const ARCHIVE := "free-knight-armor-medieval-weapons-3d-glb.zip"
 const FOLDER := "res://assets/equipment/stuffin3d/"
 const EXOTIC := ["minotauro","draenei","draenei_like","draenei_feminina","dragonide","corvo","kitsune","lupareo","felino"]
@@ -122,7 +123,6 @@ static func source_group(slot:String,p:Vector3,box:AABB,key:String,exotic:bool)-
 	var x:float=absf(p.x-box.get_center().x)/maxf(box.size.x*0.5,0.00001)
 	var s:="Left" if p.x>box.get_center().x else "Right"
 	if slot=="Capacete":return "Head" if not exotic or h>=0.49 else ""
-	if slot=="Ombreiras" and key=="knight-pauldrons":return s+"UpperArm"
 	if slot=="Luvas":return s+"Hand" if h<0.34 else ""
 	if slot=="Munhequeiras":return s+"LowerArm" if h>=0.34 else ""
 	if slot=="Botas":return s+"Foot" if (not exotic or h>0.24) else ""
@@ -135,10 +135,57 @@ static func source_group(slot:String,p:Vector3,box:AABB,key:String,exotic:bool)-
 		"Cinto":
 			if h>=0.49 and h<0.56 and x<edge:return "Torso"
 		"Ombreiras":
-			if h>=0.69 and h<0.91 and x>=edge:return s+"UpperArm"
+			var low:=0.67 if boss else (0.72 if key=="knight-pauldrons" else 0.71)
+			var high:=0.92 if boss or key=="knight-pauldrons" else 0.87
+			if h>=low and h<high and x>=0.36 and x<0.99:return s+"UpperArm"
 		"Calças":
 			if h>=0.25 and h<0.49 and x<0.64 and x>0.08:return s+"UpperLeg"
 	return ""
+
+## Source profiles describe the geometry of the shared library, not the hero.
+static func anatomical_source_group(slot:String,p:Vector3,box:AABB,key:String,exotic:bool=false)->String:
+	var h:float=(p.y-box.position.y)/maxf(box.size.y,0.00001)
+	var x:float=absf(p.x-box.get_center().x)/maxf(box.size.x*0.5,0.00001)
+	var side:="Left" if p.x>box.get_center().x else "Right"
+	match slot:
+		"Calças":
+			if h>=0.36 and h<0.57 and x>=0.17 and x<0.67:return side+"ThighPlate"
+			if h>=0.19 and h<0.35 and x>=0.13 and x<0.69:return side+"Knee"
+			return ""
+		"Luvas":
+			# This source is a closed fist: retain its palm plate, not the
+			# clenched fingers. The hero's own articulated glove fingers remain.
+			return side+"Hand" if h>=0.17 and h<0.43 else ""
+		"Munhequeiras":
+			return side+"LowerArm" if h>=0.43 else ""
+		"Peitoral":
+			return "Torso" if h>=0.57 and h<0.82 and x<0.43 else ""
+		"Cinto":
+			return "Torso" if h>=0.52 and h<0.61 and x<0.48 else ""
+	return source_group(slot,p,box,key,exotic)
+
+static func clamp_profile_vertex(p:Vector3,slot:String,g:String,box:AABB,key:String)->Vector3:
+	var low:=0.0;var high:=1.0;var inner:=0.0;var outer:=1.0
+	match slot:
+		"Ombreiras":
+			low=0.67 if key.begins_with("boss") else (0.72 if key=="knight-pauldrons" else 0.71)
+			high=0.92 if key.begins_with("boss") or key=="knight-pauldrons" else 0.87
+			inner=0.36;outer=0.99
+		"Calças":
+			if g.ends_with("Knee"):low=0.19;high=0.35;inner=0.13;outer=0.69
+			else:low=0.36;high=0.57;inner=0.17;outer=0.67
+		"Luvas":low=0.17;high=0.43
+		"Munhequeiras":low=0.43
+		"Peitoral":low=0.57;high=0.82;outer=0.43
+		"Cinto":low=0.52;high=0.61;outer=0.48
+		_:return p
+	p.y=clampf(p.y,box.position.y+box.size.y*low,box.position.y+box.size.y*high)
+	var center:=box.get_center().x
+	var half:=box.size.x*0.5
+	if side_for(g)=="Left":p.x=clampf(p.x,center+half*inner,center+half*outer)
+	elif side_for(g)=="Right":p.x=clampf(p.x,center-half*outer,center-half*inner)
+	else:p.x=clampf(p.x,center-half*outer,center+half*outer)
+	return p
 
 static func axes(points:Dictionary,g:String,forward:Vector3)->Transform3D:
 	var side:=side_for(g)
@@ -166,7 +213,7 @@ static func axes(points:Dictionary,g:String,forward:Vector3)->Transform3D:
 
 static func source_frame(g:String)->Transform3D:
 	# The source suits are upright with their arms hanging beside the torso.
-	var down:=g.ends_with("UpperArm") or g.ends_with("UpperLeg") or g.ends_with("LowerArm") or g.ends_with("Hand")
+	var down:=g.ends_with("UpperArm") or g.ends_with("UpperLeg") or g.ends_with("LowerArm") or g.ends_with("Hand") or g.ends_with("ThighPlate") or g.ends_with("Knee")
 	return Transform3D(Basis(Vector3.LEFT,Vector3.DOWN,Vector3.BACK) if down else Basis.IDENTITY,Vector3.ZERO)
 
 static func bounds(values: PackedVector3Array) -> AABB:
@@ -244,6 +291,97 @@ static func shell_scale(values:PackedVector3Array,target:AABB,body:AABB,radii:Pa
 			if outer>pad*2.0 and r>0.0:factor=maxf(factor,(r+pad)/outer)
 	return clampf(factor,1.0,1.24)
 
+## Clearance must be measured on the body, not on the source suit.
+## Project only the penetrating part of the hard shell beyond its local skin
+## contour. Outer sculpted features stay untouched.
+static func plate_clearance(groups:Dictionary,data:Array,slot:String,height:float)->void:
+	for g in groups:
+		var t:Dictionary=groups[g]
+		var box:AABB=t.bounds
+		var samples:=PackedVector3Array()
+		var side:=side_for(g)
+		var inv:Transform3D=t.frame.affine_inverse()
+		for d in data:
+			for i in d.vertices.size():
+				if d.hair[i]:continue
+				var name:String=d.names[i]
+				var part:=name.trim_prefix("Left").trim_prefix("Right")
+				if slot=="Peitoral" or slot=="Cinto":
+					if part not in ["Hips","Spine","Chest","UpperChest"]:continue
+				else:
+					if side_for(name)!=side:continue
+					match slot:
+						"Ombreiras":
+							if part not in ["Shoulder","UpperArm"]:continue
+						"Calças":
+							if part not in ["UpperLeg","LowerLeg"]:continue
+						"Luvas":
+							if part!="Hand":continue
+						"Munhequeiras":
+							if part!="LowerArm":continue
+				var p:Vector3=inv*(d.to_rig*d.vertices[i])
+				if p.y<box.position.y-height*0.008 or p.y>box.end.y+height*0.008:continue
+				samples.append(p)
+		if samples.size()>3:
+			t.clearance=envelope(samples,box)
+
+# Interpolate the measured contour instead of moving adjacent vertices to
+# unrelated grid steps. One displacement per section preserves metal relief.
+static func inner_envelope(values:PackedVector3Array,box:AABB)->PackedFloat32Array:
+	var radii:=PackedFloat32Array()
+	radii.resize(LEVELS*SECTORS)
+	var center:=box.get_center()
+	for p in values:
+		var d:=Vector2(p.x-center.x,p.z-center.z)
+		var y:=clampi(roundi((p.y-box.position.y)/maxf(box.size.y,0.0001)*(LEVELS-1)),0,LEVELS-1)
+		var a:=posmod(roundi((atan2(d.y,d.x)+PI)/TAU*SECTORS),SECTORS)
+		var index:=y*SECTORS+a
+		if radii[index]==0.0:radii[index]=d.length()
+		else:radii[index]=minf(radii[index],d.length())
+	return radii
+
+static func smooth_radius(p:Vector3,box:AABB,radii:PackedFloat32Array,inner:bool=false)->float:
+	var center:=box.get_center()
+	var d:=Vector2(p.x-center.x,p.z-center.z)
+	var y:=clampf((p.y-box.position.y)/maxf(box.size.y,0.0001)*(LEVELS-1),0.0,float(LEVELS-1))
+	var a:=(atan2(d.y,d.x)+PI)/TAU*SECTORS
+	var yi:=floori(y);var ai:=floori(a)
+	var samples:=PackedFloat32Array()
+	for dy in 2:
+		for da in 2:
+			var value:=0.0
+			for ky in range(-1,2):
+				for ka in range(-1,2):
+					var index:=clampi(yi+dy+ky,0,LEVELS-1)*SECTORS+posmod(ai+da+ka,SECTORS)
+					var r:=radii[index]
+					if inner:
+						if r>0.0:value=r if value==0.0 else minf(value,r)
+					else:value=maxf(value,r)
+			samples.append(value)
+	return lerpf(lerpf(samples[0],samples[1],a-ai),lerpf(samples[2],samples[3],a-ai),y-yi)
+
+static func clear_plate(p:Vector3,target:AABB,t:Dictionary,height:float,slot:String)->Vector3:
+	if not t.has("clearance") or not t.has("source_envelope"):return p
+	var center:=target.get_center()
+	var offset:=Vector2(p.x-center.x,p.z-center.z)
+	var radius:=offset.length()
+	if radius<height*0.001:return p
+	var body:=smooth_radius(p,target,t.clearance)
+	var shell:=smooth_radius(p,target,t.source_envelope,slot in ["Peitoral","Cinto"])
+	if body<=0.0 or shell<=0.0:return p
+	var gap:=height*(0.013 if slot in ["Peitoral","Calças","Cinto"] else 0.006)
+	# Move the whole section together. The embossed details and thickness
+	# remain relative to the same smooth outer contour.
+	var shift:=clampf(body+gap-shell*0.91,0.0,height*(0.070 if slot=="Peitoral" else 0.055))
+	var expanded:=offset*(1.0+shift/radius)
+	if slot in ["Peitoral","Cinto"]:
+		# Avoid ballooning the waist or shoulders while clearing the torso.
+		var margin:=height*(0.020 if slot=="Peitoral" else 0.012)
+		expanded.x=clampf(expanded.x,-target.size.x*0.5-margin,target.size.x*0.5+margin)
+		expanded.y=clampf(expanded.y,-target.size.z*0.5-margin,target.size.z*0.5+margin)
+	p.x=center.x+expanded.x;p.z=center.z+expanded.y
+	return p
+
 static func stable_bind(rig:Skeleton3D,skin:Skin,name:String)->int:
 	var bone:=Shared.target_bone(rig,name)
 	if bone<0:return -1
@@ -318,6 +456,64 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 		if minf(t.bounds.size.x,minf(t.bounds.size.y,t.bounds.size.z))<height*0.005:groups.erase(g);continue
 		t.envelope=envelope(t.v,t.bounds)
 
+	# A reusable bone-based attachment layer, independent of paint masks.
+	var profiled:=race=="elfa_noturna" and slot in ["Ombreiras","Calças","Luvas","Munhequeiras","Peitoral","Cinto"] and detail.is_empty()
+	if profiled and slot in ["Ombreiras","Calças","Luvas","Munhequeiras"]:
+		var anchors:=Anchors.limbs(rig,slot,forward,height,key)
+		if not anchors.is_empty():groups=anchors
+		else:profiled=false
+	elif profiled:
+		# Body contour remains the reference for the torso; do not include
+		# shoulders, hair, arms or hips in the chest shell.
+		var xf:=axes(points,"Torso",forward)
+		var samples:=PackedVector3Array()
+		var hip:Vector3=points.get("Hips",Vector3.ZERO)
+		var neck:Vector3=points.get("Neck",hip+Vector3.UP*height*0.28)
+		for d in data:
+			for i in d.vertices.size():
+				if d.names[i] not in ["Hips","Spine","Chest","UpperChest"] or d.hair[i]:continue
+				var p:Vector3=d.to_rig*d.vertices[i]
+				var lo:=hip.y+height*(0.075 if slot=="Peitoral" else 0.053)
+				var hi:=neck.y-height*0.025 if slot=="Peitoral" else hip.y+height*0.092
+				if p.y<lo or p.y>hi or absf(p.x-hip.x)>height*0.108:continue
+				samples.append(xf.affine_inverse()*p)
+		if samples.size()>3:
+			var b:=bounds(samples)
+			groups={"Torso":{"frame":xf,"bounds":b.grow(height*0.008),"binding":"UpperChest" if slot=="Peitoral" else "Hips"}}
+		else:profiled=false
+	if profiled and not data[0].vertices.is_empty():plate_clearance(groups,data,slot,height)
+	# Compute ONE source bounding box per region across every material.
+	# Fitting each material surface to its own box stretches small ornaments
+	# into giant plates and makes the model appear folded or exploded.
+	var common_bounds:Dictionary={}
+	var common_points:Dictionary={}
+	if profiled or slot=="Ombreiras":
+		for surface in src.surfaces:
+			var vv:PackedVector3Array=surface.v
+			var ii:PackedInt32Array=surface.indices
+			for i in range(0,ii.size()-2,3):
+				var a:int=ii[i];var b:int=ii[i+1];var c:int=ii[i+2]
+				var center:Vector3=(vv[a]+vv[b]+vv[c])/3.0
+				var g:=anatomical_source_group(slot,center,src.box,key,exotic) if profiled else source_group(slot,center,src.box,key,exotic)
+				if not groups.has(g):continue
+				var sf:=Transform3D.IDENTITY if profiled and slot=="Luvas" else source_frame(g)
+				for j in [a,b,c]:
+					var raw:Vector3=clamp_profile_vertex(vv[j],slot,g,src.box,key) if profiled else vv[j]
+					var point:Vector3=sf.affine_inverse()*raw
+					if common_bounds.has(g):common_bounds[g]=(common_bounds[g] as AABB).expand(point)
+					else:common_bounds[g]=AABB(point,Vector3.ZERO)
+					if profiled and groups[g].has("clearance"):
+						if not common_points.has(g):common_points[g]=PackedVector3Array()
+						common_points[g].append(point)
+		for g in common_points:
+			var t:Dictionary=groups[g]
+			var b:AABB=common_bounds[g]
+			if minf(b.size.x,minf(b.size.y,b.size.z))<0.0001:continue
+			var target:AABB=t.bounds
+			var ratio:=target.size/b.size
+			var mapped:=PackedVector3Array()
+			for point in common_points[g]:mapped.append(target.position+(point-b.position)*ratio)
+			t.source_envelope=inner_envelope(mapped,target) if slot in ["Peitoral","Cinto"] else envelope(mapped,target)
 	var out:=ArrayMesh.new()
 	for surface in src.surfaces:
 		var source_groups:Dictionary={}
@@ -327,7 +523,7 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 			var a:=indices[i];var b:=indices[i+1];var c:=indices[i+2]
 			var center:Vector3=(v[a]+v[b]+v[c])/3.0
 			if slot=="Botas" and race=="elfa_noturna" and minf(v[a].y,minf(v[b].y,v[c].y))>src.box.position.y+src.box.size.y*0.47:continue
-			var g:=source_group(slot,center,src.box,key,exotic)
+			var g:=anatomical_source_group(slot,center,src.box,key,exotic) if profiled else source_group(slot,center,src.box,key,exotic)
 			if detail=="glove_cuff":
 				var h:float=(center.y-src.box.position.y)/maxf(src.box.size.y,0.00001)
 				if h<0.34 or h>0.52:continue
@@ -336,20 +532,20 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 				if h<0.52:continue
 			if not groups.has(g):continue
 			if not source_groups.has(g):
-				source_groups[g]={"frame":source_frame(g),"indices":PackedInt32Array(),"map":{},"picked":PackedInt32Array(),"v":PackedVector3Array()}
+				source_groups[g]={"frame":Transform3D.IDENTITY if profiled and slot=="Luvas" else source_frame(g),"indices":PackedInt32Array(),"map":{},"picked":PackedInt32Array(),"v":PackedVector3Array()}
 			var sg:Dictionary=source_groups[g]
 			for index in [a,b,c]:
 				if not sg.map.has(index):
 					sg.map[index]=sg.picked.size()
 					sg.picked.append(index)
-					var source_vertex:Vector3=v[index]
+					var source_vertex:Vector3=clamp_profile_vertex(v[index],slot,g,src.box,key) if profiled else v[index]
 					if slot=="Botas" and race=="elfa_noturna":source_vertex.y=minf(source_vertex.y,src.box.position.y+src.box.size.y*0.47)
 					sg.v.append(sg.frame.affine_inverse()*source_vertex)
 				sg.indices.append(sg.map[index])
 		for g in source_groups:
 			var sg:Dictionary=source_groups[g]
 			var t:Dictionary=groups[g]
-			var sbox:=bounds(sg.v)
+			var sbox:AABB=common_bounds.get(g,bounds(sg.v))
 			if minf(sbox.size.x,minf(sbox.size.y,sbox.size.z))<0.0001:continue
 			var target:AABB=t.bounds
 			var padding:=height*(0.018 if slot in ["Calças","Cinto"] else 0.025)
@@ -359,7 +555,7 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 			if detail in ["glove_cuff","bracer_upper"]:padding=height*0.014
 			if slot=="Capacete" and race=="minotauro":padding=height*0.009
 			if slot=="Botas" and race=="elfa_noturna":padding=height*0.003
-			target=target.grow(padding)
+			if not profiled:target=target.grow(padding)
 			if slot=="Botas" and race=="elfa_noturna":
 				target.size.y=minf(target.size.y,height*0.265)
 			if slot=="Capacete" and race=="elfa_noturna":
@@ -375,7 +571,7 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 				target.size.z*=0.91
 				target.position.z+=height*0.006
 				target.position.x=-target.size.x*0.5
-			if slot=="Ombreiras":
+			if slot=="Ombreiras" and not profiled:
 				# Give ornate pauldrons volume without distorting the hero.
 				target=target.grow(height*0.014)
 				if race=="minotauro":
@@ -403,13 +599,13 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 					var center_y:=target.get_center().y
 					target.size.y=minf(target.size.y,height*0.085)
 					target.position.y=center_y-target.size.y*0.5
-			var binding:=plate_bind_name(slot,g)
-			if slot=="Ombreiras" and race=="minotauro":binding=side_for(g)+"Shoulder"
+			var binding:String=t.get("binding",plate_bind_name(slot,g))
+			if slot=="Ombreiras":binding=Anchors.shoulder_bone(rig,side_for(g))
 			if slot=="Botas" and race=="elfa_noturna":binding=side_for(g)+"LowerLeg"
 			var bind:=stable_bind(rig,actor.skin,binding)
 			if bind<0:continue
 			var ratio:=target.size/sbox.size
-			if slot in ["Peitoral","Calças","Cinto","Botas","Luvas"]:
+			if not profiled and slot in ["Peitoral","Calças","Cinto","Botas","Luvas"]:
 				var mapped:=PackedVector3Array()
 				for p in sg.v:mapped.append(target.position+(p-sbox.position)*ratio)
 				var expansion:=shell_scale(mapped,target,t.bounds,t.envelope,height*0.012)
@@ -432,6 +628,7 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 			var normal_transform:Basis=position_transform.inverse().transposed()
 			for i in sg.picked.size():
 				var p:Vector3=target.position+(sg.v[i]-sbox.position)*ratio
+				if profiled:p=clear_plate(p,target,t,height,slot)
 				if slot=="Botas" and race=="elfa_noturna":
 					var portion:=clampf((sg.v[i].y-sbox.position.y)/sbox.size.y,0.0,1.0)
 					var mapped_y:=portion*0.68 if portion<0.34 else lerpf(0.34*0.68,1.0,(portion-0.34)/0.66)
@@ -499,12 +696,15 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 	node.skeleton=node.get_path_to(rig)
 	node.custom_aabb=actor.custom_aabb
 	node.set_meta("stuffin3d_asset",key)
+	if profiled:
+		node.set_meta("anatomical_plate",true)
+		node.set_meta("armor_anchor_groups",common_bounds.keys())
 	if slot=="Botas" and race=="elfa_noturna":
 		node.set_meta("elf_closed_boots",true);node.set_meta("elf_replacement_boots",true)
 		node.set_meta("elf_boot_cover_y",0.425);node.set_meta("elf_knee_guard_removed",true)
 	if slot=="Capacete" and race in ["minotauro","kitsune","elfa_noturna"]:
 		node.set_meta("horn_clearance",true)
-		node.set_meta("closed_helm",race in ["kitsune","elfa_noturna"] and key!="dwarven-helmet-hammered")
+		node.set_meta("closed_helm",race=="elfa_noturna" or (race=="kitsune" and key!="dwarven-helmet-hammered"))
 	return node
 
 ## Renderable unskinned item geometry for weapon attachments and item thumbnails.
@@ -520,7 +720,7 @@ static func display_mesh(key:String,slot:String="")->MeshInstance3D:
 			var selected:=PackedInt32Array()
 			for i in range(0,indices.size()-2,3):
 				var a:=indices[i];var b:=indices[i+1];var c:=indices[i+2]
-				if not source_group(slot,(v[a]+v[b]+v[c])/3.0,src.box,key,false).is_empty():
+				if not anatomical_source_group(slot,(v[a]+v[b]+v[c])/3.0,src.box,key,false).is_empty():
 					selected.append_array(PackedInt32Array([a,b,c]))
 			indices=selected
 		if indices.is_empty():continue
@@ -544,3 +744,4 @@ static func display_mesh(key:String,slot:String="")->MeshInstance3D:
 	var node:=MeshInstance3D.new()
 	node.mesh=mesh
 	return node
+

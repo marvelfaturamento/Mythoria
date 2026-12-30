@@ -4,6 +4,7 @@ const Shared=preload("res://scripts/characters/shared_animations.gd")
 const Materials=preload("res://scripts/characters/armor_materials.gd")
 const SkinWear=preload("res://scripts/characters/skin_wear.gd")
 const Stuffin=preload("res://scripts/characters/stuffin3d_armor.gd")
+const Anchors=preload("res://scripts/characters/armor_anchors.gd")
 
 static func at(rig:Skeleton3D,name:String,fallback:Vector3)->Vector3:
 	var b:=Shared.target_bone(rig,name)
@@ -102,12 +103,17 @@ static func make(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,sl
 					rz=maxf(rz,absf(p.z-center.z)+h*0.010)
 					top=maxf(top,p.y-center.y+h*0.017)
 			rx=minf(rx,h*0.125);rz=minf(rz,h*0.107);top=minf(top,h*0.11)
+			if race=="elfa_noturna":
+				var anchor:Dictionary=Anchors.limbs(rig,slot,forward,h,"").get(side+"UpperArm",{})
+				if not anchor.is_empty():
+					center=anchor.frame*anchor.bounds.get_center()
+					rx=anchor.bounds.size.x*0.48;rz=anchor.bounds.size.z*0.48;top=anchor.bounds.size.y*0.58
 			# Rounded layered outer shoulder, above the deltoid. The
 			# pronounced rim is a raised edge, not part of the torso.
 			var rows:Array=[[top,rx*0.16,rz*0.16,trim],[top*0.86,rx*0.49,rz*0.50,main],[top*0.55,rx*0.81,rz*0.83,main],[top*0.30,rx*0.91,rz*0.93,dark],[top*0.19,rx*1.11,rz*1.06,trim],[top*0.10,rx*1.13,rz*1.08,trim],[-top*0.02,rx*0.87,rz*0.86,dark],[-top*0.15,rx*0.91,rz*0.90,main],[-top*0.23,rx*1.02,rz*0.98,trim],[-top*0.29,rx*1.02,rz*0.98,trim],[-top*0.35,rx*0.78,rz*0.78,dark],[-top*0.45,rx*0.85,rz*0.84,main],[-top*0.52,rx*0.89,rz*0.87,trim],[-top*0.56,rx*0.71,rz*0.71,dark]]
 			if race=="elfa_noturna":
 				rows.push_front([top*1.004,0.0001,0.0001,main])
-			var b:String=side+"Shoulder" if Shared.target_bone(rig,side+"Shoulder")>=0 else side+"UpperArm"
+			var b:String=Anchors.shoulder_bone(rig,side)
 			rings(mesh,actor,rig,d,b,Transform3D(Basis.IDENTITY,center),rows,style,false,true)
 			if style=="Placas" and int(item.get("rarity",1))>=2:
 				var spike_frame:=Transform3D(Basis(Quaternion(Vector3.UP,(Vector3.UP+outward*0.62).normalized())),center+outward*rx*0.52+Vector3.UP*top*0.56)
@@ -231,3 +237,4 @@ static func make(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,sl
 		node.set_meta("horn_clearance",true)
 		node.set_meta("closed_helm",closed)
 	return node
+
