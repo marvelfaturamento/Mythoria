@@ -13,3 +13,7 @@ O arquivo original foi preservado. Esta é uma versão otimizada para o jogo:
 - Retrato renderizado a partir deste próprio modelo.
 - Chifres e cascos permanecem originais; capacete genérico não é renderizado
   até existir um modelo próprio para esta anatomia.
+- V29: transição anatômica contínua de tórax, deltoide e cotovelo;
+  pesos das costas independentes dos braços. A malha e o rig originais
+  são mantidos. As animações de locomoção usam faixas de apoio separadas
+  para os cascos (medidos na própria malha), e menor abertura dos braços.

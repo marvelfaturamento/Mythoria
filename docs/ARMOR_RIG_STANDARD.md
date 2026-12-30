@@ -95,3 +95,22 @@ animações de combate. A anticolisão da Minotauro continua aplicada.
 `tests/minotauro_pelvis_back.gd` verifica pesos das costas, normalização
 dos pesos e poses de caminhada/corrida. Os testes avaliam explicitamente
 as chaves de animação, sem depender de avanço de quadros do editor.
+
+## Casco e braço da Velyriana (V29)
+
+A locomoção compartilhada de um rig humano não deve definir a largura
+dos passos de uma raça com cascos. O solver de duas articulações calcula
+o limite de cada casco com a malha em espaço de bind dos ossos do pé e
+dedos, mantém faixas laterais separadas e compensa as rotações da coxa
+e do joelho preservando o comprimento dos segmentos. As rotações do
+pé e dos dedos são preservadas. A redução de abertura do braço feminino
+tem intensidade específica na Velyriana e a proteção mão/quadril
+utiliza seus próprios volumes anatômicos.
+
+O peso do deltoide aumenta gradualmente em direção ao braço; o cotovelo
+tem transição alongada ao longo do eixo ósseo. A região central do tórax
+e costas não segue o braço. O rosto e as costuras UV continuam protegidos.
+`tests/velyriano_locomotion.gd` verifica 128 poses de quatro ciclos,
+medindo a separação de todos os vértices baixos dos cascos e a
+anticolisão de mão/quadril. Armaduras maiores e transições entre clips
+ainda dependem de verificação visual no jogo.

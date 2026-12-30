@@ -163,7 +163,8 @@ func setup(race_id: String, sex: String) -> bool:
 		_build_reverse_walk()
 		_build_strafe(&"TurnLeft", -1.0)
 		_build_strafe(&"TurnRight", 1.0)
-		if female_profile and not elf_profile: _narrow_female_locomotion_arms()
+		if female_profile and not elf_profile: _narrow_female_locomotion_arms(0.68 if race_id=="velyriano" else 1.0)
+		if female_profile and race_id=="velyriano" and uses_custom_art: _separate_hoof_lanes()
 	if uses_fox and not uses_shared_gait:
 		_rebuild_gait(&"Walk", 22.0, 15.0, 22.0)
 		_rebuild_gait(&"Run", 33.0, 18.0, 36.0)
@@ -188,7 +189,7 @@ func setup(race_id: String, sex: String) -> bool:
 		return false
 	_prepare_foot_samples()
 	if female_profile and uses_custom_art and race_id not in ["velyriano","minotauro"]: _prepare_body_shape()
-	if female_profile and uses_custom_art and race_id=="minotauro":
+	if female_profile and uses_custom_art and race_id in ["minotauro","velyriano"]:
 		var clearance:=preload("res://scripts/characters/limb_clearance.gd").new()
 		clearance.name="HandHipClearance"
 		if clearance.install(skeleton,model_mesh,model_height):skeleton.add_child(clearance)
@@ -682,7 +683,7 @@ func _narrow_elf_run(clip:Animation)->void:
 # Reuse the elf's bone-direction approach for all other female rigs.
 # Preserve sagittal swing and elbow flex; reduce ONLY lateral opening
 # in the animated chest frame. Do not modify combat/cast or leg tracks.
-func _narrow_female_locomotion_arms() -> void:
+func _narrow_female_locomotion_arms(profile_scale:=1.0) -> void:
 	var processed:Dictionary={}
 	for state in [&"Idle",&"Walk",&"Run",&"Backpedal",&"StrafeLeft",&"StrafeRight",&"DiagonalLeft",&"DiagonalRight",&"TurnLeft",&"TurnRight"]:
 		if not _names.has(state):continue
@@ -700,7 +701,7 @@ func _narrow_female_locomotion_arms() -> void:
 		if chest<0:chest=SHARED.target_bone(skeleton,"Chest")
 		if chest<0:continue
 		var rest_chest:=skeleton.get_bone_global_rest(chest).basis
-		var factor:=0.50 if state in [&"Run",&"DiagonalLeft",&"DiagonalRight"] else (0.75 if state==&"Idle" else 0.58)
+		var factor:float=(0.50 if state in [&"Run",&"DiagonalLeft",&"DiagonalRight"] else (0.75 if state==&"Idle" else 0.58))*profile_scale
 		var replacements:Dictionary={}
 		for side in ["Left","Right"]:
 			var upper:=SHARED.target_bone(skeleton,side+"UpperArm")
@@ -727,6 +728,126 @@ func _narrow_female_locomotion_arms() -> void:
 			var track:int=rotations[b]
 			for k in range(clip.track_get_key_count(track)-1,-1,-1):clip.track_remove_key(track,k)
 			for sample in replacements[b]:clip.rotation_track_insert_key(track,sample[0],sample[1])
+
+
+# Hooved rigs are wider than the human motion source. Fit the actual
+# hoof mesh in each foot/toe bone frame and bake two independent stepping
+# lanes into the cyclic clips. Preserve segment lengths and foot rotation.
+func _separate_hoof_lanes() -> void:
+	if not model_mesh.skin or dance_feet.size()!=2:return
+	var pelvis:=skeleton.find_bone("Hips")
+	if pelvis<0:return
+	var skin:=model_mesh.skin
+	var binds:Array[int]=[]
+	for i in skin.get_bind_count():
+		var bone:=skin.get_bind_bone(i)
+		if bone<0:bone=skeleton.find_bone(skin.get_bind_name(i))
+		binds.append(bone)
+	var lanes:Array=[]
+	for side in 2:
+		var foot:=dance_feet[side]
+		var toe:=dance_toes[side]
+		if mini(foot,toe)<0:return
+		var knee:=skeleton.get_bone_parent(foot)
+		var thigh:=skeleton.get_bone_parent(knee)
+		if thigh<0:return
+		var sign_side:=signf(skeleton.get_bone_global_rest(foot).origin.x-skeleton.get_bone_global_rest(pelvis).origin.x)
+		var boxes:Dictionary={}
+		# Conservatively bound the lower hoof vertices in each influencing
+		# bone's bind-local space. Every weighted point lies within the
+		# union of these transformed boxes, including the moving toes.
+		for surface in model_mesh.mesh.get_surface_count():
+			var arrays:=model_mesh.mesh.surface_get_arrays(surface)
+			var verts:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+			var ids:PackedInt32Array=arrays[Mesh.ARRAY_BONES]
+			var ws:PackedFloat32Array=arrays[Mesh.ARRAY_WEIGHTS]
+			var slots:=int(ids.size()/verts.size())
+			for i in verts.size():
+				var p:=verts[i]
+				if p.y>model_height*0.11 or p.x*sign_side<=0.0:continue
+				for k in slots:
+					var index:=ids[i*slots+k]
+					if ws[i*slots+k]<0.002 or binds[index] not in [foot,toe,knee]:continue
+					var local:Vector3=skin.get_bind_pose(index)*p
+					if boxes.has(index):boxes[index]=(boxes[index] as AABB).expand(local)
+					else:boxes[index]=AABB(local,Vector3.ZERO)
+		lanes.append({"foot":foot,"toe":toe,"knee":knee,"thigh":thigh,"sign":sign_side,"boxes":boxes})
+	var processed:Dictionary={}
+	for state in [&"Idle",&"Walk",&"Backpedal",&"Run",&"StrafeLeft",&"StrafeRight",&"TurnLeft",&"TurnRight",&"DiagonalLeft",&"DiagonalRight"]:
+		if not _names.has(state):continue
+		var clip:=anim.get_animation(_names[state])
+		if processed.has(clip):continue
+		processed[clip]=true
+		var rotations:Dictionary={}
+		var positions:Dictionary={}
+		for t in clip.get_track_count():
+			var b:=skeleton.find_bone(String(clip.track_get_path(t)).get_slice(":",1))
+			if b<0:continue
+			if clip.track_get_type(t)==Animation.TYPE_ROTATION_3D:rotations[b]=t
+			elif clip.track_get_type(t)==Animation.TYPE_POSITION_3D:positions[b]=t
+		var replacements:Dictionary={}
+		var samples:=maxi(2,ceili(clip.length*90.0))
+		for lane in lanes:
+			var thigh:int=lane.thigh
+			var knee:int=lane.knee
+			var foot:int=lane.foot
+			if not rotations.has(thigh) or not rotations.has(knee) or not rotations.has(foot):continue
+			replacements[thigh]=[];replacements[knee]=[];replacements[foot]=[]
+			for frame in samples+1:
+				var time:=clip.length*float(frame)/samples
+				var poses:=_clip_pose(clip,time,rotations,positions)
+				var center:float=poses[pelvis].origin.x
+				var a:Vector3=poses[thigh].origin
+				var b:Vector3=poses[knee].origin
+				var c:Vector3=poses[foot].origin
+				var sign_side:float=lane.sign
+				var inner:=INF
+				for index in lane.boxes:
+					# The hoof follows its foot and toe rotation; a tiny
+					# knee weight is handled by the extra lane margin.
+					if binds[index]==knee:continue
+					var box:AABB=lane.boxes[index]
+					for corner in 8:
+						var point:Vector3=poses[binds[index]]*box.get_endpoint(corner)
+						inner=minf(inner,(point.x-center)*sign_side)
+				var desired:=model_height*0.012
+				var shift:=maxf(0.0,desired-inner)
+				var target:=c+Vector3.RIGHT*sign_side*shift
+				var l1:=a.distance_to(b)
+				var l2:=b.distance_to(c)
+				var delta:=target-a
+				var reach:=l1+l2-0.003
+				delta.x=clampf(delta.x,-reach+0.004,reach-0.004)
+				var sagittal:=Vector2(delta.y,delta.z)
+				var remain:=sqrt(maxf(0.00001,reach*reach-delta.x*delta.x))
+				if sagittal.length()>remain:sagittal=sagittal.normalized()*remain
+				delta.y=sagittal.x;delta.z=sagittal.y
+				var distance:=delta.length()
+				var direction:=delta.normalized()
+				var along:=(l1*l1+distance*distance-l2*l2)/(2.0*maxf(distance,0.001))
+				var original_pole:Vector3=(b-a-direction*(b-a).dot(direction)).normalized()
+				var forward:=signf(skeleton.get_bone_global_rest(lane.toe).origin.z-skeleton.get_bone_global_rest(foot).origin.z)
+				var pole:Vector3=Vector3(0,0,forward)
+				pole=(pole-direction*pole.dot(direction)).normalized()
+				pole=(pole*0.9+original_pole*0.1).normalized()
+				if pole.length_squared()<0.001:pole=original_pole
+				var new_knee:=a+direction*along+pole*sqrt(maxf(0.0,l1*l1-along*along))
+				var new_foot:=a+delta
+				# Only solve when the hoof would invade the other lane;
+				# the original forward/back swing and support are preserved.
+				var upper_basis:Basis=poses[thigh].basis
+				var lower_basis:Basis=poses[knee].basis
+				if shift>0.0001:
+					upper_basis=Basis(Quaternion((b-a).normalized(),(new_knee-a).normalized()))*upper_basis
+					lower_basis=Basis(Quaternion((c-b).normalized(),(new_foot-new_knee).normalized()))*lower_basis
+				var parent:=skeleton.get_bone_parent(thigh)
+				replacements[thigh].append([time,(poses[parent].basis.inverse()*upper_basis).get_rotation_quaternion().normalized()])
+				replacements[knee].append([time,(upper_basis.inverse()*lower_basis).get_rotation_quaternion().normalized()])
+				replacements[foot].append([time,(lower_basis.inverse()*poses[foot].basis).get_rotation_quaternion().normalized()])
+		for bone in replacements:
+			var track:int=rotations[bone]
+			for k in range(clip.track_get_key_count(track)-1,-1,-1):clip.track_remove_key(track,k)
+			for sample in replacements[bone]:clip.rotation_track_insert_key(track,sample[0],sample[1])
 
 
 func _calibrate_sprint(clip: Animation) -> void:
