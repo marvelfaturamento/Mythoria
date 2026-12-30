@@ -457,9 +457,9 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 		t.envelope=envelope(t.v,t.bounds)
 
 	# A reusable bone-based attachment layer, independent of paint masks.
-	var profiled:=race=="elfa_noturna" and slot in ["Ombreiras","Calças","Luvas","Munhequeiras","Peitoral","Cinto"] and detail.is_empty()
+	var profiled:=(slot=="Ombreiras" or (race=="elfa_noturna" and slot in ["Calças","Luvas","Munhequeiras","Peitoral","Cinto"])) and detail.is_empty()
 	if profiled and slot in ["Ombreiras","Calças","Luvas","Munhequeiras"]:
-		var anchors:=Anchors.limbs(rig,slot,forward,height,key)
+		var anchors:=Anchors.limbs(rig,slot,forward,height,key,data)
 		if not anchors.is_empty():groups=anchors
 		else:profiled=false
 	elif profiled:
@@ -481,7 +481,7 @@ static func fit(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,slo
 			var b:=bounds(samples)
 			groups={"Torso":{"frame":xf,"bounds":b.grow(height*0.008),"binding":"UpperChest" if slot=="Peitoral" else "Hips"}}
 		else:profiled=false
-	if profiled and not data[0].vertices.is_empty():plate_clearance(groups,data,slot,height)
+	if profiled and slot!="Ombreiras" and not data[0].vertices.is_empty():plate_clearance(groups,data,slot,height)
 	# Compute ONE source bounding box per region across every material.
 	# Fitting each material surface to its own box stretches small ornaments
 	# into giant plates and makes the model appear folded or exploded.

@@ -48,7 +48,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 		if slot not in SLOTS and slot not in WEAPONS and slot!="Capa": continue
 		var item=items[slot]
 		if not item is Dictionary: continue
-		keys[slot]=JSON.stringify(["tailored_v23",armor_type,race,item,items.get("Luvas",{}) if slot=="Munhequeiras" else ([items.get("Cinto",{}),items.get("Peitoral",{}),items.get("Botas",{})] if slot=="Calças" else (items.get("Peitoral",{}) if slot=="Camisa" else {}))])
+		keys[slot]=JSON.stringify(["tailored_v26",armor_type,race,item,items.get("Luvas",{}) if slot=="Munhequeiras" else ([items.get("Cinto",{}),items.get("Peitoral",{}),items.get("Botas",{})] if slot=="Calças" else (items.get("Peitoral",{}) if slot=="Camisa" else {}))])
 	for group in [holder,attachments]:
 		for child in group.get_children():
 			var slot: String=child.get_meta("slot","")

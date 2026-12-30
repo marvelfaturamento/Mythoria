@@ -28,7 +28,7 @@ static func volume(xf:Transform3D,center:Vector3,size:Vector3,binding:String)->D
 
 ## Calibrated humanoid volumes. Measurements scale with joint lengths rather
 ## than the imported armor's original character or a vertex weight spill.
-static func limbs(rig:Skeleton3D,slot:String,forward:Vector3,height:float,key:String)->Dictionary:
+static func limbs(rig:Skeleton3D,slot:String,forward:Vector3,height:float,key:String,data:Array=[])->Dictionary:
 	var result:Dictionary={}
 	var hips:=joint(rig,"Hips")
 	for side in ["Left","Right"]:
@@ -45,11 +45,26 @@ static func limbs(rig:Skeleton3D,slot:String,forward:Vector3,height:float,key:St
 		var thigh:=hip.distance_to(knee)
 		match slot:
 			"Ombreiras":
-				if arm<height*0.04:continue
+				if arm<height*0.04 or Shared.target_bone(rig,side+"UpperArm")<0 or Shared.target_bone(rig,side+"LowerArm")<0:continue
 				var xf:=frame(shoulder,elbow-shoulder,forward)
-				var center:=shoulder+outward*arm*0.09+Vector3.UP*arm*0.11
+				# The pivot is inside the deltoid, NOT at the outer surface.
+				# Place the shell outboard of this pivot, proportional to the
+				# real upper-arm length, and measure only the deltoid region.
+				var center:=shoulder+outward*arm*0.28+Vector3.UP*arm*0.11
 				var size:=Vector3(0.80,0.79,0.83)*arm
-				if key.begins_with("boss"):size*=1.12
+				var rx:=0.0;var rz:=0.0
+				var inv:=xf.affine_inverse()
+				for d in data:
+					for i in d.vertices.size():
+						if d.names[i] not in [side+"Shoulder",side+"UpperArm"] or d.hair[i]:continue
+						var p:Vector3=d.to_rig*d.vertices[i]
+						var local:=inv*p
+						if local.y< -arm*0.16 or local.y>arm*0.40 or (p-shoulder).dot(outward)< -arm*0.12:continue
+						if absf(local.x)>arm*0.55 or absf(local.z)>arm*0.60:continue
+						rx=maxf(rx,absf(local.x));rz=maxf(rz,absf(local.z))
+				size.x=clampf(maxf(size.x,rx*1.75),arm*0.80,arm*0.99)
+				size.z=clampf(maxf(size.z,rz*1.80),arm*0.83,arm*1.10)
+				if key.begins_with("boss"):size*=1.08
 				result[side+"UpperArm"]=volume(xf,center,size,shoulder_bone(rig,side))
 			"Calças":
 				if thigh<height*0.08:continue

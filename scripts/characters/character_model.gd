@@ -186,7 +186,7 @@ func setup(race_id: String, sex: String) -> bool:
 		_scene = null
 		return false
 	_prepare_foot_samples()
-	if female_profile and uses_custom_art: _prepare_body_shape()
+	if female_profile and uses_custom_art and race_id!="velyriano": _prepare_body_shape()
 	anim.animation_finished.connect(_on_finished)
 	play(&"Idle", 0.0)
 	anim.advance(0.0)
@@ -1883,3 +1883,4 @@ const TailRig=preload("res://scripts/characters/tail_rig.gd")
 func _setup_tail() -> void:
 	var tail:=TailRig.install(skeleton,model_mesh)
 	if not tail:push_warning("Kitsune: no safely identifiable tail mesh or bones; original model preserved")
+

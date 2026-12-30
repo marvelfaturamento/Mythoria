@@ -44,7 +44,10 @@ func run()->void:
 		var pa:Dictionary=shoulders[side+"UpperArm"]
 		assert(pa.binding==side+"Shoulder")
 		assert(pa.bounds.size.length()<0.36)
-		assert((pa.frame*pa.bounds.get_center()).distance_to(Anchors.joint(rig,side+"UpperArm"))<0.035)
+		var pivot:=Anchors.joint(rig,side+"UpperArm")
+		var arm_length:=pivot.distance_to(Anchors.joint(rig,side+"LowerArm"))
+		var offset:Vector3=pa.frame*pa.bounds.get_center()-pivot
+		assert(offset.x*signf(pivot.x)>arm_length*0.25 and offset.length()<arm_length*0.40)
 		assert(legs[side+"ThighPlate"].binding==side+"UpperLeg")
 		assert(legs[side+"Knee"].binding==side+"LowerLeg")
 		assert((legs[side+"Knee"].frame*legs[side+"Knee"].bounds.get_center()).distance_to(Anchors.joint(rig,side+"LowerLeg"))<0.045)
@@ -85,7 +88,7 @@ func run()->void:
 			assert(piece!=null and piece.get_meta("anatomical_plate",false))
 			var b:=piece.mesh.get_aabb()
 			if slot=="Ombreiras":
-				assert(b.position.y>1.20 and b.end.y<1.53 and b.size.x<0.65)
+				assert(b.position.y>1.20 and b.end.y<1.56 and b.size.x<0.76)
 			if slot=="Luvas":assert(b.position.y>0.86 and b.end.y<1.04)
 			for i in piece.mesh.get_surface_count():
 				var a:=piece.mesh.surface_get_arrays(i)

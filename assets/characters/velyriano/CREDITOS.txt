@@ -1,11 +1,15 @@
 Velyriano — Mythoria, modelo feminino
 Origem: arquivo "demon_woman_rigado (1).glb" fornecido pelo criador do projeto.
 O arquivo original foi preservado. Esta é uma versão otimizada para o jogo:
-- 61.306 vértices, 111.030 triângulos, três texturas de 2048 px.
+- 114.140 vértices, 212.568 triângulos; mais resolução no rosto e mãos.
+- Albedo de 4096 px, pele não metálica, normal map suavizado.
 - Esqueleto original de 23 ossos, com nomes anatômicos padronizados;
-  pesos de pele preservados por média durante a redução da malha.
+  pesos unificados entre vértices coincidentes de costuras UV.
+- Rosto e chifres acompanham a cabeça; transição suave no pescoço.
 - Escala ajustada para cerca de 1,82 m; animações reutilizadas do Corvino
   e da biblioteca feminina existente do Mythoria.
+- Modificador corporal humano genérico desativado neste rig para preservar
+  sua anatomia e pesos originais. Os demais personagens não mudam.
 - Retrato renderizado a partir deste próprio modelo.
 - Chifres e cascos permanecem originais; capacete genérico não é renderizado
   até existir um modelo próprio para esta anatomia.

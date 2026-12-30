@@ -12,7 +12,7 @@ personagem **já calibrado**. O mapeamento de nomes é feito por
 
 | Região do equipamento | Centro geométrico | Osso que acompanha |
 | --- | --- | --- |
-| Ombreira | articulação do braço, acima do deltoide | clavícula (Shoulder); tronco superior se não existir clavícula |
+| Ombreira | articulação do braço, deslocada para fora e acima do deltoide | clavícula (Shoulder); tronco superior se não existir clavícula |
 | Placa da coxa | parte superior da coxa | UpperLeg |
 | Joelheira | articulação do joelho | LowerLeg |
 | Munhequeira | entre cotovelo e pulso | LowerArm |
@@ -23,11 +23,12 @@ personagem **já calibrado**. O mapeamento de nomes é feito por
 
 Em `armor_anchors.gd` as dimensões são proporcionais ao comprimento do
 segmento correspondente, não à dimensão do modelo de armadura.
-As ombreiras procedurais e as importadas da elfa compartilham a referência.
-O perfil completo foi calibrado na elfa noturna; outras raças precisam
-de validar seus volumes antes de ativar o mesmo perfil (chifres, patas,
-cascos, proporções diferentes). A seleção das ombreiras importadas e o
-osso de fixação foram corrigidos para os demais rigs também.
+As ombreiras procedurais e as importadas Stuffin3D compartilham a referência
+para todos os rigs com os pontos anatômicos necessários. O centro desloca-se
+para fora do braço e o volume é calibrado pelo comprimento do braço e pelo
+contorno local do deltoide, sem usar a máscara de roupa ou o pescoço.
+O perfil completo de outros slots foi calibrado na elfa noturna; outras
+raças precisam validar seus volumes antes de ativá-lo.
 
 ## Importação Stuffin3D
 
@@ -44,6 +45,12 @@ Se for necessário alterar o rest do esqueleto deformador, compensar os
 inverse binds e validar novamente a transferência de animações. Não mudar
 o osso do braço apenas para corrigir uma ombreira de um asset específico.
 
+## Preservação da malha
+
+Em rigs nativos não humanos, não aplicar automaticamente modificadores
+corporais humanos. Vértices coincidentes de costuras UV devem compartilhar
+os mesmos pesos; o rosto segue o osso da cabeça, não a deformação do tronco.
+
 ## Verificação
 
 - `godot --headless --path . --script tests/armor_anchor_contract.gd`:
@@ -51,6 +58,9 @@ o osso do braço apenas para corrigir uma ombreira de um asset específico.
   os nove encaixes das variantes originais.
 - `godot --headless --path . --script tests/elf_imported_armor.gd`:
   hierarquia do rig real da elfa, aplicação de um conjunto completo e binds.
+- `godot --headless --path . --script tests/velyriano_face_and_armor.gd`:
+  pele não metálica, costuras, pesos do rosto e encaixe bilateral das
+  ombreiras no rig real da Velyriana, com poses de animação finitas.
 - No jogo: conferir por ângulos diferentes em repouso, corrida, bloqueio,
   ataque, salto e lançamento de magia. Os testes de malha e esqueleto não
   substituem a avaliação visual das animações e dos outros modelos.
