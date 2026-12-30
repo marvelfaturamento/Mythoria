@@ -11,3 +11,7 @@ V27: pesos de pele corrigidos por componentes anatômicos conectados;
 têm influências separadas; o modificador humano de forma foi desativado
 para esta anatomia. O ajuste de proximidade das mãos usa volumes ajustados
 às coxas e ao quadril, sem mover os ossos das pernas.
+V28: transição contínua entre pelve e coxas para reduzir dobras de pele;
+máscara por distância na superfície separa costas, clavículas e braços.
+A geometria original, os pesos isolados nas mãos e o rig de 55 ossos
+permanecem preservados.

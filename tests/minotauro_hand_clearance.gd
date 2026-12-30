@@ -2,6 +2,22 @@ extends SceneTree
 const Model=preload("res://scripts/characters/character_model.gd")
 var runtime_calls:=0
 func _initialize()->void:call_deferred("run")
+# Explicitly evaluate animation keys to avoid a crossfade/seek returning
+# the same pose while the headless scene has not advanced a frame.
+func sample_pose(model, state: StringName, phase: float) -> void:
+	var rig:Skeleton3D=model.skeleton
+	var clip:Animation=model.anim.get_animation(model._names[state])
+	rig.reset_bone_poses()
+	for t in clip.get_track_count():
+		var b:=rig.find_bone(String(clip.track_get_path(t)).get_slice(":",1))
+		if b<0:continue
+		var time:=phase*clip.length
+		match clip.track_get_type(t):
+			Animation.TYPE_ROTATION_3D:rig.set_bone_pose_rotation(b,clip.rotation_track_interpolate(t,time))
+			Animation.TYPE_POSITION_3D:rig.set_bone_pose_position(b,clip.position_track_interpolate(t,time))
+			Animation.TYPE_SCALE_3D:rig.set_bone_pose_scale(b,clip.scale_track_interpolate(t,time))
+	rig.force_update_all_bone_transforms()
+
 func run()->void:
 	var model:=Model.new()
 	root.add_child(model)
@@ -59,9 +75,7 @@ func run()->void:
 	for clip in [&"Idle",&"Walk",&"Run",&"Backpedal",&"StrafeLeft",&"StrafeRight",&"Jump",&"Attack_Punch",&"Cast_Spell"]:
 		model.play(clip,0.0)
 		for j in 16:
-			model.anim.seek(model.anim.current_animation_length*float(j)/16.0,true)
-			model.anim.advance(0.0)
-			rig.force_update_all_bone_transforms()
+			sample_pose(model,clip,float(j)/16.0)
 			var before:float=clearance.max_penetration(rig)
 			var hips:=rig.get_bone_pose_rotation(rig.find_bone("Hips"))
 			var thigh:=rig.get_bone_pose_rotation(rig.find_bone("LeftUpperLeg"))

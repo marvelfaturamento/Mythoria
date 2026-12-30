@@ -163,6 +163,7 @@ func setup(race_id: String, sex: String) -> bool:
 		_build_reverse_walk()
 		_build_strafe(&"TurnLeft", -1.0)
 		_build_strafe(&"TurnRight", 1.0)
+		if female_profile and not elf_profile: _narrow_female_locomotion_arms()
 	if uses_fox and not uses_shared_gait:
 		_rebuild_gait(&"Walk", 22.0, 15.0, 22.0)
 		_rebuild_gait(&"Run", 33.0, 18.0, 36.0)
@@ -677,6 +678,56 @@ func _narrow_elf_run(clip:Animation)->void:
 		var track:int=rotations[b]
 		for k in range(clip.track_get_key_count(track)-1,-1,-1):clip.track_remove_key(track,k)
 		for sample in replacements[b]:clip.rotation_track_insert_key(track,sample[0],sample[1])
+
+# Reuse the elf's bone-direction approach for all other female rigs.
+# Preserve sagittal swing and elbow flex; reduce ONLY lateral opening
+# in the animated chest frame. Do not modify combat/cast or leg tracks.
+func _narrow_female_locomotion_arms() -> void:
+	var processed:Dictionary={}
+	for state in [&"Idle",&"Walk",&"Run",&"Backpedal",&"StrafeLeft",&"StrafeRight",&"DiagonalLeft",&"DiagonalRight",&"TurnLeft",&"TurnRight"]:
+		if not _names.has(state):continue
+		var clip:=anim.get_animation(_names[state])
+		if processed.has(clip):continue
+		processed[clip]=true
+		var rotations:Dictionary={}
+		var positions:Dictionary={}
+		for t in clip.get_track_count():
+			var b:=skeleton.find_bone(String(clip.track_get_path(t)).get_slice(":",1))
+			if b<0:continue
+			if clip.track_get_type(t)==Animation.TYPE_ROTATION_3D:rotations[b]=t
+			elif clip.track_get_type(t)==Animation.TYPE_POSITION_3D:positions[b]=t
+		var chest:=SHARED.target_bone(skeleton,"UpperChest")
+		if chest<0:chest=SHARED.target_bone(skeleton,"Chest")
+		if chest<0:continue
+		var rest_chest:=skeleton.get_bone_global_rest(chest).basis
+		var factor:=0.50 if state in [&"Run",&"DiagonalLeft",&"DiagonalRight"] else (0.75 if state==&"Idle" else 0.58)
+		var replacements:Dictionary={}
+		for side in ["Left","Right"]:
+			var upper:=SHARED.target_bone(skeleton,side+"UpperArm")
+			var lower:=SHARED.target_bone(skeleton,side+"LowerArm")
+			var hand:=SHARED.target_bone(skeleton,side+"Hand")
+			if mini(upper,mini(lower,hand))<0 or not rotations.has(upper) or not rotations.has(lower):continue
+			replacements[upper]=[];replacements[lower]=[]
+			var samples:=maxi(2,ceili(clip.length*60.0))
+			for i in samples+1:
+				var time:=clip.length*float(i)/samples
+				var poses:=_clip_pose(clip,time,rotations,positions)
+				var lateral:Vector3=(poses[chest].basis*rest_chest.inverse()*Vector3.RIGHT).normalized()
+				var a:Vector3=(poses[lower].origin-poses[upper].origin).normalized()
+				var b:Vector3=(poses[hand].origin-poses[lower].origin).normalized()
+				var target:Vector3=(a-lateral*a.dot(lateral)*(1.0-factor)).normalized()
+				var lower_target:Vector3=(b-lateral*b.dot(lateral)*(1.0-minf(0.85,factor+0.15))).normalized()
+				var upper_q:Quaternion=(Quaternion(a,target)*poses[upper].basis.get_rotation_quaternion()).normalized()
+				var lower_q:Quaternion=(Quaternion(b,lower_target)*poses[lower].basis.get_rotation_quaternion()).normalized()
+				var parent:=skeleton.get_bone_parent(upper)
+				var parent_q:=poses[parent].basis.get_rotation_quaternion() if parent>=0 else Quaternion.IDENTITY
+				replacements[upper].append([time,(parent_q.inverse()*upper_q).normalized()])
+				replacements[lower].append([time,(upper_q.inverse()*lower_q).normalized()])
+		for b in replacements:
+			var track:int=rotations[b]
+			for k in range(clip.track_get_key_count(track)-1,-1,-1):clip.track_remove_key(track,k)
+			for sample in replacements[b]:clip.rotation_track_insert_key(track,sample[0],sample[1])
+
 
 func _calibrate_sprint(clip: Animation) -> void:
 	var rotations := {}

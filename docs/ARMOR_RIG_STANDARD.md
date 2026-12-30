@@ -77,3 +77,21 @@ nesses volumes. É uma aproximação de colisão interna, não colisão por
 triângulo nem física universal de equipamento.
 `tests/minotauro_hand_clearance.gd` verifica separação de pesos, costuras
 e 144 poses amostradas de nove animações, sem alterar a rotação das pernas.
+
+## Transições da pelve, costas e movimento feminino (V28)
+
+A pele do quadril usa uma transição contínua entre pelve e coxas, com
+mistura medial gradual e suavização pela superfície. Nas costas, a
+região central é independente dos braços; a influência da clavícula
+e do deltoide aumenta apenas perto da articulação. A geometria e o
+esqueleto nativos não são substituídos.
+
+Nos modelos femininos com movimentos compartilhados (exceto a elfa,
+que já tem calibração própria), o balanço lateral dos braços ao andar,
+correr, recuar e virar é reduzido no referencial do tórax animado,
+preservando os comprimentos dos segmentos, balanço longitudinal e
+animações de combate. A anticolisão da Minotauro continua aplicada.
+
+`tests/minotauro_pelvis_back.gd` verifica pesos das costas, normalização
+dos pesos e poses de caminhada/corrida. Os testes avaliam explicitamente
+as chaves de animação, sem depender de avanço de quadros do editor.
