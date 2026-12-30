@@ -64,3 +64,16 @@ os mesmos pesos; o rosto segue o osso da cabeça, não a deformação do tronco.
 - No jogo: conferir por ângulos diferentes em repouso, corrida, bloqueio,
   ataque, salto e lançamento de magia. Os testes de malha e esqueleto não
   substituem a avaliação visual das animações e dos outros modelos.
+
+## Independência dos membros (Minotauro feminino)
+
+Os pesos da mão nunca devem influenciar a perna ou o quadril. A malha
+nativa foi segmentada pela conectividade abaixo das axilas (dois braços
+e o corpo), e os pesos das cópias de costuras UV foram unificados.
+`limb_clearance.gd` calcula volumes elipsoidais usando seções da malha
+real, acompanha as coxas e o quadril animados e corrige somente a
+rotação proximal do braço quando as sondas de punho/palma/dedos entram
+nesses volumes. É uma aproximação de colisão interna, não colisão por
+triângulo nem física universal de equipamento.
+`tests/minotauro_hand_clearance.gd` verifica separação de pesos, costuras
+e 144 poses amostradas de nove animações, sem alterar a rotação das pernas.

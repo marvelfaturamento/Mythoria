@@ -186,7 +186,12 @@ func setup(race_id: String, sex: String) -> bool:
 		_scene = null
 		return false
 	_prepare_foot_samples()
-	if female_profile and uses_custom_art and race_id!="velyriano": _prepare_body_shape()
+	if female_profile and uses_custom_art and race_id not in ["velyriano","minotauro"]: _prepare_body_shape()
+	if female_profile and uses_custom_art and race_id=="minotauro":
+		var clearance:=preload("res://scripts/characters/limb_clearance.gd").new()
+		clearance.name="HandHipClearance"
+		if clearance.install(skeleton,model_mesh,model_height):skeleton.add_child(clearance)
+		else:clearance.free()
 	anim.animation_finished.connect(_on_finished)
 	play(&"Idle", 0.0)
 	anim.advance(0.0)

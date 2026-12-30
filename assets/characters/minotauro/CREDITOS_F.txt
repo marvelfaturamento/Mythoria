@@ -6,3 +6,8 @@ Esqueleto original de 55 ossos, incluindo os dedos, com nomes anatômicos
 padronizados. Oito clipes originais preservados no GLB.
 Movimentos de jogo reutilizam o padrão comum do Mythoria.
 Retrato renderizado do próprio modelo. Altura original de aproximadamente 2 m.
+V27: pesos de pele corrigidos por componentes anatômicos conectados;
+9.544 cópias de costuras UV compartilham os mesmos pesos. Mãos e pernas
+têm influências separadas; o modificador humano de forma foi desativado
+para esta anatomia. O ajuste de proximidade das mãos usa volumes ajustados
+às coxas e ao quadril, sem mover os ossos das pernas.
