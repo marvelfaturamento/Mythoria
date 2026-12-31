@@ -422,7 +422,7 @@ func _rebuild(dt:float)->void:
 			var u:=float(column)/(COLS-1)*2.0-1.0
 			st.set_bones(PackedInt32Array([bind_index,maxi(0,hip_bind),0,0]))
 			st.set_weights(PackedFloat32Array([1.0,0,0,0]))
-			st.set_uv(Vector2((u+1.0)*0.5,t))
+			st.set_uv(Vector2((u+1.0)*0.5,t));st.set_uv2(Vector2((u+1.0)*0.5,t))
 			var tint:=col.lightened(0.12) if row==0 else (col.darkened(0.20) if row==1 or column in [0,COLS-1] or row==ROWS-1 else col)
 			st.set_color(tint)
 			st.add_vertex(rest_to_mesh*points[row*COLS+column])

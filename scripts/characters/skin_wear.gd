@@ -4,6 +4,7 @@ const ElfFit=preload("res://scripts/characters/elf_body_fit.gd")
 ## skin is replaced, not drawn under the clothing. Keep the existing rig.
 const Catalog=preload("res://scripts/characters/item_catalog.gd")
 const Materials=preload("res://scripts/characters/armor_materials.gd")
+const Gear=preload("res://scripts/characters/gear_art.gd")
 const PAINTED=["Botas","Luvas","Cinto","Tabardo","Peitoral","Camisa","Calças"]
 const HOOFED=["velyriano","minotauro","draenei","draenei_like","draenei_feminina"]
 const DIGITIGRADE=HOOFED+["dragonide","corvo","kitsune","lupareo","felino"]
@@ -27,10 +28,12 @@ static func material(slot:String,item:Dictionary,style:String,height:float)->Sta
 	finish.roughness=maxf(finish.roughness,0.57)
 	finish.normal_enabled=false if kind=="steel" or slot in ["Luvas","Cinto","Camisa","Peitoral"] else true
 	finish.normal_scale=0.075
+	Gear.suit_material(finish,item,slot)
 	return finish
 
 static func glove_color(item:Dictionary,style:String)->Color:
 	var rank:=clampi(int(item.get("rarity",1)),0,METALS.size()-1)
+	if Gear.is_ours(item):return Gear.tint(item,METALS[rank].darkened(0.30) if style=="Placas" else Color("5a4335")).darkened(0.12)
 	if style=="Placas":return METALS[rank].lerp(Color("303945"),0.40)
 	if style=="Malha":return Color("727b79")
 	if style=="Tecido":return Color("384d74")
@@ -49,11 +52,16 @@ static func design(slot:String,item:Dictionary,style:String,p:Vector3,n:Vector3,
 		metal=Color("685442");dark=Color("302822");trim=Color("b69a69")
 	elif style=="Malha":
 		metal=Color("727b79");dark=Color("39433f")
+	if Gear.is_ours(item):
+		metal=Gear.tint(item,metal);dark=metal.darkened(0.45);trim=trim.lerp(Gear.trim(item),0.6)
 	var x:=absf(p.x-hips.x)/height
 	var y:=(p.y-hips.y)/height
 	var front:=maxf(0.0,n.z*forward)
 	var rear:=maxf(0.0,-n.z*forward)
 	var c:=metal
+	if Gear.suit_texture(item,slot,"cor"):
+		# O relevo pintado traz o desenho; por baixo fica so o forro da roupa.
+		return metal.lerp(dark,0.55).lerp(metal,front*0.45)
 	if slot in ["Peitoral","Camisa"] and anatomy(region) in ["UpperArm","LowerArm"]:
 		# Sleeve fabric or flexible metal uses the same palette as the
 		# breastplate, without the torso's lateral darkening or insignia.
@@ -250,11 +258,14 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 			if not slot.is_empty():
 				var colors:=PackedColorArray();colors.resize(d.vertices.size())
 				var used:=PackedByteArray();used.resize(d.vertices.size())
+				var relief:=PackedVector2Array()
+				if Gear.suit_texture(items[slot],slot,"cor"):relief.resize(d.vertices.size())
 				for v in indices:
 					if used[v]:continue
 					used[v]=1
 					var p:Vector3=d.to_rig*tailored.vertices[v]
 					var n:Vector3=(d.to_rig.basis.inverse().transposed()*tailored.normals[v]).normalized()
+					if not relief.is_empty():relief[v]=Gear.suit_uv(slot,d.names[v],p,hips,d,n.z*forward)
 					var pigment:=design(slot,items[slot],style,p,n,hips,d.height,forward,d.names[v])
 					if slot in ["Camisa","Peitoral"] and Catalog.sleeve_mode(items[slot])=="short" and anatomy(d.names[v]) in ["UpperArm","Shoulder"]:
 						var side:="Left" if d.names[v].begins_with("Left") else "Right"
@@ -264,6 +275,7 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 						if absf(along-0.34)<0.035:pigment=pigment.darkened(0.34)
 					colors[v]=pigment
 				assigned[Mesh.ARRAY_COLOR]=colors
+				if not relief.is_empty():assigned[Mesh.ARRAY_TEX_UV2]=relief
 				if shapes.is_empty():assigned[Mesh.ARRAY_TANGENT]=null
 				counts[slot]=int(counts.get(slot,0))+indices.size()/3
 			var shifted_shapes:=shapes

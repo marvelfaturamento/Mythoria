@@ -7,6 +7,9 @@ const Skills := preload("res://scripts/combat/class_skills.gd")
 const Timing := preload("res://scripts/combat/action_timing.gd")
 const SaveStore := preload("res://scripts/save_store.gd")
 const ClassVFX := preload("res://scripts/effects/class_vfx.gd")
+const CombatFX := preload("res://scripts/effects/combat_fx.gd")
+const WeaponTrail := preload("res://scripts/effects/weapon_trail.gd")
+const Legendaries := preload("res://scripts/combat/legendaries.gd")
 const MagicFX := preload("res://scripts/effects/magic_fx.gd")
 const ItemCatalog := preload("res://scripts/characters/item_catalog.gd")
 const EquipmentPanel := preload("res://scripts/ui/equipment_panel.gd")
@@ -138,6 +141,12 @@ var leaping := false
 const BREATH_MAX := 30.0
 var swimming := false
 var underwater := false
+var wade_distance := 0.0
+var swim_ripple := 0.0
+var camera_shake := 0.0
+var weapon_trail: Node3D
+var hurt_veil: ColorRect
+var hurt_tween: Tween
 var breath := BREATH_MAX
 var dive_depth := 0.0
 var breath_panel: Panel
@@ -975,7 +984,7 @@ func open_trade(kind: String):
 	else:
 		products.append([{"name":"Poção de vida","kind":"consume","power":45,"rarity":1,"price":4},8])
 	for i in range(products.size()):
-		var item: Dictionary=products[i][0]
+		var item: Dictionary=ItemCatalog.fresh(products[i][0])
 		var price: int=products[i][1]
 		var b=item_button(item_window,"%s  ·  %d gold"%[item.name,price],Vector2(20,65+i*55),Vector2(420,48),merchant_buy.bind(item,price))
 		b.icon=ItemIcons.for_item(item,self)
@@ -1158,7 +1167,7 @@ func forge_recipe(cost: Dictionary, output: String, slot: String):
 		notice.text = "Barra produzida"
 	else:
 		var iron := cost.has("iron_bar")
-		bag_items.append(ItemCatalog.enrich({"name":("Arma de ferro" if iron else "Arma de bronze")+" • "+CLASSES[selected_class],"kind":"equip","slot":slot,"class":selected_class,"power":10 if iron else 6,"rarity":2 if iron else 1,"price":15 if iron else 10}))
+		bag_items.append(ItemCatalog.fresh({"name":("Arma de ferro" if iron else "Arma de bronze")+" • "+CLASSES[selected_class],"kind":"equip","slot":slot,"class":selected_class,"power":10 if iron else 6,"rarity":2 if iron else 1,"price":15 if iron else 10}))
 		refresh_bags()
 		notice.text = "Equipamento fabricado"
 	save_mining()
@@ -1953,6 +1962,12 @@ func item_power() -> int:
 		power += int(item.get("power",0))
 	return power
 
+# Pecas de curandeiro aumentam a cura propria.
+func healing_bonus() -> float:
+	var bonus := 0.0
+	for item in equipped_items.values(): bonus += float(item.get("healing",0.0))
+	return bonus
+
 const STACK_LIMIT := 20
 
 func bag_slots() -> Array:
@@ -1985,15 +2000,41 @@ func bag_capacity() -> int:
 	for count in bag_sizes: total += count
 	return total
 
-func item_loot(big: bool) -> Array:
+func hero_level() -> int:
+	return 1+int(xp/100)
+
+# Quanto maior o nivel do heroi e da criatura, melhor o acabamento do item.
+# Nas primeiras criaturas do mundo aberto quase tudo e simples.
+func loot_rarity(big: bool,level: int,roll: float) -> int:
+	if big: return 4
+	var epic := clampf((level-10)*0.010,0.0,0.06)
+	var rare := epic+clampf((level-3)*0.030,0.0,0.24)
+	var uncommon := rare+clampf(0.08+level*0.040,0.12,0.50)
+	if roll<epic: return 4
+	if roll<rare: return 3
+	if roll<uncommon: return 2
+	return 0 if level<4 and roll>0.72 else 1
+
+func owned_legendaries() -> Array:
+	var ids: Array = []
+	for item in bag_items+equipped_items.values():
+		if item.has("legendary"): ids.append(item.legendary)
+	return ids
+
+func item_loot(big: bool,boss_kind := "",enemy_level := 1) -> Array:
 	var drops: Array = []
-	var rarity = 4 if big else (3 if randf()<0.15 else randi_range(1,2))
+	var level := maxi(hero_level(),enemy_level)
+	var legendary := Legendaries.roll(boss_kind,selected_class,owned_legendaries(),level,randf())
+	if not legendary.is_empty(): drops.append(legendary)
+	var rarity = loot_rarity(big,level,randf())
 	var slot = EQUIP_SLOTS.pick_random()
 	var cls = selected_class if randf()<0.7 else randi_range(0,7)
-	var item = {"name":slot+" de "+CLASSES[cls],"kind":"equip","slot":slot,"class":cls,"power":(rarity+1)*2,"rarity":rarity,"price":(rarity+1)*5}
+	if slot=="Arma à distância" and cls!=3: slot = "Arma principal"
+	var item = {"name":slot+" de "+CLASSES[cls],"kind":"equip","slot":slot,"class":cls,"power":(rarity+1)*2+int(level/4),"rarity":rarity,"price":(rarity+1)*5}
+	if slot=="Arma principal": item["weapon_key"] = ItemCatalog.LOOT_WEAPONS[cls].pick_random()
 	if slot in ["Arma principal","Luvas","Munhequeiras"]: item["parry"] = float(rarity+1)*0.5
 	if slot in ["Arma secundária","Peitoral"] and cls in [0,1]: item["block"] = float(rarity+1)*0.75
-	drops.append(ItemCatalog.enrich(item,true))
+	drops.append(ItemCatalog.fresh(item,true))
 	for extra in [{"name":"Poção de vida","kind":"consume","power":45,"rarity":1,"price":4},{"name":"Fragmento rúnico","kind":"material","power":0,"rarity":2,"price":6}]:
 		drops.append(extra)
 	return drops
@@ -2215,8 +2256,15 @@ func can_unequip(slot:String,expected:Dictionary={})->bool:
 func equip_from_bag(index:int,slot:String,expected:Dictionary={}):
 	if not can_equip_index(index,slot,expected):return
 	var item:Dictionary=ItemCatalog.enrich(bag_items[index])
+	# Arma de duas maos libera a outra mao; a peca retirada volta a bolsa.
+	var freed:="Arma secundária" if slot=="Arma principal" and item.get("two_handed",false) else ("Arma principal" if slot=="Arma secundária" and equipped_items.get("Arma principal",{}).get("two_handed",false) else "")
+	if freed!="" and equipped_items.has(freed) and equipped_items.has(slot) and not bag_has_space(equipped_items[freed]):
+		notice.text="Mochila cheia: a arma de duas mãos precisa das duas mãos livres"
+		return
 	bag_items.remove_at(index)
 	if equipped_items.has(slot):bag_items.append(equipped_items[slot])
+	if freed!="" and equipped_items.has(freed):
+		bag_items.append(equipped_items[freed]);equipped_items.erase(freed)
 	equipped_items[slot]=item
 	refresh_equipment_visuals();save_inventory();refresh_player_windows()
 func admin_allowed()->bool:
@@ -2322,6 +2370,9 @@ func damage(m,amount,visual := true):
 	if fury_time>0 or spirit_time>0: dmg = int(dmg*1.35)
 	stealth_time = 0.0
 	m.hp -= dmg
+	if is_instance_valid(m.get("visual")):
+		CombatFX.flash(m.visual.find_children("*","MeshInstance3D",true,false),Color("ffe2b0"),0.75,0.22)
+		CombatFX.shards(self,m.node.global_position+Vector3.UP*(1.7 if m.big else 1.05),m.node.global_position-hero.global_position,Color("ffbe7a"),12)
 	m["aggro"]=true
 	m["returning"]=false
 	if visual: ClassVFX.impact(self,m.node.global_position+Vector3.UP*0.9,Color("e9c1a0"),"physical")
@@ -2330,7 +2381,7 @@ func damage(m,amount,visual := true):
 		if combat_target==m: combat_target=null
 		if selected_target==m: clear_selection()
 		m["respawn_at"] = clock + (180.0 if m.big else 75.0)
-		m["loot"] = item_loot(m.big)
+		m["loot"] = item_loot(m.big,str(m.get("kind","")),int(m.get("level",1)))
 		m["loot_gold"] = 35 if m.big else randi_range(4,12)
 		if is_instance_valid(m.get("visual")):
 			m.visual.animation_player.active = true
@@ -2387,6 +2438,12 @@ func basic_attack():
 	if combat_target != null:
 		victims = [combat_target] if combat_target.hp > 0 and hero.position.distance_to(combat_target.node.position) <= radius else []
 	if victims.is_empty():
+		# Sem inimigo por perto, da para golpear a agua ao alcance da arma.
+		if combat_target==null and not has_bow() and _reachable_water().is_finite():
+			if weapons_sheathed:set_weapons_sheathed(false,false)
+			melee_cd = 0.72
+			_strike(&"shared/Sword slash" if equipped_items.has("Arma principal") else ATTACKS[combo],0.70)
+			return
 		notice.text = "Aproxime-se para atacar."
 		return
 	var victim=victims[0]
@@ -2421,6 +2478,82 @@ func _cape_gust(direction: Vector3,strength: float) -> void:
 # ao alvo exatamente quando o dano e aplicado.
 func _strike(clip: StringName,duration: float,contact := Timing.STRIKE) -> void:
 	animate_action(clip,duration,Timing.speed_for(clip,contact))
+	_swing_fx(clip,contact)
+
+func main_weapon() -> Node3D:
+	if not is_instance_valid(hero) or not is_instance_valid(hero.skeleton): return null
+	var group: Node = hero.skeleton.get_node_or_null("EquippedAttachments")
+	if not group: return null
+	for part in group.get_children():
+		if part.get_meta("slot","")=="Arma principal" and not part.get_meta("sheathed",false) and part.get_child_count()>0:
+			return part.get_child(0) as Node3D
+	return null
+
+# Rastro da arma e contato com a agua, nos tempos reais do golpe.
+func _swing_fx(clip: StringName,contact: float) -> void:
+	var epoch := combat_epoch
+	var actor = hero
+	if clip==&"shared/Sword slash" and equipped_items.has("Arma principal"):
+		var item: Dictionary = equipped_items["Arma principal"]
+		get_tree().create_timer(maxf(0.0,contact-0.15)).timeout.connect(func():
+			if menu or hero!=actor or epoch!=combat_epoch: return
+			var arm := main_weapon()
+			if not arm: return
+			if not is_instance_valid(weapon_trail):
+				weapon_trail = WeaponTrail.new()
+				add_child(weapon_trail)
+			var rich := int(item.get("rarity",1))>=4
+			weapon_trail.swing(arm,CombatFX.glow_color(item) if rich else Color(0.62,0.68,0.76),0.30)
+			if rich: CombatFX.surge(arm))
+	get_tree().create_timer(contact).timeout.connect(func():
+		if menu or hero!=actor or epoch!=combat_epoch: return
+		_strike_water())
+
+# Superficie da agua neste ponto, ou NAN em terra seca.
+func water_at(p: Vector3) -> float:
+	if forest: return forest.river.surface_at(p) if forest.river else NAN
+	return -0.36 if absf(p.x-35.0-7.0*sin(p.z*0.045))<3.7 else NAN
+
+# Lugar a frente do heroi em que a arma alcanca a agua, ou INF.
+func _reachable_water() -> Vector3:
+	var ahead := Vector3(0,0,-1).rotated(Vector3.UP,hero.rotation.y)
+	for distance in [1.25,0.85,1.7]:
+		var q: Vector3 = hero.global_position+ahead*distance
+		var surface := water_at(q)
+		if is_finite(surface) and absf(surface-hero.global_position.y)<1.35: return Vector3(q.x,surface,q.z)
+	return Vector3.INF
+
+func _strike_water() -> bool:
+	var spot := _reachable_water()
+	if not spot.is_finite(): return false
+	var ahead := Vector3(0,0,-1).rotated(Vector3.UP,hero.rotation.y)
+	CombatFX.splash(self,spot,0.72 if equipped_items.has("Arma principal") else 0.52,ahead*0.55)
+	return true
+
+# Corpo atingido: contorno vermelho, estilhacos, borda da tela e tranco leve.
+func _hurt_fx(amount: int) -> void:
+	if not is_instance_valid(hero) or not is_instance_valid(hero.model_mesh): return
+	var weight := clampf(amount/30.0,0.25,1.0)
+	var meshes: Array = [hero.model_mesh]
+	var armor: Node = hero.model_mesh.get_node_or_null("EquippedArmor")
+	if armor: meshes.append_array(armor.find_children("*","MeshInstance3D",true,false))
+	CombatFX.flash(meshes,Color("ff3a22"),0.55+weight*0.5)
+	CombatFX.shards(self,hero.global_position+Vector3.UP*hero.model_height*0.62,hero.global_basis.z,Color("ff6a3c"),10+int(weight*10))
+	camera_shake = maxf(camera_shake,weight)
+	if not is_instance_valid(ui): return
+	if not is_instance_valid(hurt_veil):
+		hurt_veil = ColorRect.new()
+		hurt_veil.name = "HurtVeil"
+		hurt_veil.set_anchors_preset(Control.PRESET_FULL_RECT)
+		hurt_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var mat := ShaderMaterial.new()
+		mat.shader = preload("res://scripts/effects/hurt_vignette.gdshader")
+		hurt_veil.material = mat
+		ui.add_child(hurt_veil)
+		ui.move_child(hurt_veil,0)
+	if hurt_tween and hurt_tween.is_valid(): hurt_tween.kill()
+	hurt_tween = create_tween()
+	hurt_tween.tween_method(func(value: float): if is_instance_valid(hurt_veil): hurt_veil.material.set_shader_parameter("strength",value),0.35+weight*0.45,0.0,0.55)
 
 # Mostra a corda puxada e so entao solta. Retorna quando a flecha deve sair.
 func _draw_and_release(duration: float) -> float:
@@ -2742,7 +2875,7 @@ func _apply_self_skill(spec: Array) -> void:
 	var duration: float = float(spec[Skills.DURATION])
 	match spec[Skills.STATUS]:
 		"fury": fury_time = duration
-		"heal": hp = minf(120+int(xp/100)*20,hp+duration)
+		"heal": hp = minf(120+int(xp/100)*20,hp+duration*(1.0+healing_bonus()))
 		"teleport":
 			var dest = hero.position+Vector3(0,0,-9).rotated(Vector3.UP,face)
 			if forest: dest = forest.clamp_position(dest)
@@ -2932,8 +3065,8 @@ func move_hero(dt):
 		p = hero.position
 		floor_y = support_height(p,p.y)
 		if not is_finite(floor_y): floor_y = p.y
-	var surface: float = forest.river.surface_at(p) if forest and forest.river else NAN
-	var can_swim := is_finite(surface) and floor_y < surface-0.72
+	var surface: float = water_at(p)
+	var can_swim := forest and is_finite(surface) and floor_y < surface-0.72
 	if can_swim and (swimming or hero.position.y+minf(vy,0.0)*dt <= surface-0.22):
 		_swim_step(p,floor_y,surface,v,dt,Input.is_key_pressed(KEY_SPACE),Input.is_key_pressed(KEY_CTRL))
 		return
@@ -2960,6 +3093,13 @@ func move_hero(dt):
 		else:
 			grounded = false
 	var landed := grounded and not was_grounded
+	# Agua rasa: cada passada e cada pouso levantam agua.
+	if grounded and is_finite(surface) and surface>floor_y+0.05:
+		wade_distance += horizontal_step
+		if landed: CombatFX.splash(self,Vector3(p.x,surface,p.z),0.75)
+		elif wade_distance>0.95:
+			wade_distance = 0.0
+			CombatFX.splash(self,Vector3(p.x,surface,p.z),0.30)
 	var dist_step=((p-hero.position)*Vector3(1,0,1)).length()
 	hero.position = p
 	if casting_slot >= 0 and cast_target != null:
@@ -3020,6 +3160,8 @@ func _reset_swimming() -> void:
 func _swim_step(p: Vector3, floor_y: float, surface: float, direction: Vector3, dt: float, ascend: bool, dive: bool) -> void:
 	if not swimming:
 		swimming = true
+		# Quanto mais alta a queda, maior o mergulho.
+		CombatFX.splash(self,Vector3(p.x,surface,p.z),clampf(0.55+absf(minf(vy,0.0))*0.11,0.55,1.6))
 		dive_depth = 0.0
 		stop_social()
 		_cancel_cast()
@@ -3042,6 +3184,11 @@ func _swim_step(p: Vector3, floor_y: float, surface: float, direction: Vector3, 
 	hero.position = p
 	underwater = p.y+head_offset < surface-0.16
 	var moving := direction.length_squared()>0.01
+	if not underwater:
+		swim_ripple -= dt*(2.2 if moving else 0.8)
+		if swim_ripple<=0.0:
+			swim_ripple = 1.0
+			CombatFX.ripple(self,Vector3(p.x,surface,p.z),1.1 if moving else 0.8,1.3,0.7)
 	if moving: hero.rotation.y = lerp_angle(hero.rotation.y,atan2(-direction.x,-direction.z),1.0-exp(-dt*8.0))
 	else: hero.rotation.y = lerp_angle(hero.rotation.y,face,1.0-exp(-dt*8.0))
 	hero.set_look_twist(0.0)
@@ -3099,6 +3246,9 @@ func camera_follow(dt):
 		if not hit.is_empty(): dist = minf(dist,maxf(0.6,center.distance_to(hit.position)-0.25))
 	camera_arm=lerpf(camera_arm,dist,1-exp(-dt*(12.0 if dist<camera_arm else 4.8)))
 	cam.position = center+back*camera_arm
+	if camera_shake>0.001:
+		camera_shake = maxf(0.0,camera_shake-dt*3.6)
+		cam.position += (cam.basis.x*sin(clock*71.0)+cam.basis.y*sin(clock*93.0+1.3))*camera_shake*camera_shake*0.055
 	cam.look_at(center)
 
 # Percentagens iniciais por classe (parry, block). Equipamentos podem acrescentar atributos.
@@ -3144,6 +3294,7 @@ func receive_enemy_attack(amount: int, roll: float = -1.0) -> void:
 			if action_time<=0: animate_action(&"Block",0.45,1.3)
 		_:
 			hp -= amount
+			_hurt_fx(amount)
 			_cape_gust(hero.global_basis.z,1.2)
 			if action_time<=0: animate_action(&"Hit_React",0.42,1.35)
 

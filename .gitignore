@@ -27,3 +27,8 @@
 /Seahill_Armor_Complete_v1.0.0.zip
 /Seahill_Armor_Complete.zip
 /assets/equipment/seahill/*.zip
+
+# Texturas que o Godot extrai dos GLB ao importar; as fontes ficam no GLB.
+/assets/gear/*.jpg
+/assets/gear/*.jpg.import
+__pycache__/

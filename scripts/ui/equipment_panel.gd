@@ -73,6 +73,10 @@ func slot_button(slot:String,at:Vector2,left:bool,with_label:=true)->Button:
 	b.add_theme_stylebox_override("hover",style(Color("283c4c"),border.lightened(0.2)));b.add_theme_stylebox_override("pressed",style(Color("0c1722"),border))
 	b.icon=Icons.icon(Icons.key_for({"slot":slot,"kind":"equip","class":game.selected_class})) if empty else Icons.for_item(item,game)
 	b.tooltip_text=slot+" • Vazio" if empty else "%s\n%s • %s\nPoder +%d • Aparar +%.1f%% • Bloquear +%.1f%%\nArraste para a bolsa ou clique direito"%[item.name,game.RARITY_NAMES[rarity],slot,int(item.get("power",0)),float(item.get("parry",0)),float(item.get("block",0))]
+	if not empty:
+		if item.get("two_handed",false):b.tooltip_text+="\nDuas mãos"
+		if float(item.get("healing",0))>0:b.tooltip_text+="\nCura +%d%%"%int(float(item.healing)*100.0)
+		if item.has("source_boss"):b.tooltip_text+="\nTomado do "+str(item.source_boss)
 	body.add_child(b)
 	if not empty:
 		b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND

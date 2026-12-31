@@ -10,6 +10,16 @@ const LIBRARY_ASSETS:={"sword_longsword":"medieval-longsword","sword_runic":"run
 const KAYKIT_KEYS:=["sword_A","sword_C","hammer_A","axe_A","dagger_A","shield_A","staff_A","staff_B","wand_A","bow_A_withString"]
 const STUFFIN_ARMOR:={"knight-breastplate":["Peitoral","Calças","Cinto","Ombreiras"],"knight-breastplate-legendary":["Peitoral","Calças","Cinto","Ombreiras"],"boss-knight-pauldrons":["Peitoral","Calças","Cinto","Ombreiras"],"knight-pauldrons":["Ombreiras"],"knight-great-helm":["Capacete"],"dwarven-helmet-hammered":["Capacete"],"knight-gauntlets":["Luvas","Munhequeiras"],"steel-greaves":["Botas"]}
 const SEA_ARMOR:={"breastplate":["Peitoral"],"plate":["Peitoral","Calças","Ombreiras","Munhequeiras"],"half_plate":["Peitoral","Calças","Ombreiras","Munhequeiras"],"chain_mail":["Peitoral","Calças","Ombreiras","Munhequeiras"],"chain_shirt":["Peitoral"],"ring_mail":["Peitoral"],"scale_mail":["Peitoral"],"splint":["Peitoral"],"hide":["Peitoral"],"leather":["Peitoral"],"studded_leather":["Peitoral"],"padded":["Peitoral"],"helmet":["Capacete"],"leather_cap":["Capacete"],"sabatons":["Botas"],"boots":["Botas"],"gauntlets":["Luvas"],"gloves":["Luvas"],"cape":["Capa"]}
+const LOOT_WEAPONS:=[["sword_A","axe_A","hammer_A"],["hammer_A","sword_A"],["wand_A","dagger_A","staff_A"],["axe_A","dagger_A"],["dagger_A","sword_A"],["wand_A","dagger_A","staff_B"],["wand_A","dagger_A"],["staff_A","dagger_A"]]
+
+## Item novo do mundo (saque, loja, forja) com a peca pintada do seu nivel.
+static func fresh(item:Dictionary,generated:=false)->Dictionary:
+	item=enrich(item,generated)
+	if item.get("kind")!="equip":return item
+	preload("res://scripts/characters/gear_art.gd").dress(item,style(item),str(item.get("weapon_key","")))
+	item.erase("item_id")
+	return enrich(item)
+
 static func library_entries(classes:int)->Array:
 	var out:Array=[]
 	for cls in classes:
@@ -110,6 +120,14 @@ static func test_catalog(slots:Array,classes:int)->Array:
 			for key in keys:
 				var slot:="Arma secundária" if str(key).begins_with("shield") else ("Arma à distância" if str(key).begins_with("bow") else "Arma principal")
 				list.append(enrich({"kind":"equip","slot":slot,"class":cls,"rarity":rank,"power":(rank+1)*2,"price":(rank+1)*5,"weapon_key":key},true))
+	# Pecas pintadas do Mythoria: um exemplo por classe, encaixe e acabamento.
+	for cls in classes:
+		for rank in [1,3,4]:
+			for slot in ["Ombreiras","Capa","Peitoral","Calças","Luvas","Botas","Cinto"]:
+				list.append(fresh({"kind":"equip","slot":slot,"class":cls,"rarity":rank,"power":(rank+1)*2,"price":(rank+1)*5},true))
+			for key in LOOT_WEAPONS[cls]:
+				list.append(fresh({"kind":"equip","slot":"Arma principal","class":cls,"rarity":rank,"power":(rank+1)*2,"price":(rank+1)*5,"weapon_key":key},true))
+	list.append_array(load("res://scripts/combat/legendaries.gd").all_items())
 	# Explicit merchant and crafted items alongside generated loot.
 	var apprentice:=["Espada de treino","Espada de aprendiz","Cajado de aprendiz","Arco de aprendiz","Adaga de aprendiz","Cajado devoto","Cajado sombrio","Cajado da floresta"]
 	var upgraded:=["Espada de ferro","Espada de ferro polido","Cajado de mago","Arco reforçado","Adaga de ferro","Cajado sagrado","Cajado do abismo","Cajado ancestral"]

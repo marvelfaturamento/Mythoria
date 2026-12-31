@@ -13,6 +13,8 @@ const SkinWear = preload("res://scripts/characters/skin_wear.gd")
 const Stuffin = preload("res://scripts/characters/stuffin3d_armor.gd")
 const Sea=preload("res://scripts/characters/seahill_armor.gd")
 const Magic=preload("res://scripts/effects/magic_fx.gd")
+const CombatFX=preload("res://scripts/effects/combat_fx.gd")
+const Gear=preload("res://scripts/characters/gear_art.gd")
 const SLOTS := ["Capacete","Ombreiras","Peitoral","Camisa","Munhequeiras","Tabardo","Luvas","Cinto","Calças","Botas","Colar","Amuleto 1","Amuleto 2","Anel 1","Anel 2"]
 const WEAPONS := ["Arma principal","Arma secundária","Arma à distância"]
 const PALETTES := [Color("343b3d"),Color("545b5c"),Color("68706a"),Color("596b79"),Color("6b626f"),Color("9a8461")]
@@ -48,7 +50,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 		if slot not in SLOTS and slot not in WEAPONS and slot!="Capa": continue
 		var item=items[slot]
 		if not item is Dictionary: continue
-		keys[slot]=JSON.stringify(["tailored_v26",armor_type,race,item,items.get("Luvas",{}) if slot=="Munhequeiras" else ([items.get("Cinto",{}),items.get("Peitoral",{}),items.get("Botas",{})] if slot=="Calças" else (items.get("Peitoral",{}) if slot=="Camisa" else {}))])
+		keys[slot]=JSON.stringify(["tailored_v27",armor_type,race,item,items.get("Luvas",{}) if slot=="Munhequeiras" else ([items.get("Cinto",{}),items.get("Peitoral",{}),items.get("Botas",{})] if slot=="Calças" else (items.get("Peitoral",{}) if slot=="Camisa" else {}))])
 	for group in [holder,attachments]:
 		for child in group.get_children():
 			var slot: String=child.get_meta("slot","")
@@ -113,6 +115,8 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 			if item.model_source=="Stuffin3D" and slot in Catalog.STUFFIN_ARMOR.get(item.get("model_asset",""),[]):
 				if not (piece and piece.get_meta("stuffin3d_asset","")==item.model_asset):
 					explicit=Stuffin.fit(rig,actor,holder,data,slot,item,armor_type,race,mask(slot))
+			elif item.model_source==Gear.SOURCE and slot=="Ombreiras":
+				explicit=Gear.shoulders(rig,actor,holder,data,str(item.get("model_asset","")))
 			elif item.model_source=="Seahill":
 				explicit=Sea.fit(rig,actor,holder,data,slot,item,armor_type,race,mask(slot))
 			if explicit:
@@ -583,6 +587,10 @@ static func robe(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,it
 	var warlock:=int(item.get("class",2))==6
 	var color:=Color("501632") if warlock else Color("30235c")
 	var braid:=Color("ef9450") if warlock else Color("dcc287")
+	var ours:=Gear.is_ours(item)
+	var rich:=Gear.tier(int(item.get("rarity",1)))
+	if ours:
+		color=Gear.tint(item,Color("5a4a3c")).darkened(0.22);braid=Gear.trim(item)
 	const ROWS:=81
 	const COLS:=129
 	for row in ROWS:
@@ -604,6 +612,14 @@ static func robe(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,it
 			st.set_bones(PackedInt32Array([hip_bind,leg,0,0]))
 			st.set_weights(PackedFloat32Array([1.0-influence,influence,0,0]))
 			st.set_uv(Vector2(u,t))
+			if ours:
+				# Barras alinhadas ao tecido: simples tem so a bainha, as ricas
+				# ganham galoes e um painel frontal da cor da classe.
+				var cloth:=color.lerp(color.darkened(0.45),0.5+0.5*cos(angle*9.0)).lightened(0.10*(1.0-t))
+				if rich>0 and (column<14 or column>COLS-15):cloth=cloth.lightened(0.16)
+				if row>=ROWS-3 or (rich>0 and (row in [ROWS-9,ROWS-10] or column in [0,1,COLS-2,COLS-1])) or (rich==2 and (row in [ROWS-16,2,3] or column in [13,14,COLS-15,COLS-14])):cloth=braid if rich>0 else color.darkened(0.55)
+				elif rich==2 and row>ROWS-16 and row<ROWS-10:cloth=color.darkened(0.5)
+				st.set_color(cloth);st.add_vertex(from_rig*p);continue
 			var chevron:=t-0.14*absf(cos(angle*2.0))
 			var ink:=color.lerp(color.darkened(0.62),0.5+0.5*cos(angle*8.0))
 			var filigree:=absf(sin(angle*(6.0 if warlock else 8.0)))
@@ -642,7 +658,8 @@ static func cape(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,item:Dictiona
 	var mat:=material("Capa",item,style)
 	mat.disable_receive_shadows=true
 	mat.roughness=0.93
-	n.setup(rig,chest,hips,bone(rig,"LeftLowerLeg"),bone(rig,"RightLowerLeg"),height,width,back,mat,garment_color("Capa",style,clampi(int(item.get("rarity",1)),0,PALETTES.size()-1)),0.32 if race=="kitsune" else 0.54,actor,race=="elfa_noturna")
+	Gear.cape_material(mat,item)
+	n.setup(rig,chest,hips,bone(rig,"LeftLowerLeg"),bone(rig,"RightLowerLeg"),height,width,back,mat,(Gear.tint(item,Color("5c5348")).darkened(0.15) if Gear.is_ours(item) else garment_color("Capa",style,clampi(int(item.get("rarity",1)),0,PALETTES.size()-1))),0.32 if race=="kitsune" else 0.54,actor,race=="elfa_noturna")
 	n.custom_aabb=actor.custom_aabb
 	n.set_meta("dynamic_cape",true)
 	return n
@@ -663,6 +680,9 @@ static func handle_section(mesh:Mesh,b:AABB,fraction:float)->Vector3:
 
 static func weapon_model(key:String,rarity:int,item:Dictionary={})->Node3D:
 	var source:String=item.get("model_source","")
+	if source==Gear.SOURCE:
+		var painted:=Gear.weapon(str(item.get("model_asset","")))
+		return painted if painted else Forge.create(key,rarity)
 	var kay:=source=="KayKit"
 	if source.is_empty() and (key.begins_with("hammer") or key.begins_with("shield")):return Forge.create(key,rarity)
 	var asset:String=("kaykit/"+key) if kay else Catalog.LIBRARY_ASSETS.get(key,Catalog.WEAPON_ASSETS.get(key,""))
@@ -741,6 +761,7 @@ static func weapon(rig:Skeleton3D,group:Node3D,slot:String,item:Dictionary,data:
 	attachment.bone_name=rig.get_bone_name(anchor)
 	var scene:=Forge.create(key,int(item.get("rarity",1))) if race=="elfa_noturna" and key.begins_with("bow") and not item.has("model_source") else weapon_model(key,int(item.get("rarity",1)),item)
 	attachment.add_child(scene)
+	if Gear.is_ours(item):CombatFX.charge(scene,item)
 	var height:=maxf(0.1,at(rig,"Head",Vector3.UP*1.5).y-at(rig,"LeftFoot",Vector3.ZERO).y)*1.16
 	var rest:=rig.get_bone_global_rest(anchor)
 	var center:=grip_center(rig,side,data,height)

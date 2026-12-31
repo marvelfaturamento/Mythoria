@@ -180,6 +180,9 @@ func make_slot(entry: Dictionary) -> SlotButton:
 		b.tooltip_text+="\nClasse: "+str(game.CLASSES[cls])+" • "+str(item.get("slot",""))
 		if float(item.get("parry",0))>0:b.tooltip_text+="\nAparar +%.1f%%"%float(item.parry)
 		if float(item.get("block",0))>0:b.tooltip_text+="\nBloquear +%.1f%%"%float(item.block)
+	if item.get("two_handed",false): b.tooltip_text += "\nDuas mãos"
+	if float(item.get("healing",0))>0: b.tooltip_text += "\nCura +%d%%"%int(float(item.healing)*100.0)
+	if item.has("source_boss"): b.tooltip_text += "\nTomado do "+str(item.source_boss)
 	if item.get("kind")=="equip": b.tooltip_text += "\nIncompatível com sua classe" if incompatible else "\nArraste para equipar ou clique direito"
 	elif item.get("kind")=="consume": b.tooltip_text += "\nBotão direito para consumir"
 	if game.is_trade_open(): b.tooltip_text += "\nVender por %d gold (1 unidade)\nBotão direito ou arraste à loja"%int(item.get("price",0))
