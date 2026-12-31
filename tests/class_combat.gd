@@ -74,6 +74,8 @@ func run():
 	game.auto_run=false
 	game.cast(2)
 	game._tick_cast(2.0)
+	assert(mob.get("fear",0.0)==0)
+	await create_timer(0.25).timeout
 	assert(mob.fear==4.0 and mob.stun==0 and mob.hp==before_hp and game.mp==76)
 	var old_dist: float=mob.node.position.distance_to(game.hero.position)
 	game.enemies(0.1)

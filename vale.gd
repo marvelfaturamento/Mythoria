@@ -4,6 +4,7 @@ const UnitFrame := preload("res://scripts/ui/unit_frame.gd")
 const WorldIcons := preload("res://scripts/ui/world_icons.gd")
 const Backpack := preload("res://scripts/ui/backpack.gd")
 const Skills := preload("res://scripts/combat/class_skills.gd")
+const Timing := preload("res://scripts/combat/action_timing.gd")
 const ClassVFX := preload("res://scripts/effects/class_vfx.gd")
 const MagicFX := preload("res://scripts/effects/magic_fx.gd")
 const ItemCatalog := preload("res://scripts/characters/item_catalog.gd")
@@ -2287,12 +2288,12 @@ func pulse(pos,c,r):
 	tween.tween_callback(n.queue_free)
 
 
-func animate_action(clip: StringName,duration: float,speed=1.0):
+func animate_action(clip: StringName,duration: float,speed=1.0,blend:=0.09):
 	stop_social()
 	close_social_menu()
 	action_time = duration
 	if hero.current == clip: hero.anim.seek(0.0)
-	hero.play(clip,0.09,speed)
+	hero.play(clip,blend,speed)
 
 func enemies_in_range(radius,area=false):
 	var victims = []
@@ -2387,12 +2388,13 @@ func basic_attack():
 	face_enemy(victim)
 	var ranged:=has_bow()
 	melee_cd = 1.05 if ranged else 0.72
-	if ranged: animate_action(&"RangedAttack",0.75,1.0)
+	var contact := Timing.STRIKE
+	if ranged: contact = _draw_and_release(0.75)
 	else:
-		animate_action(&"shared/Sword slash" if equipped_items.has("Arma principal") else ATTACKS[combo],0.62,1.10)
+		_strike(&"shared/Sword slash" if equipped_items.has("Arma principal") else ATTACKS[combo],0.70)
 		combo=(combo+1)%ATTACKS.size()
 	var epoch:=combat_epoch
-	get_tree().create_timer(0.24).timeout.connect(func():
+	get_tree().create_timer(contact).timeout.connect(func():
 		if menu or epoch!=combat_epoch or victim.hp<=0 or hp<=0 or hero.position.distance_to(victim.node.position)>radius: return
 		if ranged:
 			if not has_bow(): return
@@ -2402,6 +2404,53 @@ func basic_attack():
 			damage(victim,19,false)
 			if selected_class==0: mp=minf(100,mp+12)
 	)
+
+# Golpe corpo a corpo: o clip corre na velocidade que leva a arma (ou o pe)
+# ao alvo exatamente quando o dano e aplicado.
+func _strike(clip: StringName,duration: float,contact := Timing.STRIKE) -> void:
+	animate_action(clip,duration,Timing.speed_for(clip,contact))
+
+# Mostra a corda puxada e so entao solta. Retorna quando a flecha deve sair.
+func _draw_and_release(duration: float) -> float:
+	animate_action(&"RangedIdle",duration,1.0)
+	var epoch:=combat_epoch
+	var actor=hero
+	get_tree().create_timer(Timing.DRAW).timeout.connect(func():
+		if menu or hero!=actor or epoch!=combat_epoch or hp<=0 or hero.current!=&"RangedIdle": return
+		animate_action(&"RangedAttack",duration-Timing.DRAW,1.0,0.03))
+	return Timing.DRAW+Timing.delay(&"RangedAttack")
+
+# Investida: percorre o caminho em vez de teleportar. Para diante de paredes
+# e desniveis sem apoio; o golpe confere o alcance de novo ao chegar.
+func _dash_to(victim,seconds: float) -> void:
+	var actor=hero
+	var epoch:=combat_epoch
+	var start: Vector3=hero.position
+	velocity=Vector3.ZERO
+	var state:={"blocked":false}
+	var advance:=func(t: float):
+		if state.blocked or menu or hero!=actor or epoch!=combat_epoch or hp<=0: return
+		var goal: Vector3=victim.node.position
+		var away:=(start-goal)*Vector3(1,0,1)
+		if away.length()<=Timing.DASH_GAP: return
+		var next: Vector3=start.lerp(goal+away.normalized()*Timing.DASH_GAP,t)
+		var step:=(next-hero.position)*Vector3(1,0,1)
+		if step.length()<0.001: return
+		if hero.is_inside_tree():
+			var from: Vector3=hero.position+Vector3.UP*0.65
+			var hit:=get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from,from+step+step.normalized()*0.3,2))
+			if not hit.is_empty() and absf(hit.normal.y)<0.6:
+				state.blocked=true
+				return
+		var place: Vector3=hero.position+step
+		if forest: place=forest.clamp_position(place)
+		var floor_y:=support_height(place,hero.position.y)
+		if not is_finite(floor_y):
+			state.blocked=true
+			return
+		hero.position=Vector3(place.x,floor_y,place.z)
+	var tw:=create_tween()
+	tw.tween_method(advance,0.0,1.0,seconds).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
 func launch_physical(victim,key: String,amount: int,variant := ""):
 	var origin:=_hand_world(true)
@@ -2584,35 +2633,49 @@ func cast(i, charged := false, target = null):
 		selected_npc={}
 		selected_target=victims[0]
 		combat_time = 12.0
-	if mode=="dash":
-		var destination: Vector3 = victims[0].node.position
-		hero.position = destination+(hero.position-destination).normalized()*1.8
 	if melee:
-		var clip: StringName = &"Attack_Punch" if spec[Skills.VFX]=="hammer" else (&"Attack_Slap" if selected_class==4 else &"Attack_Kick" if mode=="dash" else &"Attack_Slap")
-		animate_action(clip,0.65,1.05)
+		var clip: StringName = &"Attack_Punch" if spec[Skills.VFX]=="hammer" else (&"Attack_Kick" if mode=="dash" else &"Attack_Slap")
+		# Com a arma na mao, o golpe e da arma; a adaga do ladino segue curta.
+		if equipped_items.has("Arma principal") and selected_class!=4 and mode!="dash": clip=&"shared/Sword slash"
+		var contact := Timing.STRIKE
+		if mode=="dash":
+			var travel := maxf(0.0,hero.position.distance_to(victims[0].node.position)-Timing.DASH_GAP)/Timing.DASH_SPEED
+			contact = maxf(contact,travel+0.04)
+			_dash_to(victims[0],maxf(0.12,contact-0.04))
+		_strike(clip,contact+0.40,contact)
 		melee_cd=maxf(melee_cd,0.70)
 		# Hit on contact, not on button press. Recheck range at impact.
 		var actor = hero
 		var epoch := combat_epoch
 		var picked := victims.duplicate()
-		get_tree().create_timer(0.24).timeout.connect(func():
+		get_tree().create_timer(contact).timeout.connect(func():
 			if menu or hero!=actor or combat_epoch!=epoch or hp<=0: return
 			for m in picked:
 				if m.hp>0 and hero.position.distance_to(m.node.position)<=float(3.5 if mode=="dash" else spec[Skills.RANGE])+0.15:
 					_apply_skill_hit(spec,m)
 		)
 	elif mode in ["ranged","ranged_area","throw"]:
-		animate_action(&"Attack_Slap" if mode=="throw" else &"RangedAttack",0.7,1.0)
+		var contact := Timing.STRIKE
+		if mode=="throw": _strike(&"Attack_Slap",0.7)
+		else: contact = _draw_and_release(0.7)
 		var epoch:=combat_epoch
-		get_tree().create_timer(0.22).timeout.connect(func():
+		get_tree().create_timer(contact).timeout.connect(func():
 			if menu or epoch!=combat_epoch or hp<=0: return
 			for m in victims:
 				if m.hp>0 and hero.position.distance_to(m.node.position)<=float(spec[Skills.RANGE]):
 					launch_physical(m,"axe" if mode=="throw" else "arrow",int(spec[Skills.DAMAGE]),str(spec[Skills.VFX])))
 
 	else:
-		animate_action(&"MagicAttack" if charged else &"Cast_Spell",0.72,1.15)
-		for m in victims: _apply_skill_hit(spec,m)
+		var clip: StringName = &"MagicAttack" if charged or mode=="projectile" else &"Cast_Spell"
+		animate_action(clip,0.72,Timing.MAGIC_SPEED)
+		if not victims.is_empty():
+			# A energia sai com o braco estendido, da posicao real das maos.
+			var actor = hero
+			var epoch := combat_epoch
+			var picked := victims.duplicate()
+			get_tree().create_timer(Timing.delay(clip,Timing.MAGIC_SPEED)).timeout.connect(func():
+				if menu or hero!=actor or epoch!=combat_epoch or hp<=0: return
+				for m in picked: _apply_skill_hit(spec,m))
 	if mode=="self":
 		_apply_self_skill(spec)
 		ClassVFX.release(self,spec[Skills.VFX],_hand_world(true),hero.position+Vector3.UP*0.8,Color(spec[Skills.COLOR]),2.0,hero.rotation.y)
