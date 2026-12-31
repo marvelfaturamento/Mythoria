@@ -67,8 +67,8 @@ func run():
 	assert(bow.bone_name==model.skeleton.get_bone_name(left_hand))
 	var cape=active.Capa;assert(cape.bind_index>=0 and cape.hip_bind>=0)
 	var arr:Array=cape.mesh.surface_get_arrays(0)
-	for i in range(0,13*4*4,4):assert(arr[Mesh.ARRAY_WEIGHTS][i]==1.0)
-	assert(arr[Mesh.ARRAY_WEIGHTS][-3]>0.2)
+	# Toda a malha segue o peito; o pano compensa a pose na parte livre.
+	for i in range(0,arr[Mesh.ARRAY_WEIGHTS].size(),4):assert(arr[Mesh.ARRAY_WEIGHTS][i]==1.0)
 	var old_vertices:PackedVector3Array=arr[Mesh.ARRAY_VERTEX]
 	model.position.z+=0.8
 	cape._rebuild(0.1)

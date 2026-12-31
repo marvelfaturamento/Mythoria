@@ -2411,6 +2411,12 @@ func basic_attack():
 			if selected_class==0: mp=minf(100,mp+12)
 	)
 
+# Rajada na capa vestida, em m/s. Sem capa, nao faz nada.
+func _cape_gust(direction: Vector3,strength: float) -> void:
+	if not is_instance_valid(hero) or not is_instance_valid(hero.model_mesh): return
+	var cape := hero.model_mesh.get_node_or_null("EquippedArmor/Cape")
+	if cape and direction.length_squared()>0.0001: cape.gust(direction.normalized()*strength)
+
 # Golpe corpo a corpo: o clip corre na velocidade que leva a arma (ou o pe)
 # ao alvo exatamente quando o dano e aplicado.
 func _strike(clip: StringName,duration: float,contact := Timing.STRIKE) -> void:
@@ -2681,9 +2687,12 @@ func cast(i, charged := false, target = null):
 			var picked := victims.duplicate()
 			get_tree().create_timer(Timing.delay(clip,Timing.MAGIC_SPEED)).timeout.connect(func():
 				if menu or hero!=actor or epoch!=combat_epoch or hp<=0: return
+				# Magias mais longas deslocam mais ar no instante da soltura.
+				_cape_gust(hero.global_basis.z+Vector3.UP*0.25,1.6+float(spec[Skills.CAST])*0.9)
 				for m in picked: _apply_skill_hit(spec,m))
 	if mode=="self":
 		_apply_self_skill(spec)
+		_cape_gust(Vector3.UP+hero.global_basis.z,2.0)
 		ClassVFX.release(self,spec[Skills.VFX],_hand_world(true),hero.position+Vector3.UP*0.8,Color(spec[Skills.COLOR]),2.0,hero.rotation.y)
 	notice.text = spec[Skills.NAME]
 	update_hud()
@@ -3135,6 +3144,7 @@ func receive_enemy_attack(amount: int, roll: float = -1.0) -> void:
 			if action_time<=0: animate_action(&"Block",0.45,1.3)
 		_:
 			hp -= amount
+			_cape_gust(hero.global_basis.z,1.2)
 			if action_time<=0: animate_action(&"Hit_React",0.42,1.35)
 
 func enemy_attack(m, reach: float):

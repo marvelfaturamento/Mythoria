@@ -200,7 +200,7 @@ func setup(race_id: String, sex: String) -> bool:
 		_rebuild_strike(&"Attack_Slap", 1.0)
 		_rebuild_strike(&"Attack_Punch", -1.0)
 		_refine_action(&"Attack_Kick", 0.10)
-	if race_id=="kitsune":
+	if race_id=="kitsune" or _has_tail_bones():
 		_setup_tail()
 		if uses_fox and uses_shared_gait: _align_fox_contact()
 	if not _names.has(&"Idle"):
@@ -2254,6 +2254,14 @@ func _process(dt: float) -> void:
 
 # Tail bones are attached to the original mesh, retaining its fur and UVs.
 const TailRig=preload("res://scripts/characters/tail_rig.gd")
+
+# Dragonideo, lupareo, felino e o prototipo do Minotauro ja trazem os seis
+# ossos; a biblioteca do Corvino nao tem trilhas para eles.
+func _has_tail_bones() -> bool:
+	for bone in skeleton.get_bone_count():
+		var name := String(skeleton.get_bone_name(bone)).to_lower()
+		if "tail" in name or "cauda" in name: return true
+	return false
 
 func _setup_tail() -> void:
 	var tail:=TailRig.install(skeleton,model_mesh)
