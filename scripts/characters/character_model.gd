@@ -6,12 +6,26 @@ signal clip_finished(state: StringName)
 
 const SHARED := preload("res://scripts/characters/shared_animations.gd")
 const DATABASE := preload("res://scripts/race_db.gd")
-const LOOPING := ["CombatIdle", "RangedIdle", "MagicIdle", "Backpedal", "Idle", "Walk", "Run", "Fall", "TurnLeft", "TurnRight", "StrafeLeft", "StrafeRight", "DiagonalLeft", "DiagonalRight"]
+const LOOPING := ["CombatIdle", "RangedIdle", "MagicIdle", "Backpedal", "Trot", "TrotBack", "Idle", "Walk", "Run", "Fall", "Leap", "TurnLeft", "TurnRight", "StrafeLeft", "StrafeRight", "DiagonalLeft", "DiagonalRight"]
 const WANTED := [
 	"Idle", "Walk", "Run", "Jump", "Fall", "Land", "Attack_Slap", "Attack_Punch",
 	"Attack_Kick", "Shield_Block", "Cast_Spell", "Hit_React", "Death",
 ]
 const SWING_DEG := {"Walk": 26.0, "Run": 48.0}
+## Marchas em que o pe empurra o chao. Todas compartilham a fase da passada.
+const GAITS := [&"Walk", &"Trot", &"Run", &"TurnLeft", &"TurnRight", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight", &"Backpedal", &"TrotBack"]
+## Entre a caminhada (~1,1 m/s) e a corrida (~6 m/s) da biblioteca nao havia
+## passada propria: Shift, recuo e o Minotauro patinavam. Trot e a mistura das
+## duas, quadro a quadro na mesma fase.
+const TROT_MIXES := [0.46,0.34,0.24,0.16]
+## Fase da corrida com um joelho alto e a outra perna estendida: a pose do
+## salto em movimento, e a fase em que o pe da frente volta ao chao.
+const LEAP_PHASE := 0.19
+const LEAP_LANDING := 0.44
+## Trecho da passada com o pe esquerdo carregando o peso (o direito vem meia
+## volta depois). Vale para todos os corpos, pois a fase vem do Corvino; a
+## altura do pe nao serve, porque muda com cascos, patas e proporcoes.
+const STANCE := {&"Walk":[0.08,0.42],&"Trot":[0.04,0.20],&"Run":[0.05,0.17]}
 # Sole heights measured on the retargeted Kitsune skin, in meters.
 const FOX_CONTACT_OFFSETS := {"Idle": 0.062, "Walk": 0.058, "Run": 0.026, "Backpedal": 0.058, "CombatIdle": 0.078}
 
@@ -36,6 +50,7 @@ const HEAVY_GAIT_RATE := 0.64
 const HEAVY_MOVE_MULTIPLIER := 0.66
 const FEMALE_RUN_RATE := 0.94
 var base_scene_y := 0.0
+var _ground_speeds: Dictionary = {}
 var dance_support := -1
 var dance_anchor := Vector2.ZERO
 var dance_offset := Vector2.ZERO
@@ -76,6 +91,7 @@ func setup(race_id: String, sex: String) -> bool:
 		_scene.free()
 	_scene = instance
 	current = &""
+	_ground_speeds.clear()
 	uses_custom_art = path == DATABASE.custom_model_path(race_id, sex)
 	uses_marrow = path == SHARED.SOURCE
 	uses_fox = path == "res://assets/characters/kitsune/runtime_model/kitsune_M.gltf"
@@ -160,8 +176,10 @@ func setup(race_id: String, sex: String) -> bool:
 	if uses_shared_gait:
 		if female_profile:
 			_calibrate_female_motion()
+			_build_trot()
 			uses_female_motion = _install_female_motion()
 		if heavy_gait: _calibrate_heavy_stride()
+		if not female_profile: _build_trot()
 		if elf_profile:_stabilize_elf_locomotion()
 		_build_reverse_walk()
 		_build_strafe(&"TurnLeft", -1.0)
@@ -360,20 +378,149 @@ func has_clip(state: StringName) -> bool:
 
 
 func ref_speed(state: StringName) -> float:
-	if state == &"Backpedal":
-		return ref_speed(&"Walk")
 	if state in [&"DiagonalLeft", &"DiagonalRight"]:
 		return ref_speed(&"Run")
 	if state in [&"StrafeLeft", &"StrafeRight"]:
 		return 2.5
+	# Sprint feminino aprovado: mantem a cadencia calibrada na propria elfa.
 	if state == &"Run" and uses_female_motion: return 5.7
-	if not SWING_DEG.has(state) or not has_clip(state):
+	if state not in [&"Walk",&"Trot",&"Run",&"Backpedal",&"TrotBack"] or not has_clip(state):
 		return 1.0
-	var seconds := anim.get_animation(_names[state]).length
-	var stride_angle: float = SWING_DEG[state]
-	if uses_fox and not uses_shared_gait:
-		stride_angle = 33.0 if state == &"Run" else 22.0
-	return 4.0 * leg_length * sin(deg_to_rad(stride_angle)) / seconds
+	var measured := ground_speed(state)
+	# play() ainda aplica a cadencia pesada; descontar aqui evita contar duas vezes.
+	return measured*(HEAVY_GAIT_RATE if heavy_gait else 1.0)
+
+## Velocidade com que o pe de apoio varre o chao no clip, em m/s, medida nas
+## proprias chaves da animacao ja adaptada a este corpo.
+func ground_speed(state: StringName) -> float:
+	if state==&"Backpedal": state = &"Walk"
+	elif state==&"TrotBack": state = &"Trot"
+	if _ground_speeds.has(state): return _ground_speeds[state]
+	var clip := anim.get_animation(_names[state])
+	var stride: float = SWING_DEG.get(String(state),34.0)
+	if uses_fox and not uses_shared_gait: stride = 33.0 if state==&"Run" else 22.0
+	var estimate := 4.0*leg_length*sin(deg_to_rad(stride))/maxf(0.05,clip.length)
+	if not uses_shared_gait:
+		_ground_speeds[state] = estimate
+		return estimate
+	var rotations := {}
+	var positions := {}
+	for t in clip.get_track_count():
+		var bone := skeleton.find_bone(String(clip.track_get_path(t)).get_slice(":",1))
+		if bone<0: continue
+		if clip.track_get_type(t)==Animation.TYPE_ROTATION_3D: rotations[bone]=t
+		elif clip.track_get_type(t)==Animation.TYPE_POSITION_3D: positions[bone]=t
+	var window: Array = STANCE[state]
+	var travel := 0.0
+	var feet := 0
+	for side in dance_toes.size():
+		var bone := dance_toes[side] if dance_toes[side]>=0 else dance_feet[side]
+		if bone<0: continue
+		var ends: Array[float] = []
+		for phase in window:
+			var poses := _clip_pose(clip,fposmod(float(phase)+0.5*side,1.0)*clip.length,rotations,positions)
+			ends.append(poses[bone].origin.z)
+		travel += absf(ends[1]-ends[0])
+		feet += 1
+	var seconds := (float(window[1])-float(window[0]))*clip.length
+	var result := travel/maxf(1.0,feet)/seconds*_scene.scale.y
+	# Rig fora do padrao: volta para a estimativa pelo comprimento da perna.
+	if feet==0 or result<estimate*0.3 or result>estimate*4.0: result = estimate
+	_ground_speeds[state] = result
+	return result
+
+## Pernas curtas dao passos mais rapidos em vez de escorregar.
+func max_gait_rate() -> float:
+	# play() multiplica o corpo pesado por HEAVY_GAIT_RATE; compensar o teto.
+	return clampf(1.65*0.80/maxf(0.2,leg_length),1.65,2.5)/(HEAVY_GAIT_RATE if heavy_gait else 1.0)
+
+## Escolhe a passada cuja velocidade natural esta mais perto da real. Uma
+## pequena preferencia pela atual evita alternancia no limite entre duas.
+func fitted_gait(state: StringName, speed: float) -> StringName:
+	if not _names.has(&"Trot") or speed<0.1: return state
+	var options: Array = [&"Walk",&"Trot",&"Run"] if state in [&"Walk",&"Run"] else ([&"Backpedal",&"TrotBack"] if state==&"Backpedal" else [])
+	var best := state
+	var lowest := INF
+	for option in options:
+		if not _names.has(option): continue
+		var natural := 5.7 if option==&"Run" and uses_female_motion else ground_speed(option)
+		var cost := absf(log(speed/maxf(0.1,natural)))-(0.12 if option==current else 0.0)
+		if cost<lowest:
+			lowest = cost
+			best = option
+	return best
+
+# Mistura Walk e Run na mesma fase: contato com contato, voo com voo. Alguns
+# corpos tem corrida muito mais larga; a mistura cai ate ficar entre as duas.
+func _build_trot() -> void:
+	if not _names.has(&"Walk") or not _names.has(&"Run"): return
+	var walk := anim.get_animation(_names[&"Walk"])
+	var run := anim.get_animation(_names[&"Run"])
+	var library := AnimationLibrary.new()
+	anim.add_animation_library(&"trot",library)
+	_names[&"Trot"] = &"trot/Trot"
+	var target := 3.5*maxf(0.7,leg_length/0.95)
+	for mix in TROT_MIXES:
+		if library.has_animation(&"Trot"): library.remove_animation(&"Trot")
+		library.add_animation(&"Trot",_mixed_gait(walk,run,mix))
+		_ground_speeds.erase(&"Trot")
+		if ground_speed(&"Trot")<=target: break
+	# Sera medida de novo depois das calibracoes de braco e casco.
+	_ground_speeds.clear()
+	if _names.has(&"Fall"):
+		library.add_animation(&"Leap",_leap_pose(anim.get_animation(_names[&"Fall"]),run))
+		_names[&"Leap"] = &"trot/Leap"
+
+func _mixed_gait(walk: Animation, run: Animation, mix: float) -> Animation:
+	var clip := Animation.new()
+	clip.length = lerpf(walk.length,run.length,mix)
+	clip.loop_mode = Animation.LOOP_LINEAR
+	const SAMPLES := 48
+	for t in walk.get_track_count():
+		var kind := walk.track_get_type(t)
+		if kind not in [Animation.TYPE_ROTATION_3D,Animation.TYPE_POSITION_3D]: continue
+		var other := run.find_track(walk.track_get_path(t),kind)
+		var out := clip.add_track(kind)
+		clip.track_set_path(out,walk.track_get_path(t))
+		for k in SAMPLES+1:
+			var u := float(k%SAMPLES)/SAMPLES
+			var time := clip.length*k/SAMPLES
+			if kind==Animation.TYPE_ROTATION_3D:
+				var q: Quaternion = walk.rotation_track_interpolate(t,u*walk.length)
+				if other>=0: q = q.slerp(run.rotation_track_interpolate(other,u*run.length),mix)
+				clip.rotation_track_insert_key(out,time,q.normalized())
+			else:
+				var v: Vector3 = walk.position_track_interpolate(t,u*walk.length)
+				if other>=0: v = v.lerp(run.position_track_interpolate(other,u*run.length),mix)
+				clip.position_track_insert_key(out,time,v)
+	return clip
+
+# Salto em corrida: mantem a passada aberta no ar, com o tronco e os bracos
+# suavizados pela queda. Avanca pouco na fase para o corpo nao congelar.
+func _leap_pose(fall: Animation, run: Animation) -> Animation:
+	var clip := Animation.new()
+	clip.length = 1.0
+	clip.loop_mode = Animation.LOOP_NONE
+	var hips := skeleton.find_bone("Hips")
+	for t in run.get_track_count():
+		var kind := run.track_get_type(t)
+		if kind not in [Animation.TYPE_ROTATION_3D,Animation.TYPE_POSITION_3D]: continue
+		var path := run.track_get_path(t)
+		var other := fall.find_track(path,kind)
+		var part := _gait_bone(String(path).get_slice(":",1)).get_slice(".",0)
+		var weight := 0.92 if part in ["Hips","UpperLeg","LowerLeg","Foot","Toes"] else 0.62
+		var out := clip.add_track(kind)
+		clip.track_set_path(out,path)
+		for k in 9:
+			var u := float(k)/8.0
+			var phase := (LEAP_PHASE+u*0.10)*run.length
+			if kind==Animation.TYPE_POSITION_3D:
+				clip.position_track_insert_key(out,u,skeleton.get_bone_rest(hips).origin if hips>=0 else run.position_track_interpolate(t,phase))
+				continue
+			var q: Quaternion = run.rotation_track_interpolate(t,phase)
+			if other>=0: q = fall.rotation_track_interpolate(other,minf(0.2,fall.length)).slerp(q,weight)
+			clip.rotation_track_insert_key(out,u,q.normalized())
+	return clip
 
 
 func prepare_clip(state: StringName) -> bool:
@@ -386,20 +533,20 @@ func play(state: StringName, blend := 0.15, speed := 1.0, start := 0.0) -> void:
 	if not prepare_clip(state): return
 	# A taller silhouette covers more ground per step; use a slightly
 	# slower cadence without changing the controller's world velocity.
-	if heavy_gait and state in [&"Walk",&"Run",&"Backpedal",&"TurnLeft",&"TurnRight",&"StrafeLeft",&"StrafeRight",&"DiagonalLeft",&"DiagonalRight"]:
+	if heavy_gait and state in GAITS:
 		speed *= HEAVY_GAIT_RATE
 	if female_profile and state in [&"Run", &"shared/Sprint"] and not elf_profile:
 		speed *= FEMALE_RUN_RATE
 	anim.speed_scale = speed
 	if current == state and anim.is_playing():
 		return
-	if uses_reference_gait and state in [&"Walk", &"Run", &"TurnLeft", &"TurnRight", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight", &"Backpedal"]:
-		if current in [&"Walk", &"Run", &"TurnLeft", &"TurnRight", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight", &"Backpedal"] and anim.is_playing() and start == 0.0:
+	if uses_reference_gait and state in GAITS:
+		if current in GAITS and anim.is_playing() and start == 0.0:
 			start = anim.current_animation_position / anim.current_animation_length * anim.get_animation(_names[state]).length
 			blend = maxf(blend, 0.20)
 		elif current == &"Idle":
 			blend = maxf(blend, 0.18)
-	elif uses_reference_gait and state == &"Idle" and current in [&"Walk", &"Run", &"TurnLeft", &"TurnRight", &"StrafeLeft", &"StrafeRight", &"DiagonalLeft", &"DiagonalRight", &"Backpedal"]:
+	elif uses_reference_gait and state == &"Idle" and current in GAITS:
 		blend = maxf(blend, 0.22)
 	current = state
 	anim.play(_names[state], blend)
@@ -693,7 +840,7 @@ func _narrow_elf_run(clip:Animation)->void:
 # in the animated chest frame. Do not modify combat/cast or leg tracks.
 func _narrow_female_locomotion_arms(profile_scale:=1.0) -> void:
 	var processed:Dictionary={}
-	for state in [&"Idle",&"Walk",&"Run",&"Backpedal",&"StrafeLeft",&"StrafeRight",&"DiagonalLeft",&"DiagonalRight",&"TurnLeft",&"TurnRight"]:
+	for state in [&"Idle",&"Walk",&"Trot",&"Run",&"Backpedal",&"TrotBack",&"StrafeLeft",&"StrafeRight",&"DiagonalLeft",&"DiagonalRight",&"TurnLeft",&"TurnRight"]:
 		if not _names.has(state):continue
 		var clip:=anim.get_animation(_names[state])
 		if processed.has(clip):continue
@@ -781,7 +928,7 @@ func _separate_hoof_lanes(stabilize_orientation:=false) -> void:
 					else:boxes[index]=AABB(local,Vector3.ZERO)
 		lanes.append({"foot":foot,"toe":toe,"knee":knee,"thigh":thigh,"sign":sign_side,"boxes":boxes})
 	var processed:Dictionary={}
-	for state in [&"Idle",&"Walk",&"Backpedal",&"Run",&"StrafeLeft",&"StrafeRight",&"TurnLeft",&"TurnRight",&"DiagonalLeft",&"DiagonalRight"]:
+	for state in [&"Idle",&"Walk",&"Backpedal",&"Trot",&"TrotBack",&"Run",&"StrafeLeft",&"StrafeRight",&"TurnLeft",&"TurnRight",&"DiagonalLeft",&"DiagonalRight"]:
 		if not _names.has(state):continue
 		var clip:=anim.get_animation(_names[state])
 		if processed.has(clip):continue
@@ -1260,7 +1407,7 @@ func _update_floor_contact(dt: float) -> void:
 	var social := String(current).begins_with("shared/") and source in GROUNDED_DANCES
 	var standing := String(current).begins_with("shared/") and source in STANDING_SOCIAL
 	_update_dance_contact(dt,social)
-	var human_ground := (human_female or uses_female_motion or heavy_gait) and current in [&"Idle",&"Walk",&"Run",&"Backpedal",&"TurnLeft",&"TurnRight",&"shared/Sprint"] or (uses_female_motion and current==&"Land")
+	var human_ground := (human_female or uses_female_motion or heavy_gait) and current in [&"Idle",&"Walk",&"Trot",&"Run",&"Backpedal",&"TrotBack",&"TurnLeft",&"TurnRight",&"shared/Sprint"] or (uses_female_motion and current==&"Land")
 	var target := base_scene_y
 	if social or standing or human_ground or current==&"shared/Bend and pick up":
 		var lowest := _foot_height()
@@ -1944,7 +2091,7 @@ func _build_strafe(state: StringName, direction: float, diagonal: bool = false) 
 # Use the elf's actual bone axes, with small distributed spine rotations
 # and a simple continuous arm swing instead of compensated Corvino arms.
 func _stabilize_elf_locomotion()->void:
-	for state in [&"Walk",&"Run",&"StrafeLeft",&"StrafeRight"]:
+	for state in [&"Walk",&"Trot",&"Run",&"StrafeLeft",&"StrafeRight"]:
 		if not _names.has(state):continue
 		if state==&"Run" and uses_female_motion:continue # Preserve the authored elf Sprint.
 		var clip:=anim.get_animation(_names[state])
@@ -1974,9 +2121,12 @@ func _stabilize_elf_locomotion()->void:
 				clip.track_set_key_value(track,k,(rest*frame.inverse()*Quaternion.from_euler(e*PI/180.0)*frame).normalized())
 
 func _build_reverse_walk() -> void:
+	_build_reverse(&"Walk",&"Backpedal")
+	_build_reverse(&"Trot",&"TrotBack")
+
+func _build_reverse(base: StringName, state: StringName) -> void:
 	# Marrow sideways/backwards turns the hips over 90 degrees. Reverse the
 	# straight native Walk instead, including all body rotations for Corvino.
-	var base:=&"Walk"
 	if not has_clip(base):
 		return
 	var clip := anim.get_animation(_names[base]).duplicate(true) as Animation
@@ -1997,10 +2147,9 @@ func _build_reverse_walk() -> void:
 			clip.track_remove_key(track, key)
 		for key in times.size():
 			clip.track_insert_key(track, times[key], values[key])
-	var library := AnimationLibrary.new()
-	library.add_animation(&"Backpedal", clip)
-	anim.add_animation_library(&"reverse", library)
-	_names[&"Backpedal"] = &"reverse/Backpedal"
+	if not anim.has_animation_library(&"reverse"): anim.add_animation_library(&"reverse",AnimationLibrary.new())
+	anim.get_animation_library(&"reverse").add_animation(state, clip)
+	_names[state] = StringName("reverse/"+String(state))
 
 
 func _refine_action(state: StringName, edge: float) -> void:
@@ -2087,7 +2236,7 @@ func set_look_twist(angle: float) -> void:
 
 func _process(dt: float) -> void:
 	if is_instance_valid(skeleton):
-		preload("res://scripts/characters/equipment_visuals.gd").update_sword_carry(skeleton,current in [&"Walk",&"Run",&"Backpedal",&"StrafeLeft",&"StrafeRight",&"DiagonalLeft",&"DiagonalRight",&"shared/Sprint"],dt)
+		preload("res://scripts/characters/equipment_visuals.gd").update_sword_carry(skeleton,current in GAITS or current==&"shared/Sprint",dt)
 	if not uses_reference_gait or not is_instance_valid(skeleton): return
 	_update_floor_contact(dt)
 	var upper_chest := skeleton.find_bone("UpperChest") >= 0

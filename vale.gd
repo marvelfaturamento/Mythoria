@@ -128,6 +128,12 @@ var pitch = 0.3
 var zoom = 6.0
 var vy = 0.0
 var grounded := true
+## Flexao antes do impulso, e se o corpo saiu do chao em movimento.
+const JUMP_WINDUP := 0.075
+const RUN_JUMP_WINDUP := 0.04
+const JUMP_SPEED := 7.0
+var jump_windup := 0.0
+var leaping := false
 const BREATH_MAX := 30.0
 var swimming := false
 var underwater := false
@@ -1676,6 +1682,8 @@ func play():
 	spirit_time = 0.0
 	mp = 0 if selected_class==0 else 100
 	vy = 0
+	jump_windup = 0.0
+	leaping = false
 	grounded = true
 	_reset_swimming()
 	xp = 0
@@ -1898,11 +1906,9 @@ func _input(e):
 			KEY_SPACE:
 				if is_instance_valid(item_window): close_items()
 				cancel_gather()
-				if grounded and respawn_time <= 0:
+				if grounded and respawn_time <= 0 and jump_windup<=0.0:
 					_cancel_cast("Magia interrompida pelo salto")
-					grounded = false
-					vy = 7.0
-					animate_action(&"Jump",0.28 if hero.uses_shared_gait else 0.78,1.25)
+					start_jump()
 			KEY_1, KEY_KP_1: cast(0)
 			KEY_2, KEY_KP_2: cast(1)
 			KEY_3, KEY_KP_3: cast(2)
@@ -2843,7 +2849,34 @@ func _process(dt):
 	enemies(dt)
 	_tick_hud(dt)
 
+func start_jump() -> void:
+	leaping = hero.uses_shared_gait and hero.has_clip(&"Leap") and velocity.length()>3.0
+	jump_windup = RUN_JUMP_WINDUP if leaping else JUMP_WINDUP
+	if leaping: stop_social()
+	# O primeiro quadro do clip ja e a flexao: chega nele antes de empurrar.
+	elif hero.uses_shared_gait: animate_action(&"Jump",JUMP_WINDUP+0.30,0.35,JUMP_WINDUP)
+	else: animate_action(&"Jump",0.78,1.25)
+
+func _tick_jump(dt: float) -> void:
+	if swimming or respawn_time>0: leaping = false
+	if jump_windup<=0.0: return
+	if not grounded or swimming or respawn_time>0:
+		jump_windup = 0.0
+		return
+	jump_windup -= dt
+	if jump_windup>0.0: return
+	jump_windup = 0.0
+	grounded = false
+	vy = JUMP_SPEED
+	if leaping:
+		action_time = 0.0
+		hero.play(&"Leap",0.14,1.0)
+	elif hero.uses_shared_gait:
+		action_time = 0.28
+		hero.anim.speed_scale = 1.25
+
 func move_hero(dt):
+	_tick_jump(dt)
 	var typing := get_viewport().gui_get_focus_owner() is LineEdit or (is_instance_valid(discard_dialog) and discard_dialog.visible)
 	var side = 0 if typing else int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A))
 	var forward = 0 if typing else int(Input.is_key_pressed(KEY_W))-int(Input.is_key_pressed(KEY_S))
@@ -2931,12 +2964,24 @@ func move_hero(dt):
 	if hero.uses_reference_gait:
 		hero.set_look_twist(wrapf(face-hero.rotation.y,-PI,PI))
 	if hero.uses_shared_gait and landed:
-		animate_action(&"Land",0.25,1.5)
+		var was_leaping := leaping
+		leaping = false
+		# Quem segue correndo absorve o pouso na propria passada, em vez de
+		# deslizar agachado; parado, usa a absorcao completa.
+		if (forward!=0 or side!=0) and velocity.length()>1.5 and casting_slot<0:
+			action_time = 0.0
+			var ground_clip := hero.fitted_gait(locomotion_clip(velocity.length()/hero.HEAVY_MOVE_MULTIPLIER if hero.heavy_gait else velocity.length(),side,forward),velocity.length())
+			var phase: float = hero.LEAP_LANDING if was_leaping else 0.0
+			hero.play(ground_clip,0.16,clampf(velocity.length()/hero.ref_speed(ground_clip),0.65,hero.max_gait_rate()),phase*hero.anim.get_animation(hero._names[ground_clip]).length)
+			return
+		animate_action(&"Land",0.32,1.5)
 		return
+	# Sair andando interrompe a absorcao do pouso.
+	if hero.current==&"Land" and action_time>0 and (forward!=0 or side!=0): action_time = 0.0
 	if loot_source!=null: return
 	if action_time<=0:
 		if hero.uses_shared_gait and not grounded and hero.has_clip(&"Fall"):
-			hero.play(&"Fall",0.1)
+			hero.play(&"Leap" if leaping else &"Fall",0.12)
 			return
 		var speed_now = dist_step/maxf(0.0001,dt)
 		if social_clip != &"":
@@ -2952,7 +2997,8 @@ func move_hero(dt):
 				hero.play(combat_stance() if combat_target != null and combat_time > 0 and grounded else &"Idle",0.17)
 		else:
 			var clip := locomotion_clip(speed_now/hero.HEAVY_MOVE_MULTIPLIER if hero.heavy_gait else speed_now,side,forward)
-			var rate = clampf(speed_now/hero.ref_speed(clip),0.45 if hero.uses_fox and not hero.uses_shared_gait else 0.65,2.4 if hero.uses_fox and not hero.uses_shared_gait else 1.65)
+			if hero.uses_shared_gait: clip = hero.fitted_gait(clip,speed_now)
+			var rate = clampf(speed_now/hero.ref_speed(clip),0.45 if hero.uses_fox and not hero.uses_shared_gait else 0.65,2.4 if hero.uses_fox and not hero.uses_shared_gait else hero.max_gait_rate())
 			hero.play(clip,0.18,rate)
 
 func _reset_swimming() -> void:
