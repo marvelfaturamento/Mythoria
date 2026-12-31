@@ -10,10 +10,12 @@ func run() -> void:
 		push_error("Kitsune importado não foi carregado")
 		quit(1)
 		return
-	if absf(m.model_height - 1.75) > 0.02 or m.skeleton.get_bone_count() != 65:
+	if absf(m.model_height - 1.75) > 0.02 or m.skeleton.get_bone_count() != 65+6:
 		push_error("Altura ou esqueleto inesperado")
 		quit(1)
 		return
+	# 65 ossos do rig original e a cadeia de seis segmentos do tail_rig.
+	assert(m.skeleton.has_node("TailMotion"))
 	assert(m.uses_fox and m.uses_shared_gait)
 	assert(absf(sole_height(m)) < 0.02, "Pés fora do piso na pose Idle")
 	for state in [&"Idle", &"Walk", &"Run", &"Jump", &"Attack_Punch"]:

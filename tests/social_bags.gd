@@ -27,8 +27,8 @@ func run():
 	assert(game.bag_used()==2)
 	game.open_bag_slot(1)
 	await process_frame
-	var bag = game.item_window
-	assert(bag.name=="Backpack" and bag.slots.size()==16)
+	var bag = game.bag_window
+	assert(is_instance_valid(bag) and bag.slots.size()==16)
 	assert(bag.gold_label.text=="47 gold")
 	assert(bag.slots[0].icon!=null and bag.slots[1].icon!=null)
 	assert(bag.slots[0].get_child(0).text=="3")

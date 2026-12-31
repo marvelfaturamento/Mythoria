@@ -44,6 +44,12 @@ wind_speed={
 }
 
 
+[filesystem]
+
+; Sem o Blender configurado no editor, um .blend aborta a importacao inteira
+; e o Godot ainda responde sucesso. O jogo usa apenas GLB.
+import/blender/enabled=false
+
 [gui]
 
 timers/tooltip_delay_sec=0.01
