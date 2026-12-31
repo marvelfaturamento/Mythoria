@@ -197,6 +197,11 @@ func setup(race_id: String, sex: String) -> bool:
 		clearance.name="HandHipClearance"
 		if clearance.install(skeleton,model_mesh,model_height):skeleton.add_child(clearance)
 		else:clearance.free()
+	if female_profile and uses_custom_art and race_id == "velyriano":
+		var axilla := preload("res://scripts/characters/axilla_corrective.gd").new()
+		axilla.name = "AxillaCorrective"
+		if axilla.install(skeleton,model_mesh): skeleton.add_child(axilla)
+		else: axilla.free()
 	anim.animation_finished.connect(_on_finished)
 	play(&"Idle", 0.0)
 	anim.advance(0.0)

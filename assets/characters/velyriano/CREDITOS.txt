@@ -21,3 +21,8 @@ O arquivo original foi preservado. Esta é uma versão otimizada para o jogo:
   separados pela conectividade real do braço e tronco na axila.
   A rotação do casco e dedos durante locomoção foi limitada no eixo
   lateral e de torção, preservando a flexão longitudinal moderada.
+- V32: corretivos de pose independentes Axila_E e Axila_D, esculpidos
+  com os braços elevados e convertidos de volta ao espaço de skinning.
+  Suavização localizada das costuras e normais na junção braço/tronco;
+  geometria em repouso, triângulos, UVs, pesos e esqueleto preservados.
+  Cada alvo é ativado pela abertura real do braço relativa ao tórax.

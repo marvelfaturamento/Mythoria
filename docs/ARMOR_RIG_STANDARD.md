@@ -158,3 +158,18 @@ os testes da Velyriana verificam os limites de rotação dos cascos e
 dos dedos, bem como a separação das faixas. Poses de braços elevados
 foram renderizadas isoladamente. Armaduras equipadas e transições
 completas de gameplay ainda requerem teste visual.
+
+## Correção de axila em pose (Velyriana)
+
+Quando a malha original liga braço e tronco abaixo da cavidade anatômica,
+reposicionar a ombreira ou alterar apenas a rotação não resolve o vinco.
+Na Velyriana, dois alvos de morph (`Axila_E`, `Axila_D`) restauram a
+transição do deltoide para a axila, com correção de posição e normal.
+O modificador `axilla_corrective.gd` mede a abertura de cada braço relativa
+ao tórax; o corretivo é zero com o braço abaixado e cresce suavemente.
+Não recortar a superfície da axila nem modificar a animação ou o bind para
+esse fim. Os vértices de costuras coincidentes conservam o mesmo deslocamento.
+As armaduras continuam usando os centros articulares existentes.
+Para outras anatomias, calibrar os alvos na malha própria antes de ativar.
+
+Teste: `godot --headless --path . --script tests/velyriano_axilla.gd`.
