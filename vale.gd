@@ -5,6 +5,7 @@ const WorldIcons := preload("res://scripts/ui/world_icons.gd")
 const Backpack := preload("res://scripts/ui/backpack.gd")
 const Skills := preload("res://scripts/combat/class_skills.gd")
 const Timing := preload("res://scripts/combat/action_timing.gd")
+const SaveStore := preload("res://scripts/save_store.gd")
 const ClassVFX := preload("res://scripts/effects/class_vfx.gd")
 const MagicFX := preload("res://scripts/effects/magic_fx.gd")
 const ItemCatalog := preload("res://scripts/characters/item_catalog.gd")
@@ -2028,13 +2029,12 @@ func make_bag_icon(owned: bool) -> Texture2D:
 	return ImageTexture.create_from_image(img)
 
 func load_inventory():
-	var identity := "%s|%s|%s|%s"%[str(nick).strip_edges().to_lower(),race,sex,selected_class]
 	supply_quest_stage = 0
 	city_quest_stage = 0
 	city_quest_kills = 0
-	inventory_save_path = "user://inventory_"+identity.sha256_text()+".cfg"
-	var cfg := ConfigFile.new()
-	if cfg.load(inventory_save_path)!=OK:
+	inventory_save_path = SaveStore.character_path(nick,RaceDB.order[race],sex,CLASSES[selected_class])
+	var cfg := SaveStore.read(inventory_save_path)
+	if cfg==null:
 		if selected_class==3:
 			equipped_items["Arma à distância"]=ItemCatalog.enrich({"name":"Arco de aprendiz","kind":"equip","slot":"Arma à distância","class":3,"power":2,"rarity":1,"price":4,"icon_key":"bow"})
 		return
@@ -2070,7 +2070,7 @@ func save_inventory():
 	cfg.set_value("progress","quest_stage",city_quest_stage)
 	cfg.set_value("progress","supply_stage",supply_quest_stage)
 	cfg.set_value("progress","quest_kills",city_quest_kills)
-	if cfg.save(inventory_save_path)!=OK: push_warning("Falha ao salvar inventário")
+	if SaveStore.write(inventory_save_path,cfg)!=OK: push_warning("Falha ao salvar inventário")
 
 func refresh_bags():
 	save_inventory()
