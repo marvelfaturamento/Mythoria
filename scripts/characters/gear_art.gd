@@ -165,7 +165,8 @@ static func suit_uv(slot:String,region:String,p:Vector3,hips:Vector3,d:Dictionar
 	var knee:Vector3=limits[side+"LowerLeg"]
 	var t:float=clampf((hips.y-p.y)/maxf(d.height*0.1,hips.y-foot.y),0.0,1.0)
 	var axis:float=lerpf(hips.x+(knee.x-hips.x)*0.92,foot.x,t)
-	var q:float=0.5+(p.x-axis)/(d.height*0.165)
+	# Espelhado entre as pernas: na costura central os dois lados se encontram.
+	var q:float=0.5+(p.x-axis)*signf(foot.x-hips.x)/(d.height*0.165)
 	if front<-0.05:return Vector2(clampf(q,0.002,0.998),0.002)
 	return Vector2(clampf(q,0.002,0.998),clampf(t,0.002,0.998))
 
