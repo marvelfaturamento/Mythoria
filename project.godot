@@ -53,3 +53,10 @@ import/blender/enabled=false
 [gui]
 
 timers/tooltip_delay_sec=0.01
+
+[shader_globals]
+
+scenery_hero={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}

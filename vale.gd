@@ -10,6 +10,7 @@ const ClassVFX := preload("res://scripts/effects/class_vfx.gd")
 const CombatFX := preload("res://scripts/effects/combat_fx.gd")
 const WeaponTrail := preload("res://scripts/effects/weapon_trail.gd")
 const Legendaries := preload("res://scripts/combat/legendaries.gd")
+const Scenery := preload("res://scripts/maps/scenery.gd")
 const MagicFX := preload("res://scripts/effects/magic_fx.gd")
 const ItemCatalog := preload("res://scripts/characters/item_catalog.gd")
 const EquipmentPanel := preload("res://scripts/ui/equipment_panel.gd")
@@ -141,6 +142,7 @@ var leaping := false
 const BREATH_MAX := 30.0
 var swimming := false
 var underwater := false
+var scenery: Node3D
 var wade_distance := 0.0
 var swim_ripple := 0.0
 var camera_shake := 0.0
@@ -501,6 +503,7 @@ func world():
 	if forest:
 		world_expansion = preload("res://scripts/maps/world_expansion.gd").new()
 		if not world_expansion.setup(self,forest): world_expansion = null
+		build_scenery()
 	build_mining_gallery()
 	build_herbs()
 	var initial_index := 0
@@ -561,6 +564,18 @@ func _dry_spawn(p: Vector3) -> Vector3:
 				q.y = land_height(q.x,q.z)
 				return q
 	return p
+
+# Calcada, plantas, borboletas e luz da floresta.
+func build_scenery() -> void:
+	Scenery.atmosphere(get_viewport().world_3d.environment,sun)
+	var routes: Array = []
+	if world_expansion:
+		routes.append([world_expansion.approach,3.2])
+		routes.append([world_expansion.highway,4.2])
+		for center in world_expansion.centers:
+			routes.append([PackedVector2Array([center+Vector2(0,-25),center,center+Vector2(0,25)]),3.0])
+	scenery = Scenery.new()
+	scenery.setup(self,land_height,func(p: Vector2) -> float: return forest.river.depth_at(p) if forest and forest.river else 0.0,routes)
 
 func build_regional_encounters():
 	var regions = preload("res://scripts/maps/expansion_regions.gd")
@@ -2927,6 +2942,7 @@ func _process(dt):
 	if menu or not hero: return
 	_tick_performance(dt)
 	if forest and forest.river: forest.river.tick(dt,hero.position)
+	if scenery: scenery.tick(dt,hero.global_position)
 	refresh_mining_deposits()
 	for resident in residents: Routine.tick(self,resident,minf(dt,0.05))
 	if is_instance_valid(item_window) and item_mode!="bag" and (_cast_moving() and not (get_viewport().gui_get_focus_owner() is LineEdit)):
@@ -2943,11 +2959,11 @@ func _process(dt):
 	if rain.emitting: rain.position = hero.position+Vector3.UP*10
 	if not is_equal_approx(last_clouds,clouds):
 		last_clouds = clouds
-		sun.light_energy = 0.66-clouds*0.49
+		sun.light_energy = (1.30 if scenery else 0.66)*(1.0-clouds*0.74)
 		var env = get_viewport().world_3d.environment
-		env.fog_density = 0.006+clouds*0.036
+		env.fog_density = (0.0022 if scenery else 0.006)+clouds*0.030
 		env.fog_light_color = Color("adceda").lerp(Color("536078"),clouds)
-		env.ambient_light_energy = 0.44-clouds*0.17
+		env.ambient_light_energy = (0.62 if scenery else 0.44)-clouds*0.17
 	for i in 4: cd[i]=maxf(0,cd[i]-dt)
 	fury_time = maxf(0,fury_time-dt)
 	ward_time = maxf(0,ward_time-dt)
