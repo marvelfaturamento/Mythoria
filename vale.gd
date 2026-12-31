@@ -10,6 +10,8 @@ const ClassVFX := preload("res://scripts/effects/class_vfx.gd")
 const CombatFX := preload("res://scripts/effects/combat_fx.gd")
 const WeaponTrail := preload("res://scripts/effects/weapon_trail.gd")
 const Legendaries := preload("res://scripts/combat/legendaries.gd")
+const HomeBuilder := preload("res://scripts/maps/city/house.gd")
+const StoneCity := preload("res://scripts/maps/city/stone_city.gd")
 const Scenery := preload("res://scripts/maps/scenery.gd")
 const MagicFX := preload("res://scripts/effects/magic_fx.gd")
 const ItemCatalog := preload("res://scripts/characters/item_catalog.gd")
@@ -143,6 +145,10 @@ const BREATH_MAX := 30.0
 var swimming := false
 var underwater := false
 var scenery: Node3D
+var stone_city: Node3D
+var homes: Array = []
+var home_plots: Array = []
+var homes_check := 0.0
 var wade_distance := 0.0
 var swim_ripple := 0.0
 var camera_shake := 0.0
@@ -565,6 +571,33 @@ func _dry_spawn(p: Vector3) -> Vector3:
 				return q
 	return p
 
+# Mobilia e luzes de dentro so existem para quem esta por perto.
+func register_home(node: Node3D) -> void:
+	node.visible = false
+	homes.append(node)
+
+func _tick_homes(dt: float) -> void:
+	homes_check -= dt
+	if homes_check>0.0: return
+	homes_check = 0.25
+	for node in homes: node.visible = node.global_position.distance_to(hero.global_position)<26.0
+
+# Casa habitavel no terreno: assenta no ponto mais alto da base.
+func build_home(at: Vector2,yaw: float,index: int,parent: Node3D=null) -> Node3D:
+	var top := -INF
+	for x in [-5.5,0.0,5.5]:
+		for z in [-4.5,0.0,4.5]:
+			var q := at+Vector2(x,z).rotated(-yaw)
+			var y: float = forest.height(q.x,q.y) if forest else land_height(q.x,q.y)
+			if is_finite(y): top = maxf(top,y)
+	if not is_finite(top): return null
+	var made := HomeBuilder.build(parent if parent else self,index)
+	made.root.global_position = Vector3(at.x,top,at.y)
+	made.root.rotation.y = yaw
+	register_home(made.inside)
+	home_plots.append([at,yaw])
+	return made.root
+
 # Calcada, plantas, borboletas e luz da floresta.
 func build_scenery() -> void:
 	Scenery.atmosphere(get_viewport().world_3d.environment,sun)
@@ -574,8 +607,22 @@ func build_scenery() -> void:
 		routes.append([world_expansion.highway,4.2])
 		for center in world_expansion.centers:
 			routes.append([PackedVector2Array([center+Vector2(0,-25),center,center+Vector2(0,25)]),3.0])
+		routes.append([PackedVector2Array(StoneCity.ROAD),5.0])
+		for side in [-1.0,1.0]:
+			routes.append([PackedVector2Array([StoneCity.CENTER+Vector2(side*2,8),StoneCity.CENTER+Vector2(side*27,7),StoneCity.CENTER+Vector2(side*27,-13)]),3.0])
+			routes.append([PackedVector2Array([StoneCity.CENTER+Vector2(side*2,21.5),StoneCity.CENTER+Vector2(side*22,21),StoneCity.CENTER+Vector2(side*22,36)]),2.6])
+		routes.append([PackedVector2Array([StoneCity.CENTER+Vector2(0,2),StoneCity.CENTER+Vector2(0,-3),StoneCity.CENTER+Vector2(0,-9)]),7.0])
+		for i in 5:
+			routes.append([PackedVector2Array([StoneCity.CENTER+Vector2(-10,-1.0+i*4.4),StoneCity.CENTER+Vector2(10,-1.0+i*4.4)]),4.8])
 	scenery = Scenery.new()
 	scenery.setup(self,land_height,func(p: Vector2) -> float: return forest.river.depth_at(p) if forest and forest.river else 0.0,routes)
+	if world_expansion:
+		stone_city = StoneCity.new()
+		stone_city.setup(self)
+		for h in StoneCity.HOUSES: scenery.block(StoneCity.CENTER+Vector2(h[0],h[1]),Vector2(12,10),h[2])
+		scenery.block(StoneCity.CENTER+Vector2(0,-25.5),Vector2(43,21))
+		scenery.block(StoneCity.CENTER+Vector2(0,8),Vector2(6,6))
+	for plot in home_plots: scenery.block(plot[0],Vector2(12,10),plot[1])
 
 func build_regional_encounters():
 	var regions = preload("res://scripts/maps/expansion_regions.gd")
@@ -812,10 +859,15 @@ func build_regional_settlement():
 		return land_height(x,z)
 	)
 	var center := origin + Vector2(-48,24)
-	for offset in [Vector2(-9,-7),Vector2(9,-7),Vector2(-9,8),Vector2(9,8)]:
+	var plots := [Vector2(-12.5,-8),Vector2(12.5,-8),Vector2(-12.5,9),Vector2(12.5,9)] if forest else [Vector2(-9,-7),Vector2(9,-7),Vector2(-9,8),Vector2(9,8)]
+	for i in plots.size():
+		var offset: Vector2 = plots[i]
 		var p: Vector2 = center + offset
 		var h := land_height(p.x,p.y)
 		if forest and not is_finite(forest.height(p.x,p.y)): continue
+		if forest:
+			build_home(p,PI if offset.y>0 else 0.0,i)
+			continue
 		var house = house_script.new()
 		house.position = Vector3(p.x,h,p.y)
 		house.rotation.y = PI if offset.y > 0 else 0.0
@@ -823,11 +875,6 @@ func build_regional_settlement():
 		for body in house.find_children("*","StaticBody3D",true,false):
 			body.collision_layer = 2
 	if forest:
-		for spec in [["Avonmere_House_II.glb",Vector2(19,-4),5.8],["Wolfhold_Barracks_II.glb",Vector2(-18,18),7.0],["Granite_Legion_Watchtower_III.glb",Vector2(17,-15),8.0]]:
-			var point: Vector2 = center+spec[1]
-			var y := forest.height(point.x,point.y)
-			if is_finite(y):
-				ExpansionAssets.spawn(self,"buildings",spec[0],Vector3(point.x,y,point.y),spec[2],0.0,true)
 		# Decorate existing village without replacing its traversable buildings.
 		for spec in [["Barrel.gltf",Vector2(-4,4)],["Crate_Wooden.gltf",Vector2(4,4)],["Bench.gltf",Vector2(5,-4)],["Barrel_Apples.gltf",Vector2(-5,5)]]:
 			var point: Vector2=center+spec[1]
@@ -2943,6 +2990,7 @@ func _process(dt):
 	_tick_performance(dt)
 	if forest and forest.river: forest.river.tick(dt,hero.position)
 	if scenery: scenery.tick(dt,hero.global_position)
+	_tick_homes(dt)
 	refresh_mining_deposits()
 	for resident in residents: Routine.tick(self,resident,minf(dt,0.05))
 	if is_instance_valid(item_window) and item_mode!="bag" and (_cast_moving() and not (get_viewport().gui_get_focus_owner() is LineEdit)):

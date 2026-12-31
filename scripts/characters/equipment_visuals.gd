@@ -7,6 +7,7 @@ const Forge = preload("res://scripts/characters/forged_weapons.gd")
 const Catalog = preload("res://scripts/characters/item_catalog.gd")
 const Occlusion = preload("res://scripts/characters/armor_occlusion.gd")
 const CapeMotion = preload("res://scripts/characters/cape_motion.gd")
+const Fist = preload("res://scripts/characters/fist.gd")
 const Grip = preload("res://scripts/characters/hand_grip.gd")
 const Shapes = preload("res://scripts/characters/armor_shapes.gd")
 const SkinWear = preload("res://scripts/characters/skin_wear.gd")
@@ -745,6 +746,15 @@ static func grip_center(rig:Skeleton3D,side:String,data:Array,height:float)->Vec
 	# Keep the grasp close to the base of the fingers rather than the tips.
 	return wrist.lerp(center,0.68)
 
+static func _fists(rig:Skeleton3D)->Dictionary:
+	for n in rig.find_children("*","MeshInstance3D",true,false):
+		if n.has_meta("fists"):return n.get_meta("fists")
+	var parent:=rig.get_parent()
+	if parent:
+		for n in parent.find_children("*","MeshInstance3D",true,false):
+			if n.has_meta("fists"):return n.get_meta("fists")
+	return {}
+
 static func weapon(rig:Skeleton3D,group:Node3D,slot:String,item:Dictionary,data:Array=[],race:String="")->Node3D:
 	var key:=Catalog.weapon_key(item)
 	var side:="Left" if slot!="Arma principal" else "Right"
@@ -772,7 +782,11 @@ static func weapon(rig:Skeleton3D,group:Node3D,slot:String,item:Dictionary,data:
 		center=palm.center
 		shaft=palm.across
 		if shaft.dot(Vector3.UP+forward)<0:shaft=-shaft
-	if race=="minotauro" and key.begins_with("hammer"):
+	var fists:Dictionary=_fists(rig)
+	if not is_shield and fists.has(side):
+		# O cabo passa por dentro dos dedos fechados.
+		center=fists[side].center;shaft=(fists[side].across+Vector3.UP*0.38).normalized()
+	elif race=="minotauro" and key.begins_with("hammer"):
 		# The closed hand has no individual finger bones. Place the grip at
 		# the front of the palm crease, not in the hand's volume centroid.
 		var wrist:=at(rig,side+"Hand",rest.origin)
@@ -784,6 +798,8 @@ static func weapon(rig:Skeleton3D,group:Node3D,slot:String,item:Dictionary,data:
 	var x:=shaft.cross(forward).normalized()
 	if x.length_squared()<0.01:x=Vector3.RIGHT
 	var orientation:=Basis(x,shaft,x.cross(shaft).normalized())
+	# As armas pintadas tem o fio em X: vira o fio para a frente do golpe.
+	if Gear.is_ours(item) and not is_shield:orientation=orientation*Basis(Vector3.UP,-PI*0.5)
 	var amount:=height*0.40 if key.begins_with("hammer") else height*0.48
 	if key.begins_with("staff"):amount=height*0.69
 	elif key.begins_with("bow"):
@@ -896,6 +912,8 @@ static func set_weapons_sheathed(model:Node3D,sheathed:bool)->void:
 		part.set_meta("sheathed",true)
 	var grip:=rig.get_node_or_null("EquipmentGrip")
 	if grip:grip.grip_sides=gripping
+	var actor:MeshInstance3D=model.model_mesh
+	if is_instance_valid(actor) and actor.has_meta("fists"):Fist.close(actor,gripping)
 
 # Relax the carried sword to point forward/down rather than into the head.
 # Always preserve the actual handle pivot; attacks keep their authored pose.

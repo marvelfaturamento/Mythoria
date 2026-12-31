@@ -5,6 +5,8 @@ const NewWorld = preload("res://scripts/maps/new_world.gd")
 const Assets = preload("res://scripts/maps/expansion_assets.gd")
 const Collision = preload("res://scripts/world_collision.gd")
 const Roads = preload("res://scripts/maps/region_roads.gd")
+const Masonry = preload("res://scripts/maps/city/masonry.gd")
+const StoneCity = preload("res://scripts/maps/city/stone_city.gd")
 const CITY_A := Vector2(365,184)
 const CITY_B := Vector2(670,144)
 const CROSSING := Vector2(255,184)
@@ -83,6 +85,7 @@ func setup(game: Node3D, map) -> bool:
 	_scenery()
 	_spawn_encounters()
 	_sign(Vector2(270,178),"Vila de Cedro  →")
+	_sign(Vector2(361,158),"Cidade de Pedra  ↑")
 	_sign(Vector2(425,175),"Passo das Montanhas  →")
 	_sign(Vector2(598,139),"Fortaleza de Ferro  →")
 	if before.size()>1: _sign(before[mini(3,before.size()-1)]+Vector2(2,2),"Estrada do Leste  →")
@@ -101,10 +104,13 @@ func _height(x:float,z:float)->float:
 		h=lerpf(h,20.0 if c==CITY_A else 22.0,1.0-smoothstep(33.0,49.0,p.distance_to(c)))
 	for c in [NewWorld.CITY,NewWorld.SANCTUARY]:
 		h=lerpf(h,22.0,1.0-smoothstep(25.0,40.0,p.distance_to(c)))
+	# Plato da cidade de pedra, ao norte da Vila de Cedro.
+	h=lerpf(h,StoneCity.LEVEL-0.05,1.0-smoothstep(56.0,74.0,p.distance_to(StoneCity.CENTER)))
 	# Flatten the valley floor of the mountain road without flattening peaks.
 	var d:=_distance_to_route(p,PackedVector2Array(HIGHWAY))
 	var road_h:=20.0+2.0*smoothstep(400.0,620.0,x)
-	return lerpf(h,road_h,1.0-smoothstep(4.0,17.0,d))
+	h=lerpf(h,road_h,1.0-smoothstep(4.0,17.0,d))
+	return h
 
 func _distance_to_route(p:Vector2, route:PackedVector2Array)->float:
 	var d:=INF
@@ -184,24 +190,18 @@ func _town(center:Vector2,label:String,fort:bool):
 	parent.add_child(town)
 	towns.append(town)
 	# Buildings occupy dedicated blocks, away from the cross-shaped main roads.
-	var layout=[Vector2(-17,-15),Vector2(17,-15),Vector2(-17,15),Vector2(17,15),Vector2(-27,-22),Vector2(27,-22),Vector2(-27,22),Vector2(27,22)]
+	var layout=[Vector2(-15.5,-15),Vector2(15.5,-15),Vector2(-15.5,15),Vector2(15.5,15),Vector2(-27.2,-18),Vector2(27.2,-18),Vector2(-27.2,18),Vector2(27.2,18)]
 	for i in range(layout.size()):
 		var p:Vector2=center+layout[i]
-		var id:="Avonmere_House_II.glb"
-		var h:=5.8
-		if i==0 or i==3: id="Wolfhold_Barracks_II.glb";h=7.4
-		if fort and i in [4,5]: id="Granite_Legion_Watchtower_III.glb";h=9.5
-		var model:=Assets.spawn(town,"buildings",id,_ground(p),h,PI if layout[i].y>0 else 0.0,true)
-		if not model:
-			var house=load("res://scripts/medieval_house.gd").new()
-			house.position=_ground(p)
-			town.add_child(house)
-			for body in house.find_children("*","StaticBody3D",true,false): body.collision_layer=2
+		parent.build_home(p,PI if layout[i].y>0 else 0.0,i+(3 if fort else 0),town)
 	# Gate towers with open passage (main east-west route).
 	for sign_x in [-1,1]:
 		for sign_z in [-1,1]:
 			var p:=center+Vector2(sign_x*34,sign_z*7)
-			Assets.spawn(town,"buildings","Granite_Legion_Watchtower_III.glb",_ground(p),8.5,0.0,true)
+			var m:=Masonry.new()
+			m.tower(Vector3(0,-0.6,0),2.4,10.5,4.6 if sign_z>0 else 0.0)
+			var tower:=m.finish(town,"TorreDoPortao")
+			tower.global_position=_ground(p)
 	if fort:
 		# Perimeter walls with open gates in the middle of each side.
 		for side in [-1,1]:
@@ -282,7 +282,7 @@ func _scenery():
 	for i in range(180):
 		var p:=Vector2(rng.randf_range(285,748),rng.randf_range(10,245))
 		if _distance_to_route(p,highway)<10.0: continue
-		if p.distance_to(CITY_A)<50 or p.distance_to(CITY_B)<50 or p.distance_to(NewWorld.CITY)<43 or p.distance_to(NewWorld.SANCTUARY)<34: continue
+		if p.distance_to(CITY_A)<50 or p.distance_to(StoneCity.CENTER)<62 or p.distance_to(CITY_B)<50 or p.distance_to(NewWorld.CITY)<43 or p.distance_to(NewWorld.SANCTUARY)<34: continue
 		var id:="Pine_%d.gltf"%rng.randi_range(1,5) if p.x>435 and p.x<565 else "CommonTree_%d.gltf"%rng.randi_range(1,5)
 		Assets.spawn(parent,"nature",id,_ground(p),rng.randf_range(4.0,8.5),rng.randf_range(0,TAU))
 	for i in range(55):

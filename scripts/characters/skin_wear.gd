@@ -283,8 +283,11 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 				shifted_shapes=[]
 				for shape in shapes:
 					var sh:Array=shape.duplicate()
-					var sv:PackedVector3Array=shape[Mesh.ARRAY_VERTEX]
-					for v in indices:sv[v]=shape[Mesh.ARRAY_VERTEX][v]+tailored.vertices[v]-arrays[Mesh.ARRAY_VERTEX][v]
+					# Copia: o vetor original e compartilhado, e cada vertice aparece em
+					# varios triangulos. Somar nele acumulava o ajuste e rasgava a roupa.
+					var before:PackedVector3Array=shape[Mesh.ARRAY_VERTEX]
+					var sv:=before.duplicate()
+					for v in indices:sv[v]=before[v]+tailored.vertices[v]-arrays[Mesh.ARRAY_VERTEX][v]
 					sh[Mesh.ARRAY_VERTEX]=sv;shifted_shapes.append(sh)
 			var packed:=compact(assigned,shifted_shapes,indices)
 			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,packed.arrays,packed.shapes,{},flags)

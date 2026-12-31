@@ -220,6 +220,7 @@ func setup(race_id: String, sex: String) -> bool:
 		axilla.name = "AxillaCorrective"
 		if axilla.install(skeleton,model_mesh): skeleton.add_child(axilla)
 		else: axilla.free()
+	if uses_custom_art or uses_marrow: preload("res://scripts/characters/fist.gd").install(skeleton,model_mesh)
 	anim.animation_finished.connect(_on_finished)
 	play(&"Idle", 0.0)
 	anim.advance(0.0)

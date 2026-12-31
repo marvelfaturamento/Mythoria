@@ -6,6 +6,7 @@ const FOLIAGE:=preload("res://scripts/maps/foliage.gdshader")
 const STONE:=preload("res://scripts/maps/stone.gdshader")
 const BUTTERFLY:=preload("res://scripts/maps/butterfly.gdshader")
 const CHUNK:=16.0
+const LOD:=19.0
 const RANGE:=3
 const KEEP:=4
 const PETALS:=[Color("f4f1ff"),Color("ffd24a"),Color("e4589a"),Color("7d8cf5"),Color("ff8a4c")]
@@ -27,7 +28,7 @@ func setup(parent:Node3D,height_at:Callable,water_depth:Callable,routes:Array)->
 	name="Scenery";parent.add_child(self)
 	height=height_at;water=water_depth
 	for route in routes:_pave(route[0],route[1])
-	_kind([Shapes.tuft(0,26,0.34,0.30,0.017),Shapes.tuft(1,22,0.46,0.27,0.018)],_green("33501a","a9c04a",0.11),6.5,"grass")
+	_kind([Shapes.tuft(0,26,0.34,0.30,0.017),Shapes.tuft(1,22,0.46,0.27,0.018)],_green("33501a","a9c04a",0.11),6.5,"grass",[Shapes.tuft(0,9,0.36,0.32,0.046,true),Shapes.tuft(1,8,0.46,0.30,0.048,true)])
 	_kind([Shapes.tuft(2,18,0.62,0.22,0.020)],_green("3a4d1c","c9c05c",0.17),0.55,"tall")
 	_kind([Shapes.fern(0),Shapes.fern(1)],_green("2a4d20","84b24a",0.05),0.20,"shade")
 	_kind([Shapes.flower(0,5,0.34),Shapes.flower(1,7,0.28)],_green("24421a","6f9c3c",0.09),0.75,"flower")
@@ -45,15 +46,15 @@ func _rock()->ShaderMaterial:
 	for path in ["res://env models/rocks/texture/rock 2 base.jpg","res://terrain mat/ground text/path-packed_albedo_height.png"]:
 		if ResourceLoader.exists(path):mat.set_shader_parameter("rock",load(path));break
 	return mat
-func _kind(meshes:Array,mat:Material,density:float,rule:String)->void:
-	for mesh in meshes:mesh.surface_set_material(0,mat)
-	kinds.append({"meshes":meshes,"density":density/meshes.size(),"rule":rule})
+func _kind(meshes:Array,mat:Material,density:float,rule:String,far:Array=[])->void:
+	for mesh in meshes+far:mesh.surface_set_material(0,mat)
+	kinds.append({"meshes":meshes,"density":density/meshes.size(),"rule":rule,"far":far})
 
 ## Pedras em fiadas desencontradas ao longo da estrada; a borda se desfaz na terra.
 func _pave(route:PackedVector2Array,width:float)->void:
 	if route.size()<2:return
 	var rng:=RandomNumberGenerator.new();rng.seed=int(route[0].x*31+route[-1].y*17)
-	var step:=0.47;var travelled:=0.0;var row:=0
+	var step:=0.43;var travelled:=0.0;var row:=0
 	for i in route.size()-1:
 		var a:=route[i];var b:=route[i+1];var length:=a.distance_to(b)
 		if length<0.01:continue
@@ -61,16 +62,20 @@ func _pave(route:PackedVector2Array,width:float)->void:
 		while travelled<length:
 			var t:=travelled/length
 			var dir:=(before.lerp(ahead,0.5+t) if t<0.5 else ahead.lerp(after,t-0.5)).normalized()
-			var side:=Vector2(-dir.y,dir.x);var center:=a.lerp(b,t);var n:=int(width/0.50)
+			var side:=Vector2(-dir.y,dir.x);var center:=a.lerp(b,t);var n:=int(width/0.46)
 			_mark(center,width*0.5+0.35)
 			for k in n:
 				var u:=(k+0.5+(0.5 if row%2 else 0.0))/n*2.0-1.0
 				var edge:=absf(u)
-				if edge>1.05 or (edge>0.78 and rng.randf()<(edge-0.70)*1.9):continue
+				if edge>1.05 or (edge>0.88 and rng.randf()<(edge-0.80)*1.8):continue
 				var p:=center+side*u*width*0.5+Vector2(rng.randf_range(-0.05,0.05),rng.randf_range(-0.05,0.05))
 				var cell:=Vector2i((p/CHUNK).floor())
 				if not stone_cells.has(cell):stone_cells[cell]=[]
 				stone_cells[cell].append([p,atan2(dir.x,dir.y)+rng.randf_range(-0.10,0.10)+(PI if rng.randf()<0.5 else 0.0),rng.randf_range(0.88,1.06)*(1.0-0.16*edge),rng.randi()%5,rng.randf(),rng.randf()])
+				# Pedrinhas nos encontros: fecham o vao e escondem a terra.
+				for extra in 2:
+					var gap:=p+dir*step*(0.5 if extra else 0.0)+side*(0.23 if extra==0 else rng.randf_range(-0.12,0.12))
+					stone_cells[cell].append([gap,rng.randf()*TAU,rng.randf_range(0.46,0.60)*(1.0-0.12*edge),rng.randi()%5,rng.randf()*0.7,rng.randf(),-0.035])
 			travelled+=step;row+=1
 		travelled-=length
 
@@ -80,6 +85,13 @@ func _mark(p:Vector2,radius:float)->void:
 		for y in range(-r,r+1):
 			var c:=Vector2i(roundi(p.x)+x,roundi(p.y)+y);var d:=Vector2(c).distance_to(p)
 			if d<=radius+0.5:road_cells[c]=minf(float(road_cells.get(c,99.0)),d/radius)
+## Area construida: nada nasce dentro dela.
+func block(center:Vector2,size:Vector2,yaw:=0.0)->void:
+	var r:=ceili(size.length()*0.5)
+	for x in range(-r,r+1):
+		for y in range(-r,r+1):
+			var c:=Vector2i(roundi(center.x)+x,roundi(center.y)+y);var q:=(Vector2(c)-center).rotated(yaw)
+			if absf(q.x)<=size.x*0.5+0.4 and absf(q.y)<=size.y*0.5+0.4:road_cells[c]=0.0
 func on_road(p:Vector2)->bool:return float(road_cells.get(Vector2i(p.round()),99.0))<0.95
 
 func tick(dt:float,hero:Vector3)->void:
@@ -104,7 +116,8 @@ func _build(cell:Vector2i)->Node3D:
 	var origin:=Vector2(cell)*CHUNK
 	node.position=Vector3(origin.x,0,origin.y)
 	for kind in kinds:
-		for mesh in kind.meshes:
+		for m in kind.meshes.size():
+			var mesh:Mesh=kind.meshes[m]
 			var list:Array=[];var custom:Array=[]
 			for i in int(CHUNK*CHUNK*float(kind.density)*quality):
 				var p:=origin+Vector2(rng.randf(),rng.randf())*CHUNK
@@ -120,14 +133,17 @@ func _build(cell:Vector2i)->Node3D:
 				# Canteiros: a cor da flor muda devagar pelo mapa.
 				var tone:Color=PETALS[int(absf(sin(p.x*0.09)+cos(p.y*0.07)+roll*0.35)*2.3)%PETALS.size()]
 				custom.append(Color(roll if kind.rule!="pebble" else float(pick%100)/100.0,tone.r,tone.g,tone.b))
-			_place(node,mesh,list,custom,false)
+			if kind.far.is_empty():_place(node,mesh,list,custom,false)
+			else:
+				_place(node,mesh,list,custom,false,0.0,LOD)
+				_place(node,kind.far[m],list,custom,false,LOD,0.0)
 	var stones:Array=[[],[],[],[],[]];var tones:Array=[[],[],[],[],[]]
 	for s in stone_cells.get(cell,[]):
 		var y:float=height.call(s[0].x,s[0].y)
 		if not is_finite(y) or float(water.call(s[0]))>0.0:continue
 		var up:=_normal(s[0],y)
 		if up.y<0.74:continue
-		stones[s[3]].append(Transform3D((Basis(Quaternion(Vector3.UP,up))*Basis(Vector3.UP,s[1])).scaled(Vector3(0.63,0.85,0.58)*s[2]),Vector3(s[0].x-origin.x,y-0.012,s[0].y-origin.y)))
+		stones[s[3]].append(Transform3D((Basis(Quaternion(Vector3.UP,up))*Basis(Vector3.UP,s[1])).scaled(Vector3(0.66,0.85,0.62)*s[2]),Vector3(s[0].x-origin.x,y-0.012+(float(s[6]) if s.size()>6 else 0.0),s[0].y-origin.y)))
 		tones[s[3]].append(Color(s[4],s[5],0,0))
 	for i in 5:_place(node,_cobbles()[i],stones[i],tones[i],false)
 	return node
@@ -140,11 +156,11 @@ func _cobbles()->Array:
 			var mesh:=Shapes.cobble(i);mesh.surface_set_material(0,mat);cobble_meshes.append(mesh)
 	return cobble_meshes
 
-func _place(node:Node3D,mesh:Mesh,list:Array,custom:Array,shadow:bool)->void:
+func _place(node:Node3D,mesh:Mesh,list:Array,custom:Array,shadow:bool,from:=0.0,to:=0.0)->void:
 	if list.is_empty():return
 	var mm:=MultiMesh.new();mm.transform_format=MultiMesh.TRANSFORM_3D;mm.use_custom_data=true;mm.mesh=mesh;mm.instance_count=list.size()
 	for i in list.size():mm.set_instance_transform(i,list[i]);mm.set_instance_custom_data(i,custom[i])
-	var n:=MultiMeshInstance3D.new();n.multimesh=mm
+	var n:=MultiMeshInstance3D.new();n.multimesh=mm;n.visibility_range_begin=from;n.visibility_range_end=to
 	n.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.add_child(n)
 

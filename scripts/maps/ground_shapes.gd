@@ -33,7 +33,7 @@ static func cobble(id:int,round_stone:=false)->ArrayMesh:
 	return st.commit()
 
 ## Tufo de laminas curvas; a cor do vertice guarda altura (r) e sorteio (g).
-static func tuft(id:int,blades:int,height:float,spread:float,width:float)->ArrayMesh:
+static func tuft(id:int,blades:int,height:float,spread:float,width:float,far:=false)->ArrayMesh:
 	var rng:=RandomNumberGenerator.new();rng.seed=77+id*13
 	var st:=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES);var n:=0
 	for i in blades:
@@ -47,7 +47,8 @@ static func tuft(id:int,blades:int,height:float,spread:float,width:float)->Array
 			var w:=side*(1.0-t*0.85) if k<3 else Vector3.ZERO
 			for s in ([-1.0,1.0] if k<3 else [0.0]):
 				st.set_normal((Vector3.UP*1.4+lean*0.6).normalized());st.set_color(Color(t,tone,0.0));st.set_uv(Vector2(s*0.5+0.5,t));st.add_vertex(c+w*s)
-		for x in [0,1,2,1,3,2,2,3,4,3,5,4,4,5,6]:st.add_index(n+x)
+		# De longe cada lamina vira um triangulo so.
+		for x in ([0,1,6] if far else [0,1,2,1,3,2,2,3,4,3,5,4,4,5,6]):st.add_index(n+x)
 		n+=7
 	return st.commit()
 
