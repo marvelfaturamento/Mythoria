@@ -112,7 +112,7 @@ static func _frame(m:Masonry,L:float,holes:Array,index:int)->void:
 		elif (i+index)%2:m.beam(Vector3(a,0.2,0.03),Vector3(b,H2-0.2,0.03),0.17,0.12)
 		else:m.beam(Vector3(b,0.2,0.03),Vector3(a,H2-0.2,0.03),0.17,0.12)
 
-const HOLE:=[1.35,4.95,-4.05,-2.75] # vao da escada: x0,x1,z0,z1
+const HOLE:=[0.80,4.95,-4.05,-2.75] # vao da escada: x0,x1,z0,z1
 static func _upper_floor(m:Masonry,y:float)->void:
 	var e:=W*0.5-0.1;var f:=D*0.5-0.1
 	for r in [[-e,HOLE[0],-f,f],[HOLE[0],HOLE[1],HOLE[3],f],[HOLE[0],HOLE[1],-f,HOLE[2]],[HOLE[1],e,-f,f]]:
@@ -127,7 +127,7 @@ static func _upper_floor(m:Masonry,y:float)->void:
 		else:m.box("wood",Vector3(x,y-0.11,0),Vector3(0.20,0.24,D-0.6))
 
 static func _stairs(m:Masonry,base:float,y2:float)->void:
-	var n:=16;var x0:=5.05;var x1:=1.45;var rise:=y2+0.16-base;var z:float=(HOLE[2]+HOLE[3])*0.5
+	var n:=16;var x0:=4.45;var x1:=0.85;var rise:=y2+0.16-base;var z:float=(HOLE[2]+HOLE[3])*0.5
 	for i in n:
 		var t:=float(i)/n;var x:=lerpf(x0,x1,t+0.5/n);var y:=base+rise*float(i+1)/n
 		m.box("floor",Vector3(x,y-0.03,z),Vector3((x0-x1)/n+0.05,0.06,1.22));m.box("wood",Vector3(x+(x0-x1)/n*0.5,y-rise/n*0.5-0.03,z),Vector3(0.04,rise/n,1.18))
@@ -185,7 +185,7 @@ static func _furnish(root:Node3D,base:float,y2:float,hx:float,index:int)->void:
 	_prop(root,"Bucket_Wooden_1",Vector3(4.5,f+0.96,1.1),0.32);_prop(root,"Carrot",Vector3(4.45,f+0.97,1.8),0.07)
 	_prop(root,"Barrel",Vector3(1.75,f,3.6),0.95,0,true);_prop(root,"Barrel_Apples",Vector3(2.65,f,3.7),0.9,0,true);_prop(root,"FarmCrate_Carrot",Vector3(1.75,f,2.75),0.4)
 	for b in [["BookGroup_Medium_1",0.98,1.45],["BookGroup_Medium_2",1.36,1.75],["BookGroup_Medium_3",0.60,1.70],["BookGroup_Small_1",1.36,1.35]]:_prop(root,b[0],Vector3(-4.88,f+b[1],b[2]),0.26,PI*0.5)
-	_prop(root,"Banner_2_Cloth",Vector3(0.93,f+0.95,-3.0),1.7,-PI*0.5);_prop(root,"Cabinet",Vector3(2.4,f,-0.2),1.95,PI*0.5 if false else 0.0,true)
+	_prop(root,"Banner_2_Cloth",Vector3(0.93,f+0.95,-1.0),1.7,-PI*0.5);_prop(root,"Cabinet",Vector3(1.50,f,-0.85),1.95,PI*0.5,true)
 	_prop(root,"Pot_1",Vector3(4.6,f+0.97,3.6),0.26);_prop(root,"Bottle_1",Vector3(4.7,f+0.97,1.5),0.30);_prop(root,"Vase_2",Vector3(hx+0.05,f+1.72,-0.75),0.34);_prop(root,"CandleStick",Vector3(hx+0.05,f+1.72,-2.45),0.26)
 	_prop(root,"Lantern_Wall",Vector3(-0.9,f+1.9,3.95),0.42,PI)
 	_prop(root,"Shelf_Small_Bottles",Vector3(5.0,f+1.55,0.4),0.55,-PI*0.5);_prop(root,"Peg_Rack",Vector3(3.2,f+1.75,4.02),0.30,PI)

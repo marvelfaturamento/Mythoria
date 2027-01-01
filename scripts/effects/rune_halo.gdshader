@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 // Halo de luz com raios e runas em dois aneis que giram ao contrario.
 uniform vec4 tint:source_color=vec4(1.0,0.82,0.42,1.0);
 uniform float rays=1.0;

@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 // Pena espectral: desenho no shader, energia correndo da raiz para a ponta.
 uniform vec4 tint:source_color=vec4(1.0,0.86,0.55,1.0);
 uniform vec4 deep:source_color=vec4(0.45,0.62,1.0,1.0);
