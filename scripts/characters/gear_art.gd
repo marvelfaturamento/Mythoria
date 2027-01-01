@@ -181,19 +181,6 @@ static func suit_texture(item:Dictionary,slot:String,kind:String)->Texture2D:
 	if not suits.has(path):suits[path]=load(path) if ResourceLoader.exists(path) else null
 	return suits[path]
 
-## Largura real da coxa: no orc e no minotauro o bordado cresce junto.
-static func _leg_span(d:Dictionary,hips:Vector3)->float:
-	if d.has("leg_span"):return d.leg_span
-	var wide:Array[float]=[];var knee:Vector3=d.limits.LeftLowerLeg;var side:=signf(knee.x-hips.x)
-	for i in range(0,d.vertices.size(),2):
-		if d.names[i]!="LeftUpperLeg" or d.protected[i]:continue
-		var p:Vector3=d.to_rig*d.vertices[i];var t:=(hips.y-p.y)/maxf(hips.y-knee.y,0.01)
-		if t<0.3 or t>0.75:continue
-		wide.append(absf((p.x-hips.x)*side-absf(knee.x-hips.x)*lerpf(0.92,1.0,t)))
-	wide.sort()
-	d.leg_span=clampf(wide[int((wide.size()-1)*0.92)]*2.1,d.height*0.11,d.height*0.30) if wide.size()>8 else d.height*0.165
-	return d.leg_span
-
 ## Coordenada do relevo para um ponto do corpo. Bracos e costas param numa
 ## borda vazia da textura, para nenhum triangulo varrer o desenho.
 static func suit_uv(slot:String,region:String,p:Vector3,hips:Vector3,d:Dictionary,front:float,split:bool=false)->Vector2:
@@ -226,8 +213,16 @@ static func suit_uv(slot:String,region:String,p:Vector3,hips:Vector3,d:Dictionar
 	var knee:Vector3=limits[side+"LowerLeg"]
 	var t:float=clampf((hips.y-p.y)/maxf(d.height*0.1,hips.y-foot.y),0.0,1.0)
 	var axis:float=lerpf(hips.x+(knee.x-hips.x)*0.92,foot.x,t)
+	if split:
+		# Volta completa e espelhada: a faixa fica por fora, o desenho na
+		# frente e atras, e a parte de dentro fecha sem costura.
+		var hip:=Vector3(hips.x+(knee.x-hips.x)*0.92,hips.y,knee.z);var upper:=p.y>knee.y
+		var a:=hip if upper else knee;var b:=knee if upper else foot;var line:=b-a
+		var f:=clampf((p-a).dot(line)/maxf(line.length_squared(),0.000001),0.0,1.0);var radial:=(p-a-line*f);radial.y=0.0
+		var turn_angle:=acos(clampf(radial.normalized().dot(Vector3(signf(foot.x-hips.x),0,0)),-1.0,1.0))
+		return Vector2(clampf(0.82-0.80*turn_angle/PI,0.004,0.998),clampf(t,0.002,0.998))
 	# Espelhado entre as pernas: na costura central os dois lados se encontram.
-	var q:float=0.5+(p.x-axis)*signf(foot.x-hips.x)/(_leg_span(d,hips) if split else d.height*0.165)
+	var q:float=0.5+(p.x-axis)*signf(foot.x-hips.x)/(d.height*0.165)
 	if front<-0.05:return Vector2(clampf(q,0.002,0.998),0.002)
 	return Vector2(clampf(q,0.002,0.998),clampf(t,0.002,0.998))
 

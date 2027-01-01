@@ -102,8 +102,11 @@ def saia(cls):
 
 def calca(cls):
     """u atravessa a frente da perna (1 = lado de fora); v vai do quadril ao pe."""
-    q = Cloth(512, 1024, (0, 1.0), 2.0, INK[cls]); q.a[:] = 0; X, Y = q.X, q.Y; rich = cls in list(INK)[:8]; fade = np.minimum(np.minimum(X, 1 - X) * 14, np.minimum(Y, 2 - Y) * 14).clip(0, 1)
+    q = Cloth(512, 1024, (0, 1.0), 2.0, INK[cls]); q.a[:] = 0; X, Y = q.X, q.Y; rich = cls in list(INK)[:8]; fade = (np.minimum(Y, 2 - Y) * 14).clip(0, 1)
     lat = np.minimum(np.abs(((X * 1.2 + Y) * 5) % 1 - .5), np.abs(((X * 1.2 - Y) * 5) % 1 - .5)) / 5; q.put(np.where(X < .70, lat - .004, 1), q.esc, 0, -.3, 0, .1, .55)
+    # brocado: florzinhas nos cruzamentos, visiveis em qualquer vao das placas
+    gx, gy = (X * 6) % 1 - .5, ((Y * 5 + .5 * (np.floor(X * 6) % 2)) % 1) - .5; q.put(np.where(X < .70, star(gx / 6, gy / 5, 4, .034, .011), 1), q.fio * .9, .6, .6)
+    for y0 in (.84, 1.06): q.put(np.abs(Y - y0) - .052, q.pan, 0, .6, 0, .15); q.put(np.abs(np.abs(Y - y0) - .052) - .011, q.fio, .9, 1.0); q.put(rhomb((X + .07) % .14 - .07, Y - y0, .050, .034), q.fio, .8, .9); q.put(rhomb((X + .07) % .14 - .07, Y - y0, .026, .018), q.luz if rich else q.esc, .1, .9)
     st = np.abs(X - .82); q.put(st - .105, q.pan, 0, .5, 0, .15); q.thread(st - .105, .013); by = (Y + .11) % .22 - .11; q.put(rhomb(X - .82, by, .062, .085), q.fio, .8, .8); q.put(rhomb(X - .82, by, .034, .052), q.luz if rich else q.esc, .1, .9)
     q.put(np.minimum(seg(X, Y, arc(lambda t: (.14 + .52 * t, .22 + .16 * np.sin(t * 3.14)))), seg(X, Y, arc(lambda t: (.14 + .52 * t, .29 + .16 * np.sin(t * 3.14))))) - .011, q.fio, .9, .8)
     if rich: q.put(np.minimum(seg(X, Y, spiral(.24, .58, .11, 1.4, 1, 3.5)), seg(X, Y, spiral(.56, .58, .11, 1.4, -1, 3.5))) - .012, q.fio, .9, .8); emblem(q, cls, .40, .62, .17)
@@ -116,6 +119,7 @@ def camisa(cls):
     """Metade esquerda: tronco de frente. Direita: manga (u = volta a partir de fora, v = ombro ao punho)."""
     q = Cloth(1024, 1024, (0, 2.0), 1.0, INK[cls]); q.a[:] = 0; rich = cls in list(INK)[:8]; X, Y = q.X, q.Y; x = np.abs(X - .5); T = X < .985
     lat = np.minimum(np.abs(((X + Y) * 10) % 1 - .5), np.abs(((X - Y) * 10) % 1 - .5)) / 10; q.put(np.where(T, lat - .0025, 1), q.esc, 0, -.3, 0, .1, .5)
+    gx, gy = (X * 12) % 1 - .5, ((Y * 11 + .5 * (np.floor(X * 12) % 2)) % 1) - .5; q.put(star(gx / 12, gy / 11, 4, .017, .0055), q.fio * .9, .6, .6)
     neck = Y - .10 - .55 * np.clip(.20 - x, 0, 1); q.put(np.where(T, np.abs(neck) - .020, 1), q.fio, .9, .9); q.put(np.where(T, np.maximum(np.abs(x) - .055, .18 - Y), 1), q.pan, 0, .5); q.put(np.where(T, np.maximum(np.abs(x - .055) - .009, .18 - Y), 1), q.fio, .9, .8)
     a = (X - 1.0); M = X > 1.015; cut = lambda d: np.where(M, d, 1); lat2 = np.minimum(np.abs(((a * .8 + Y) * 9) % 1 - .5), np.abs(((a * .8 - Y) * 9) % 1 - .5)) / 9; q.put(cut(lat2 - .0028), q.esc, 0, -.3, 0, .1, .5)
     q.put(cut(a - .17), q.pan, 0, .5, 0, .15); q.put(cut(np.abs(a - .17) - .013), q.fio, .9, .9); by = (Y + .06) % .12 - .06; q.put(cut(rhomb(a, by, .11, .050)), q.fio, .8, .8); q.put(cut(rhomb(a, by, .062, .030)), q.luz if rich else q.esc, .1, .9)
