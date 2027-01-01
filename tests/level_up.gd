@@ -6,7 +6,7 @@ func run()->void:
 	for i in 5:await process_frame
 	g.sex="M";g.select(root.get_node("RaceDB").order.find("orc"));g.play()
 	for i in 10:await process_frame
-	g.hp=30.0;g.xp=100
+	g.hp=30.0;g.xp=(int(g.xp/100)+1)*100
 	for i in 4:await process_frame
 	var fx:Node=g.get_node_or_null("LevelUp");var bad:=0
 	if not fx:bad+=1;printerr("FALHA: efeito nao apareceu")

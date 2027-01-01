@@ -27,7 +27,9 @@ func run():
 			textures[b.art]=true
 			assert(not b.tooltip_text.is_empty())
 		bar.queue_free()
-	assert(textures.size()==80)
+	var total := 0
+	for row in Skills.TABLE: total += row.size()
+	assert(textures.size()==total and total>=100)
 	# Paladin cannot cause a ranged stun; effect begins only on contact.
 	game.selected_class=1
 	mob.hp=240
@@ -75,7 +77,7 @@ func run():
 	game.cast(2)
 	game._tick_cast(2.0)
 	assert(mob.get("fear",0.0)==0)
-	await create_timer(0.25).timeout
+	await create_timer(0.46).timeout
 	assert(mob.fear==4.0 and mob.stun==0 and mob.hp==before_hp and game.mp==76)
 	var old_dist: float=mob.node.position.distance_to(game.hero.position)
 	game.enemies(0.1)

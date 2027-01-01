@@ -10,14 +10,55 @@ var absorb := 0.0
 var absorb_time := 0.0
 var absorb_color := Color.WHITE
 var haste := 0.0
-var bubble: MeshInstance3D
+var bubble: Node3D
+var ward: Node3D
+## Bonus com prazo: tipo -> {left, name, node}.
+var buffs := {}
+var timers := {}
+const Ward := preload("res://scripts/effects/ward_fx.gd")
+const Storm := preload("res://scripts/effects/storm.gd")
+const Sigil := preload("res://scripts/effects/sigil.gd")
+const Water := preload("res://scripts/effects/water_magic.gd")
+var shield_key := ""
 
 func _init(owner) -> void: game=owner
 
 func clear() -> void:
 	for z in zones:
 		if is_instance_valid(z.node): z.node.queue_free()
+		if is_instance_valid(z.get("storm")): z.storm.queue_free()
 	hots.clear();zones.clear();absorb=0.0;absorb_time=0.0;haste=0.0;_bubble(false)
+	for b in buffs.values():
+		if is_instance_valid(b.node): b.node.queue_free()
+	buffs.clear();timers.clear()
+	if is_instance_valid(ward): ward.queue_free()
+	ward=null
+
+func buff(kind: String) -> bool: return buffs.has(kind)
+
+## Segundos que faltam de cada efeito, para a barra acender a habilidade certa.
+func running() -> Dictionary: return timers
+
+func add_buff(kind: String,seconds: float,color: Color,style: int,title: String) -> void:
+	if buffs.has(kind) and is_instance_valid(buffs[kind].node): buffs[kind].node.queue_free()
+	timers[title]=seconds;buffs[kind]={"left":seconds,"name":title,"node":_aura(color,style,kind=="fury")}
+	if kind=="vigor": game.hp=minf(game.max_health(),game.hp*1.25)
+
+## Sinal discreto do bonus enquanto ele dura: circulo fino e faiscas que sobem.
+func _aura(color: Color,style: int,fierce: bool) -> Node3D:
+	var tall: float=game.hero.model_height;var node := Node3D.new();node.name="AuraDeBonus";game.add_child(node);node.global_position=game.hero.global_position
+	var ring := MeshInstance3D.new();var quad := QuadMesh.new();quad.size=Vector2.ONE*tall*(1.0+0.16*buffs.size());ring.mesh=quad;ring.rotation.x=-PI/2;ring.position.y=0.07+0.015*buffs.size();ring.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF;ring.material_override=Sigil.material(color,style);ring.material_override.set_shader_parameter("strength",0.62);node.add_child(ring)
+	if fierce:
+		var flame := MeshInstance3D.new();flame.mesh=Ward.band_mesh(tall*0.26,tall*0.36,tall*1.1);flame.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF;var m := ShaderMaterial.new();m.shader=preload("res://scripts/effects/ward_band.gdshader");m.set_shader_parameter("tint",color);m.set_shader_parameter("strength",0.75);m.set_shader_parameter("speed",2.4);flame.material_override=m;node.add_child(flame)
+	var p := CPUParticles3D.new();p.amount=12;p.lifetime=1.5;p.direction=Vector3.UP;p.spread=6.0;p.gravity=Vector3.UP*0.3;p.initial_velocity_min=0.4;p.initial_velocity_max=0.9;p.emission_shape=CPUParticles3D.EMISSION_SHAPE_RING;p.emission_ring_axis=Vector3.UP;p.emission_ring_radius=tall*0.42;p.emission_ring_inner_radius=tall*0.2;p.emission_ring_height=0.1
+	var fade := Gradient.new();fade.set_color(0,color.lerp(Color.WHITE,0.5));fade.set_color(1,Color(color,0.0));p.color_ramp=fade;var q := QuadMesh.new();q.size=Vector2(0.05,0.11);q.material=preload("res://scripts/effects/combat_fx.gd")._soft(true);p.mesh=q;node.add_child(p);return node
+
+func add_ward(seconds: float,color: Color,key: String,title: String) -> void:
+	if is_instance_valid(ward): ward.queue_free()
+	ward=Ward.new();ward.setup(game,key,color,game.hero.model_height);timers[title]=seconds
+
+func struck() -> void:
+	if is_instance_valid(ward): ward.struck()
 
 ## A mesma cura renova o tempo em vez de somar varias copias.
 func add_hot(id: String,pulse: float,seconds: float,color: Color) -> void:
@@ -27,50 +68,56 @@ func add_hot(id: String,pulse: float,seconds: float,color: Color) -> void:
 
 func add_zone(pos: Vector3,spec: Dictionary) -> void:
 	var node := Node3D.new();node.name="SkillZone";game.add_child(node);node.global_position=pos
-	var ring := MagicFX.circle(node,spec.color,spec.radius);ring.position.y=0.10
+	var style: int=spec.get("style",Sigil.ARCANE);var storm := Storm.new();storm.setup(game,pos,spec.radius,spec.left,spec.color,style,spec.get("burning",false));spec["storm"]=storm
+	if style in [Sigil.ICE,Sigil.FIRE]: Water.react(game,pos,style,spec.radius,false,spec.left+(4.0 if style==Sigil.ICE else 0.0))
 	spec["node"]=node;spec["pos"]=pos;spec["wait"]=0.0;zones.append(spec)
-	node.add_child(_rain(spec))
 
-## Flocos ou brasas caindo sobre a area.
-static func _rain(spec: Dictionary) -> CPUParticles3D:
-	var p := CPUParticles3D.new();p.amount=90;p.lifetime=0.9;p.preprocess=0.3;p.position.y=5.5
-	p.emission_shape=CPUParticles3D.EMISSION_SHAPE_BOX;p.emission_box_extents=Vector3(spec.radius*0.8,0.4,spec.radius*0.8)
-	p.direction=Vector3.DOWN;p.spread=8.0;p.gravity=Vector3(0,-5,0);p.initial_velocity_min=4.0;p.initial_velocity_max=7.0
-	p.scale_amount_min=0.5;p.scale_amount_max=1.5
-	var mesh := QuadMesh.new();mesh.size=Vector2(0.10,0.34)
-	var mat := StandardMaterial3D.new();mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED;mat.blend_mode=BaseMaterial3D.BLEND_MODE_ADD
-	mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA;mat.billboard_mode=BaseMaterial3D.BILLBOARD_PARTICLES;mat.albedo_color=spec.color
-	var host := Node3D.new();var glow := MagicFX.glow(host,Color.WHITE,1.0);mat.albedo_texture=glow.texture;host.free()
-	mesh.material=mat;p.mesh=mesh;return p
+func add_absorb(amount: float,seconds: float,color: Color,key := "shield_arcane",title := "") -> void:
+	if shield_key!=key: _bubble(false)
+	absorb=amount if shield_key!=key else maxf(absorb,amount);absorb_time=seconds;absorb_color=color;shield_key=key
+	for t in timers.keys():
+		if timers[t]<0.0: timers.erase(t)
+	if title!="": shield_title=title;timers[title]=seconds
+	_bubble(true)
 
-func add_absorb(amount: float,seconds: float,color: Color) -> void:
-	absorb=maxf(absorb,amount);absorb_time=seconds;absorb_color=color;_bubble(true)
-
-## Devolve o dano que passou pela barreira.
-func soak(amount: int) -> int:
+var shield_title := ""
+## Devolve o dano que passou pela barreira. Fogo queima quem bate; arcano vira mana.
+func soak(amount: int,attacker = null) -> int:
 	if absorb<=0.0: return amount
 	var held := minf(absorb,float(amount));absorb-=held
-	if absorb<=0.0: absorb_time=0.0;_bubble(false)
+	if is_instance_valid(bubble): bubble.struck()
+	if shield_key=="shield_arcane": game.mp=minf(100,game.mp+held*0.4)
+	if shield_key=="shield_fire" and attacker!=null and attacker.hp>0:
+		attacker["burn"]=maxf(float(attacker.get("burn",0.0)),2.5);attacker["poison_tick"]=1.0;ClassVFX.impact(game,attacker.node.global_position+Vector3.UP,absorb_color,"magic")
+	if absorb<=0.0: absorb_time=0.0;timers.erase(shield_title);_bubble(false,true)
 	return amount-int(held)
 
-func _bubble(show: bool) -> void:
+func _bubble(show: bool,broken := false) -> void:
 	if not show:
-		if is_instance_valid(bubble): bubble.queue_free()
+		if is_instance_valid(bubble): bubble.close(broken)
 		bubble=null;return
-	if not is_instance_valid(bubble):
-		bubble=MeshInstance3D.new();bubble.name="AbsorbShell";var ball := SphereMesh.new();ball.radius=0.5;ball.height=1.0;ball.radial_segments=32;ball.rings=16
-		bubble.mesh=ball;bubble.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var mat := ShaderMaterial.new();mat.shader=preload("res://scripts/effects/absorb_shell.gdshader");bubble.material_override=mat;game.add_child(bubble)
-	(bubble.material_override as ShaderMaterial).set_shader_parameter("tint",absorb_color)
+	if is_instance_valid(bubble): return
+	bubble=Ward.new();bubble.setup(game,shield_key,absorb_color,game.hero.model_height)
 
 func tick(dt: float) -> void:
 	haste=maxf(0.0,haste-dt)
 	if absorb_time>0.0:
 		absorb_time-=dt
 		if absorb_time<=0.0: absorb=0.0;_bubble(false)
-	if is_instance_valid(bubble):
-		var tall: float=game.hero.model_height
-		bubble.global_position=game.hero.global_position+Vector3.UP*tall*0.52;bubble.scale=Vector3(tall*0.86,tall*1.22,tall*0.86)
+	for t in timers.keys():
+		timers[t]-=dt
+		if timers[t]<=0.0: timers.erase(t)
+	if is_instance_valid(bubble): bubble.follow(game.hero,dt)
+	if is_instance_valid(ward):
+		if game.ward_time>0.0: ward.follow(game.hero,dt)
+		else: ward.close(false);ward=null
+	for kind in buffs.keys():
+		var b: Dictionary=buffs[kind];b.left-=dt
+		if is_instance_valid(b.node): b.node.global_position=game.hero.global_position
+		if b.left<=0.0 or game.hp<=0:
+			if is_instance_valid(b.node): b.node.queue_free()
+			buffs.erase(kind);timers.erase(b.name)
+			if kind=="vigor": game.hp=minf(game.hp,game.max_health())
 	if game.hp<=0: hots.clear()
 	for h in hots.duplicate():
 		h.left-=dt;h.wait-=dt
@@ -82,11 +129,14 @@ func tick(dt: float) -> void:
 		z.left-=dt;z.wait-=dt
 		if z.wait<=0.0:
 			z.wait+=1.0
+			if z.has("heal") and ((game.hero.global_position-z.pos)*Vector3(1,0,1)).length()<=z.radius: game.heal_self(z.heal,z.color,true)
 			for m in game.mobs:
-				if m.hp<=0 or ((m.node.global_position-z.pos)*Vector3(1,0,1)).length()>z.radius: continue
+				if m.hp<=0 or ((m.node.global_position-z.pos)*Vector3(1,0,1)).length()>z.radius+float(m.get("girth",0.0)): continue
+				if z.damage<=0: continue
 				ClassVFX.impact(game,m.node.global_position+Vector3.UP*0.8,z.color,"magic")
 				game.damage(m,z.damage,false)
 				if m.hp>0 and z.status in ["slow","burn"]: m[z.status]=maxf(float(m.get(z.status,0.0)),1.6)
 		if z.left<=0.0:
+			if is_instance_valid(z.storm): z.storm.finish()
 			if is_instance_valid(z.node): z.node.queue_free()
 			zones.erase(z)

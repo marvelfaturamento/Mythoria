@@ -8,7 +8,7 @@ func run():
  assert(game.world_expansion.imported_worlds.size()==2)
  for place in game.world_expansion.imported_worlds:
   assert(place.find_children("*","StaticBody3D",true,false).size()>0)
- var bosses=game.mobs.filter(func(m):return m.big)
+ var bosses=game.mobs.filter(func(m):return m.big and not game.BossMoves.known(m.kind))
  assert(bosses.size()==2)
  for boss in bosses:
   assert(is_instance_valid(boss.visual))

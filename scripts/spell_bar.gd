@@ -7,6 +7,8 @@ const SOCKETS := 10
 const PITCH := 55.0
 const SLOT := 50.0
 const ROW := 146.0
+const UPPER := 42.0
+const UPPER_ROW := 86.0
 var frame_art: Texture2D
 static var icons: Dictionary = {}
 # Distinct illustrated glyphs for all starting abilities.
@@ -92,9 +94,25 @@ const GLYPHS := {
 	"swarm":"M27.4 12.7L29.6 19.4L40.8 17.6L35.0 27.2L28.4 25.9L24.7 32.8L19.1 35.4L16.5 29.8L18.1 22.2L12.3 18.9L13.9 7.8L21.4 16.4ZM51.5 18.2L57.5 20.5L62.8 11.7L66.0 21.4L61.3 25.2L64.0 31.8L62.5 37.3L57.0 35.8L52.7 30.2L47.0 32.4L40.2 24.7L50.5 24.5ZM42.0 36.5L46.0 43.8L58.7 39.4L53.9 51.8L45.9 51.7L43.1 60.4L37.1 64.6L32.8 58.6L33.1 49.4L25.7 46.8L25.4 33.5L35.8 42.0ZM24.2 54.4L22.4 59.2L29.4 63.4L21.7 66.0L18.6 62.3L13.4 64.4L9.0 63.2L10.2 58.8L14.6 55.3L12.9 50.8L19.0 45.4L19.2 53.6ZM58.1 55.1L63.6 55.2L65.2 46.6L70.7 53.4L68.0 57.8L72.0 62.3L72.5 67.1L67.7 67.5L62.6 64.3L58.6 67.7L51.0 63.5L59.2 60.4Z",
 	"bark":"M40.0 7.4L67.3 16.8L67.3 41.0L58.9 62.0L40.0 75.7L21.1 62.0L12.7 41.0L12.7 16.8ZM30.0 18.0L36.0 20.0L32.0 44.0L36.0 62.0L30.0 58.0L27.0 40.0ZM48.0 18.0L53.0 24.0L48.0 46.0L52.0 56.0L46.0 62.0L43.0 42.0Z"
 }
+static func _framed(key: String,color: String) -> String:
+	var part := key.split("/");var glyph: String=GLYPHS.get(part[1],GLYPHS.star);var head := '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80"><defs><radialGradient id="b"><stop stop-color="#%s"/><stop offset="1" stop-color="#0d1020"/></radialGradient><linearGradient id="g" x2="0" y2="1"><stop stop-color="#fffaf0"/><stop offset="1" stop-color="#%s"/></linearGradient><linearGradient id="d" x2="0" y2="1"><stop stop-color="#1b1830"/><stop offset="1" stop-color="#05060c"/></linearGradient></defs><rect width="80" height="80" rx="6" fill="url(#b)"/>'%[color,color]
+	var small := '<g transform="translate(%s) scale(%s) translate(-40 -40)"><path d="%s" fill="%s" fill-rule="evenodd" stroke="#0c0e18" stroke-width="2" stroke-linejoin="round"/></g>'
+	match part[0]:
+		"escudo": return head+'<path d="M40 6L69 16V41Q64 64 40 76Q16 64 11 41V16Z" fill="url(#g)" stroke="#0c0e18" stroke-width="2.5"/><path d="M40 14L62 22V41Q58 58 40 68Q22 58 18 41V22Z" fill="url(#d)"/>'+small%["40 41",".46",glyph,"url(#g)"]+'</svg>'
+		"chuva":
+			var drops := ""
+			for d in [[14,44,20],[28,50,22],[42,46,24],[56,52,20],[68,42,18]]: drops+='<path d="M%d %dL%d %dL%d %dZ" fill="url(#g)" stroke="#0c0e18" stroke-width="1.5"/>'%[d[0]+5,d[1]-4,d[0]-7,d[1]+d[2],d[0]-1,d[1]-5]
+			return head+drops+small%["41 27",".62",glyph,"url(#g)"]+'</svg>'
+	return head+'<circle cx="40" cy="40" r="33" fill="url(#d)" stroke="url(#g)" stroke-width="3.5"/><circle cx="40" cy="40" r="26.5" fill="none" stroke="url(#g)" stroke-width="1.5" stroke-dasharray="5 3.3"/><path d="M40 1L46 8 40 15 34 8ZM79 40L72 46 65 40 72 34ZM40 79L34 72 40 65 46 72ZM1 40L8 34 15 40 8 46Z" fill="url(#g)" stroke="#0c0e18" stroke-width="1.5"/>'+small%["40 40",".52",glyph,"url(#g)"]+'</svg>'
+
 static func _render_icon(key: String, color: String) -> Texture2D:
 	var id := key+color
 	if icons.has(id): return icons[id]
+	# "escudo/flame": moldura mais o desenho pequeno no miolo.
+	if "/" in key:
+		var image_of := Image.new()
+		if image_of.load_svg_from_string(_framed(key,color),2.0)!=OK: return null
+		image_of.generate_mipmaps();icons[id]=ImageTexture.create_from_image(image_of);return icons[id]
 	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80"><defs><radialGradient id="b"><stop stop-color="#%s"/><stop offset="1" stop-color="#111522"/></radialGradient><linearGradient id="g" x2="0" y2="1"><stop stop-color="#fff9e8"/><stop offset="1" stop-color="#%s"/></linearGradient></defs><rect width="80" height="80" rx="6" fill="url(#b)"/><circle cx="40" cy="40" r="34" fill="none" stroke="#%s" stroke-width="1.5" opacity=".45"/><g transform="translate(40 40) scale(.9) translate(-40 -40)"><path transform="translate(1.5 3)" d="%s" fill="#05060c" opacity=".7" fill-rule="evenodd"/><path d="%s" fill="url(#g)" fill-rule="evenodd" stroke="#12141d" stroke-width="2.2" stroke-linejoin="round"/></g></svg>'%[color,color,color,GLYPHS.get(key,GLYPHS.star),GLYPHS.get(key,GLYPHS.star)]
 	var image := Image.new()
 	if image.load_svg_from_string(svg,2.0)!=OK: return null
@@ -109,6 +127,7 @@ class SpellButton extends Button:
 	var remaining := 0.0
 	var duration := 0.0
 	var low_mana := false
+	var active := 0.0
 	var frame := StyleBoxFlat.new()
 	var badge := StyleBoxFlat.new()
 
@@ -130,12 +149,13 @@ class SpellButton extends Button:
 		button_down.connect(queue_redraw)
 		button_up.connect(queue_redraw)
 
-	func update_state(time: float, no_mana: bool) -> void:
-		if remaining == time and low_mana == no_mana:
+	func update_state(time: float, no_mana: bool, left := 0.0) -> void:
+		if remaining == time and low_mana == no_mana and active == left:
 			return
 		if time > remaining:
 			duration = time
 		remaining = maxf(time, 0.0)
+		active = left
 		low_mana = no_mana
 		disabled = remaining > 0.0 or low_mana
 		queue_redraw()
@@ -161,8 +181,13 @@ class SpellButton extends Button:
 			var label := "%.1f" % remaining if remaining < 1.0 else str(ceili(remaining))
 			draw_string_outline(font, Vector2(0,size.y*0.5+7), label, HORIZONTAL_ALIGNMENT_CENTER, size.x, 20, 5, Color("101220"))
 			draw_string(font, Vector2(0,size.y*0.5+7), label, HORIZONTAL_ALIGNMENT_CENTER, size.x, 20, Color.WHITE)
-		draw_style_box(badge, Rect2(0, size.y-17, 15, 17))
-		draw_string(font, Vector2(0,size.y-4), hotkey, HORIZONTAL_ALIGNMENT_CENTER, 15, 12, Color("fff0be"))
+		# Efeito em andamento: borda acesa e segundos que faltam.
+		if active > 0.0:
+			draw_rect(box.grow(1),Color("9dffb0"),false,3.0)
+			draw_string_outline(font,Vector2(0,15),str(ceili(active)),HORIZONTAL_ALIGNMENT_RIGHT,size.x-4,14,4,Color("07140c"))
+			draw_string(font,Vector2(0,15),str(ceili(active)),HORIZONTAL_ALIGNMENT_RIGHT,size.x-4,14,Color("b6ffc4"))
+		draw_style_box(badge, Rect2(0, size.y-17, 15 if hotkey.length()<2 else 21, 17))
+		draw_string(font, Vector2(0,size.y-4), hotkey, HORIZONTAL_ALIGNMENT_CENTER, 15 if hotkey.length()<2 else 21, 12, Color("fff0be"))
 
 func setup(cast: Callable, skills: Array, resource_name := "mana") -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -173,18 +198,24 @@ func setup(cast: Callable, skills: Array, resource_name := "mana") -> void:
 	offset_right = 395
 	offset_bottom = -6
 	frame_art = load(ART+"barra_habilidades.png") if ResourceLoader.exists(ART+"barra_habilidades.png") else null
-	var wide := PITCH*maxi(skills.size(),SOCKETS)
+	var wide := PITCH*SOCKETS
+	var extra := skills.size()-SOCKETS
 	for i in range(skills.size()):
 		var skill: Array = skills[i]
 		var slot := SpellButton.new()
 		slot.name = skill[Skills.NAME]
+		slot.set_meta("id",skill[Skills.NAME])
 		slot.art = _render_icon(skill[Skills.ICON],skill[Skills.COLOR])
-		slot.hotkey = str((i+1)%10)
+		slot.hotkey = str((i+1)%10) if i<SOCKETS else "⇧"+str(i-SOCKETS+1)
 		costs.append(int(skill[Skills.MANA]))
-		slot.tooltip_text = "%s · %s — %d %s\n%s\nAlcance: %.1f m · Recarga: %.1f s"%[slot.hotkey,skill[Skills.NAME],skill[Skills.MANA],resource_name,skill[Skills.DESCRIPTION],skill[Skills.RANGE],skill[Skills.COOLDOWN]]
+		slot.tooltip_text = "%s · %s — %d %s\n%s\nAlcance: %.1f m · Recarga: %.1f s"%[slot.hotkey.replace("⇧","Shift+"),skill[Skills.NAME],skill[Skills.MANA],resource_name,skill[Skills.DESCRIPTION],skill[Skills.RANGE],skill[Skills.COOLDOWN]]
 		slot.tooltip_text += "\nPreparação: %.1f s"%skill[Skills.CAST] if skill[Skills.CAST]>0 else "\nInstantânea"
 		slot.size = Vector2.ONE*SLOT
 		slot.position = Vector2(395-wide*0.5+PITCH*(i+0.5),ROW)-slot.size*0.5
+		if i>=SOCKETS:
+			# Fileira de cima: escudos, chuvas e bonus.
+			slot.size = Vector2.ONE*UPPER
+			slot.position = Vector2(395+(i-SOCKETS-(extra-1)*0.5)*(UPPER+7.0),UPPER_ROW)-slot.size*0.5
 		slot.pressed.connect(cast.bind(i))
 		add_child(slot)
 		buttons.append(slot)
@@ -198,9 +229,9 @@ func setup(cast: Callable, skills: Array, resource_name := "mana") -> void:
 		beasts.size = Vector2(790,184)
 		add_child(beasts)
 
-func refresh(cd: Array, mp: float) -> void:
+func refresh(cd: Array, mp: float, running := {}) -> void:
 	for i in range(buttons.size()):
-		buttons[i].update_state(cd[i],mp<costs[i])
+		buttons[i].update_state(cd[i] if i<cd.size() else 0.0,mp<costs[i],float(running.get(String(buttons[i].get_meta("id","")),0.0)))
 
 func _draw() -> void:
 	if frame_art:

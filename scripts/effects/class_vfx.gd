@@ -66,15 +66,13 @@ static func release(parent: Node3D,key: String,origin: Vector3,dest: Vector3,col
 		"rage":
 			impact(parent,dest,Color("d94e49"),"physical")
 		"slash","spin","dagger","sap","hammer","bash","poison":
-			var slash := place(parent,"slash",origin+Vector3.UP*0.85,0.75 if key in ["dagger","sap","poison"] else 1.0,0.7,angle)
-			if slash and key=="spin": slash.rotation.x = 0.15
+			# O arco de luz agora nasce no proprio golpe (spell_art.slash).
 			impact(parent,dest,color,"physical")
 			if key=="hammer":
 				place(parent,"shock",dest-Vector3.UP*0.8,0.22,1.1)
 				Native.burst(parent,dest-Vector3.UP*0.8,color,1.8,"holy")
 			elif key in ["sap","bash"]: place(parent,"hit",dest,0.7,0.8)
 			elif key=="poison": Native.burst(parent,dest-Vector3.UP*0.8,color,1.0,"nature")
-			elif not slash: Native.burst(parent,dest-Vector3.UP*0.8,color,1.0,"arcane")
 		"shock","explosive":
 			place(parent,"shock",dest-Vector3.UP*0.8,0.32,1.1)
 			Native.burst(parent,dest-Vector3.UP*0.8,color,2.5,"fire")

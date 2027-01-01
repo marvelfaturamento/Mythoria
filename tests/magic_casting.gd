@@ -20,7 +20,7 @@ func run():
 	var mp_before: float = game.mp
 	game.cast(0)
 	assert(game.casting_slot == 0 and game.cast_panel.visible)
-	assert(game.hero.current == &"MagicIdle")
+	assert(game.hero.current == &"shared/Magic spellcasting long" and game.cast_effort.active)
 	assert(game.cast_orbs.size()==2)
 	for orb in game.cast_orbs: assert(orb.name.begins_with("OrganicFlame") or orb.find_children("*","MeshInstance3D",true,false).size()>=3)
 	assert(game.cast_progress.size.y<=8.0)
