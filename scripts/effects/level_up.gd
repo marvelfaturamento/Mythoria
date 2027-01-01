@@ -10,7 +10,7 @@ const GOLD := Color("ffc848")
 var hero: Node3D
 var clock := 0.0
 var struck := false
-var aura: MeshInstance3D
+var aura: Node3D
 var beam: MeshInstance3D
 var ring: MeshInstance3D
 var lamp: OmniLight3D
@@ -20,7 +20,7 @@ var bolt_wait := 0.0
 var shake := 0.0
 var tall := 1.8
 
-static func play(parent: Node3D,target: Node3D,level: int,ui: CanvasItem) -> Node3D:
+static func play(parent: Node3D,target: Node3D,level: int,ui: Node) -> Node3D:
 	var old := parent.get_node_or_null("LevelUp")
 	if old: old.name = "LevelUpOld";old.queue_free()
 	var fx: Node3D = load("res://scripts/effects/level_up.gd").new()
@@ -35,10 +35,14 @@ func _add(mesh: Mesh,material: Material) -> MeshInstance3D:
 	var n := MeshInstance3D.new();n.mesh = mesh;n.material_override = material
 	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF;add_child(n);return n
 
-func _build(level: int,ui: CanvasItem) -> void:
+func _build(level: int,ui: Node) -> void:
 	global_position = hero.global_position
-	var shell := CylinderMesh.new();shell.top_radius = tall*0.16;shell.bottom_radius = tall*0.46;shell.height = tall*1.9;shell.cap_top = false;shell.cap_bottom = false;shell.radial_segments = 40;shell.rings = 14
-	aura = _add(shell,_mat("res://scripts/effects/level_aura.gdshader"));aura.position.y = tall*0.90
+	# Duas laminas de chamas viradas para a camera: uma atras, outra rente na frente.
+	aura = Node3D.new();add_child(aura)
+	for layer in 2:
+		var sheet := QuadMesh.new();sheet.size = Vector2(tall*1.75,tall*1.85);sheet.center_offset = Vector3(0,tall*0.84,0)
+		var flame := _add(sheet,_mat("res://scripts/effects/level_aura.gdshader"));flame.reparent(aura,false);flame.custom_aabb = AABB(Vector3(-2,-1,-2)*tall,Vector3(4,4,4)*tall)
+		flame.material_override.set_shader_parameter("depth",tall*(-0.42 if layer==0 else 0.40));flame.material_override.set_shader_parameter("front",float(layer))
 	var tube := CylinderMesh.new();tube.top_radius = tall*0.62;tube.bottom_radius = tall*0.62;tube.height = 26.0;tube.cap_top = false;tube.cap_bottom = false;tube.radial_segments = 40;tube.rings = 1
 	beam = _add(tube,_mat("res://scripts/effects/level_beam.gdshader"));beam.position.y = 13.0;beam.hide()
 	var plane := QuadMesh.new();plane.size = Vector2.ONE*2.0
@@ -70,7 +74,7 @@ func _sparks(amount: int,life: float,burst: bool) -> void:
 	q.material = m;p.mesh = q;add_child(p);p.emitting = true
 	if not burst: p.set_meta("steady",true)
 
-func _title(level: int,ui: CanvasItem) -> void:
+func _title(level: int,ui: Node) -> void:
 	var box := Control.new();box.name = "LevelTitle";box.mouse_filter = Control.MOUSE_FILTER_IGNORE;box.position = Vector2(340,150);box.size = Vector2(600,130);box.pivot_offset = box.size*0.5;box.modulate.a = 0.0;ui.add_child(box)
 	for row in [["NÍVEL %d"%level,64,0,Color("ffe7a0")],["Seu poder despertou",20,84,Color("f6efe0")]]:
 		var l := Label.new();l.text = row[0];l.size = Vector2(600,80);l.position.y = row[2];l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER;l.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -104,7 +108,8 @@ func _process(dt: float) -> void:
 	if clock>=HIT and not struck: _strike()
 	var build := clampf(clock/HIT,0.0,1.0);var after := maxf(0.0,clock-HIT);var fade := 1.0-smoothstep(2.1,LENGTH-HIT,after)
 	var power := (0.25+0.55*build if not struck else 1.15)*fade
-	aura.material_override.set_shader_parameter("power",power);aura.scale = Vector3.ONE*(0.72+0.28*build+(0.22*exp(-after*3.0) if struck else 0.0))
+	for flame in aura.get_children(): flame.material_override.set_shader_parameter("power",power);flame.material_override.set_shader_parameter("clock",clock)
+	aura.scale = Vector3.ONE*(0.72+0.28*build+(0.22*exp(-after*3.0) if struck else 0.0))
 	if struck:
 		beam.material_override.set_shader_parameter("power",exp(-after*1.25)*1.25*fade);var wide := 0.35+0.65*minf(after*9.0,1.0);beam.scale = Vector3(wide,1,wide)
 		ring.scale = Vector3.ONE*(0.6+7.0*(1.0-exp(-after*3.2)));ring.material_override.set_shader_parameter("power",exp(-after*2.0)*1.4)

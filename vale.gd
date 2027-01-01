@@ -19,6 +19,7 @@ const EquipmentPanel := preload("res://scripts/ui/equipment_panel.gd")
 const AdminCatalog := preload("res://scripts/ui/admin_catalog.gd")
 const ItemIcons := preload("res://scripts/ui/item_icons.gd")
 const Model = preload("res://scripts/characters/character_model.gd")
+const Appearance = preload("res://scripts/characters/appearance.gd")
 const EquipmentVisuals = preload("res://scripts/characters/equipment_visuals.gd")
 const Spells = preload("res://scripts/spell_bar.gd")
 const Forest = preload("res://scripts/maps/forest_map.gd")
@@ -48,6 +49,9 @@ var animation_picker: OptionButton
 var shared_preview := false
 var body_button: Button
 var body_panel: Panel
+const LOOK_TABS := ["Cabelo","Barba","Olhos","Pele","Marcas"]
+var look_buttons: Array[Button] = []
+var look_tab := ""
 const SOCIAL_ACTIONS = [
 	["Dançar", "Dance", true], ["Dança livre", "Freestyle dance", true],
 	["Twist", "The twist", true], ["Lindy hop", "Lindy hop", true],
@@ -1506,11 +1510,12 @@ func creation():
 	box(350,608,580,104)
 	title = centered(342,622,596,"",23,GOLD,true)
 	stats = centered(342,17,596,"Arraste para girar o personagem",14,"c4d0dc")
-	for j in 5:
-		var b = btn(361+92*j,663,87,["Cabelo","Olhos","Rosto","Pele","Marcas"][j],func(): pass)
+	look_buttons.clear()
+	for j in LOOK_TABS.size():
+		var b = btn(361+92*j,663,87,LOOK_TABS[j],toggle_look.bind(LOOK_TABS[j]))
 		b.add_theme_font_size_override("font_size",14)
 		b.disabled = true
-		b.tooltip_text = "Aguardando modelos com componentes personalizáveis"
+		look_buttons.append(b)
 	body_button = btn(821,663,101,"Corpo",toggle_body_config)
 	body_button.disabled = true
 	select(race)
@@ -1520,41 +1525,134 @@ func close_body_config():
 		body_panel.hide()
 		body_panel.queue_free()
 	body_panel = null
+	look_tab = ""
 
-func toggle_body_config():
-	if is_instance_valid(body_panel):
-		close_body_config()
-		return
-	if not hero or hero.body_shape_index < 0: return
-	body_panel = box(355,453,570,101)
+func look_key() -> String: return RaceDB.order[race]+"_"+sex
+
+## Guarda a escolha e redesenha o personagem na hora.
+func set_look(part: String, value: Variant):
+	if not menu or not hero: return
+	hero.look[part] = value
+	Appearance.apply(hero,hero.look)
+	Appearance.write(file,look_key(),hero.look)
+
+func look_heading(text: String, height: float):
+	close_body_config()
+	body_panel = box(355,600-height,570,height)
 	var heading := Label.new()
 	body_panel.add_child(heading)
 	heading.position = Vector2(15,8)
-	heading.text = "Personalização corporal"
+	heading.text = text
+	heading.add_theme_color_override("font_color",Color(GOLD))
 	item_button(body_panel,"×",Vector2(526,5),Vector2(33,29),close_body_config)
-	var label := Label.new()
-	body_panel.add_child(label)
-	label.position = Vector2(15,49)
-	label.text = "Glúteos"
-	var slider := HSlider.new()
-	body_panel.add_child(slider)
-	slider.position = Vector2(115,50)
-	slider.size = Vector2(360,26)
-	slider.min_value = -0.5
-	slider.max_value = 1.0
-	slider.step = 0.05
-	slider.value = hero.glute_value
-	slider.tooltip_text = "Intensidade do ajuste de volume (não é uma medida corporal)"
-	var value_label := Label.new()
-	body_panel.add_child(value_label)
-	value_label.position = Vector2(487,49)
-	value_label.text = "%+d%%" % roundi(slider.value*100)
-	slider.value_changed.connect(func(value):
-		if not menu or not hero: return
-		hero.set_glutes(value)
-		value_label.text = "%+d%%" % roundi(value*100)
-		file.set_value("corpo",RaceDB.order[race]+"_"+sex+"_gluteos",value)
-	)
+
+func look_chips(names: Array, chosen: int, y: float, pick: Callable) -> float:
+	var at := Vector2(15,y)
+	for i in names.size():
+		var wide := 26.0+9.0*String(names[i]).length()
+		if at.x+wide>555: at = Vector2(15,at.y+37)
+		var b = item_button(body_panel,names[i],at,Vector2(wide,31),pick.bind(i))
+		b.add_theme_font_size_override("font_size",14)
+		frame(b,i==chosen)
+		at.x += wide+7
+	return at.y+40
+
+func look_swatches(colors: Array, chosen: int, y: float, pick: Callable) -> float:
+	var at := Vector2(15,y)
+	for i in colors.size():
+		var entry_color: Array = colors[i]
+		var plain: bool = entry_color[1]==""
+		var b = item_button(body_panel,"Original" if plain else "",at,Vector2(78 if plain else 34,31),pick.bind(i))
+		b.add_theme_font_size_override("font_size",13)
+		b.tooltip_text = entry_color[0]
+		frame(b,i==chosen)
+		if not plain:
+			for state in ["normal","hover","pressed"]:
+				var skin: StyleBoxFlat = b.get_theme_stylebox(state).duplicate()
+				skin.bg_color = Color(entry_color[1])
+				b.add_theme_stylebox_override(state,skin)
+		at.x += (84 if plain else 41)
+	return y+40
+
+func toggle_look(tab: String):
+	if is_instance_valid(body_panel) and look_tab==tab:
+		close_body_config()
+		return
+	if not hero or hero.look.is_empty(): return
+	if not face_view and tab!="Pele": toggle_detail()
+	var look: Dictionary = hero.look
+	var id: String = RaceDB.order[race]
+	var again := func(part: String, value: Variant):
+		set_look(part,value)
+		look_tab = ""
+		toggle_look(tab)
+	match tab:
+		"Cabelo":
+			var styles: Array = Appearance.hair_options(look_key())
+			look_heading("Penteado e cor",158)
+			var y := look_chips(styles,styles.find(look.cabelo),42,func(i): again.call("cabelo",styles[i]))
+			look_swatches(Appearance.HAIR_COLORS,look.cor_cabelo,y,func(i): again.call("cor_cabelo",i))
+		"Barba":
+			var styles: Array = Appearance.beard_options(look_key())
+			look_heading("Barba (usa a cor do cabelo)",162)
+			var y := look_chips(styles,styles.find(look.barba),42,func(i): again.call("barba",styles[i]))
+			look_swatches(Appearance.HAIR_COLORS,look.cor_cabelo,y,func(i): again.call("cor_cabelo",i))
+		"Olhos":
+			look_heading("Cor dos olhos",86)
+			look_swatches(Appearance.EYES,look.olhos,42,func(i): again.call("olhos",i))
+		"Pele":
+			look_heading("Cor da pelagem" if id in Appearance.FUR else "Tom de pele",86)
+			var tones: Array = [["Original",""]]
+			for c in Appearance.skins(id): tones.append(["Tom %d"%tones.size(),c])
+			look_swatches(tones,look.pele,42,func(i): again.call("pele",i))
+		"Marcas":
+			look_heading("Pinturas de guerra",125)
+			var y := look_chips(Appearance.MARKS,look.marca,42,func(i): again.call("marca",i))
+			look_swatches(Appearance.MARK_COLORS,look.cor_marca,y,func(i): again.call("cor_marca",i))
+	look_tab = tab
+
+func toggle_body_config():
+	if is_instance_valid(body_panel) and look_tab=="Corpo":
+		close_body_config()
+		return
+	if not hero: return
+	var rows: Array = []
+	if not hero.look.is_empty(): rows = [["Músculos","musculos",-0.6],["Porte","porte",-0.6]]
+	if hero.body_shape_index >= 0: rows.append(["Glúteos","gluteos",-0.5])
+	if rows.is_empty(): return
+	look_heading("Corpo",52+38*rows.size())
+	look_tab = "Corpo"
+	if face_view: toggle_detail()
+	for i in rows.size():
+		var row: Array = rows[i]
+		var label := Label.new()
+		body_panel.add_child(label)
+		label.position = Vector2(15,45+38*i)
+		label.text = row[0]
+		var slider := HSlider.new()
+		body_panel.add_child(slider)
+		slider.position = Vector2(115,46+38*i)
+		slider.size = Vector2(360,26)
+		slider.min_value = row[2]
+		slider.max_value = 1.0
+		slider.step = 0.05
+		slider.value = hero.glute_value if row[1]=="gluteos" else float(hero.look[row[1]])
+		slider.tooltip_text = "Intensidade do ajuste de volume (não é uma medida corporal)"
+		var value_label := Label.new()
+		body_panel.add_child(value_label)
+		value_label.position = Vector2(487,45+38*i)
+		value_label.text = "%+d%%" % roundi(slider.value*100)
+		slider.value_changed.connect(func(value):
+			if not menu or not hero: return
+			value_label.text = "%+d%%" % roundi(value*100)
+			if row[1]=="gluteos":
+				hero.set_glutes(value)
+				file.set_value("corpo",look_key()+"_gluteos",value)
+			else:
+				hero.look[row[1]] = value
+				Appearance.body(hero,true)
+				Appearance.write(file,look_key(),hero.look)
+		)
 
 func change_sex(value):
 	if sex == value: return
@@ -1599,8 +1697,14 @@ func select(i):
 		return
 	if hero: hero.free()
 	hero = model
-	if is_instance_valid(body_button): body_button.disabled = hero.body_shape_index < 0
 	hero.set_glutes(float(file.get_value("corpo",id+"_"+sex+"_gluteos",0.0)))
+	var custom: bool = Appearance.ready_for(hero)
+	if custom: Appearance.apply(hero,Appearance.read(file,id+"_"+sex))
+	if is_instance_valid(body_button): body_button.disabled = not custom and hero.body_shape_index < 0
+	for j in look_buttons.size():
+		if not is_instance_valid(look_buttons[j]): continue
+		look_buttons[j].disabled = not custom or (LOOK_TABS[j]=="Barba" and Appearance.beard_options(id+"_"+sex).is_empty())
+		look_buttons[j].tooltip_text = "" if not look_buttons[j].disabled else ("Este corpo não tem barba" if custom else "Disponível quando o modelo final desta raça chegar")
 	race = i
 	GameState.selected_race = id
 	GameState.selected_sex = sex
@@ -1857,9 +1961,9 @@ func play():
 	breath_panel.add_child(swim_help)
 	breath_panel.hide()
 	notice = centered(240,563,800,"Explore a floresta. Siga a estrada do leste para outras cidades." if forest else "Siga a trilha até o portão.",18,"ffffff")
-	txt(23,613,"Botão direito    Atacar / Interagir",16,"ffdd99")
+	txt(23,601,"Botão direito    Atacar / Interagir",16,"ffdd99")
 	txt(23,627,"W/S  Mover    A/D  Girar\nQ/E  Lado    Shift  Andar\nR  Correr    Espaço  Pular",13)
-	var help = txt(830,535,"Defesa automática     T   Chuva\nZ   Guardar / Sacar      Esc   Parar\nF4   Trocar herói\nArraste com o mouse para girar",14)
+	var help = txt(830,482,"Defesa automática     T   Chuva\nZ   Guardar / Sacar      Esc   Parar\nF4   Trocar herói\nArraste com o mouse para girar",14)
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	help.size.x = 424
 	bag_items.clear()

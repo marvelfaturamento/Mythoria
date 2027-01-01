@@ -10,7 +10,7 @@ const CURL:=3.75 # radianos percorridos pela ponta dos dedos
 static func install(rig:Skeleton3D,actor:MeshInstance3D)->bool:
 	var source:=actor.mesh as ArrayMesh
 	if not source or not actor.skin:return false
-	if source.get_blend_shape_count()>0 and source.get_blend_shape_name(source.get_blend_shape_count()-1)==SHAPES.Right:return true
+	if actor.find_blend_shape_by_name(SHAPES.Right)>=0:return true
 	var frames:Dictionary={}
 	for side in SHAPES:
 		if Grip.fingers(rig,side).has("Index1"):return false

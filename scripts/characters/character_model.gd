@@ -71,6 +71,11 @@ var original_shoulder_width := 0.0
 const GROUNDED_DANCES := ["Dance","Freestyle dance","The twist","Lindy hop","Breakdance footwork","Ballet_ side arabesque_ turn step"]
 const STANDING_SOCIAL := ["Arms folded","Shaking head no","Drink and take a break"]
 var uses_fox := false
+## Aparencia escolhida (scripts/characters/appearance.gd).
+var race_key := ""
+var sex_key := ""
+var look: Dictionary = {}
+var look_turn := 0
 var uses_shared_gait := false
 var uses_reference_gait: bool:
 	get: return uses_fox or uses_shared_gait
@@ -90,6 +95,10 @@ func setup(race_id: String, sex: String) -> bool:
 	if _scene:
 		_scene.free()
 	_scene = instance
+	race_key = race_id
+	sex_key = sex
+	look = {}
+	look_turn += 1
 	current = &""
 	_ground_speeds.clear()
 	uses_custom_art = path == DATABASE.custom_model_path(race_id, sex)

@@ -33,6 +33,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 	var rig: Skeleton3D=model.skeleton
 	var actor: MeshInstance3D=model.model_mesh
 	if not is_instance_valid(rig) or not is_instance_valid(actor) or not actor.mesh or not actor.skin: return
+	preload("res://scripts/characters/appearance.gd").helmet(model,items.has("Capacete"))
 	# Prototype's full suit was only used as character-creation preview.
 	for name in ["Regalia","Cota"]:
 		var preview:=rig.get_node_or_null(name) as Node3D
@@ -181,6 +182,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 	var garment_hips:=at(rig,"Hips",Vector3.ZERO)
 	if race=="elfa_noturna" and not data.is_empty():garment_hips.y+=float(data[0].height)*0.060
 	SkinWear.apply(actor,Occlusion.original(actor) as ArrayMesh,data,items,armor_type,race,garment_hips,forward,SLOTS,closed,elf_shell,elf_pants,elf_boots,elf_boot_top)
+	preload("res://scripts/characters/appearance.gd").dress(actor)
 	for part in holder.get_children():
 		if part.get_meta("dynamic_cape",false):part.set_obstacles(actor,holder,data)
 
