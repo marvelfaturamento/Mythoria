@@ -18,7 +18,7 @@ SCALP = {"humano_F": [(0, 1.612, -.007), (.0655, .088, .0905), (0, 1.56, -.035),
          "velyriano_F": [(0, 1.688, .0), (.072, .083, .090), (0, 1.63, -.03), (0, 1.49, -.05), .046, .055, (0, 1.38, -.05), (.15, .135, .058), 1.60],
          "elfa_noturna_F": [(0, 1.690, -.012), (.070, .086, .092), (0, 1.63, -.035), (0, 1.49, -.045), .045, .054, (0, 1.39, -.05), (.14, .125, .066), 1.60],
          "orc_M": [(0, 1.985, .022), (.086, .086, .104), (0, 1.93, -.02), (0, 1.85, -.05), .078, .095, (0, 1.72, -.06), (.25, .16, .14), 1.90],
-         "minotauro_M": [(0, 1.685, .030), (.098, .092, .112), (0, 1.62, -.03), (0, 1.47, -.07), .100, .125, (0, 1.33, -.07), (.25, .20, .145), 1.585],
+         "minotauro_M": [(0, 1.685, .030), (.098, .092, .112), (0, 1.62, -.03), (0, 1.47, -.07), .100, .125, (0, 1.34, -.055), (.25, .20, .125), 1.585],
          "minotauro_F": [(0, 1.822, .060), (.082, .084, .098), (0, 1.78, .0), (0, 1.60, -.05), .072, .088, (0, 1.46, -.055), (.19, .165, .072), 1.72]}
 # lado, abertura (x, y, meia largura, meia altura), iris (x, y, raio), fenda da pupila
 EYES = {"humano_F": [(0, -.029, 1.5708, .0128, .0060, -.029, 1.5722, .0063), (0, .0303, 1.5707, .0138, .0064, .0308, 1.5718, .0063)], "orc_M": [(0, -.0510, 1.9612, .0120, .0056, -.0510, 1.9614, .0056), (0, .0400, 1.9608, .0120, .0056, .0400, 1.9610, .0056)],
@@ -106,9 +106,6 @@ def main(only=""):
         Image.fromarray((np.dstack([gaussian_filter(spread(a), .5) for a in paint(k, p, ok)]) * 255).astype("u1")).save(OUT + k + "_marcas.png", optimize=True)
         near = skin & (p[:, 2] < -.02) & (p[:, 1] < (SCALP[k][-1] if k in SCALP else 9) + .02) & (p[:, 1] > (SCALP[k][-1] if k in SCALP else 0) - .30); med = lambda m: np.median(col[m], 0).round(3).tolist()
         info[k] = {"nape": med(near if near.sum() > 200 else skin), "skin": med(skin), "hair": med(hair) if hair.sum() > 50 else [], "eyes": eyes(k, g), "cols": 15, "rows": 11, "scalp": [list(v) if isinstance(v, tuple) else v for v in SCALP[k]] if k in SCALP else []}
-        if k in SCALP:  # posicao original -> posicao junto ao cranio, para o corte curto
-            uv = g.U % 1; h = mask[(uv[:, 1] * N).astype(int).clip(0, N - 1), (uv[:, 0] * N).astype(int).clip(0, N - 1), 0] > .5; h = welded(g, h & ~keep(g.P)); a = np.unique(np.round(g.P[h], 6).astype("f4"), axis=0); q = cropped(k, a.astype(float)); e = 1e-4; n = np.stack([sdf(k, q + e * np.eye(3)[i]) - sdf(k, q - e * np.eye(3)[i]) for i in range(3)], 1); n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
-            open(OUT + k + "_corte.bin", "wb").write(np.hstack([a, q.astype("f4"), n.astype("f4")]).tobytes())
         if k in JAW: info[k]["jaw"] = jaw(k, g)
         print(k, "cabelo %.3f pele %.3f" % (hair.sum() / ok.sum(), skin.sum() / ok.sum()), flush=True); json.dump(info, open(path, "w"), separators=(",", ":"))
 

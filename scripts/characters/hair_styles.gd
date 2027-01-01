@@ -2,13 +2,15 @@ extends RefCounted
 ## Penteados e barbas feitos de mechas: cada mecha e um tubo achatado que segue
 ## uma curva. O espaco de trabalho e o cranio: centro na origem, raio 1, y para
 ## cima e z para a frente; `place` leva para o corpo de cada raca.
-const STYLES:=["Original","Curto","Raspado","Moicano","Lateral raspada","Rabo alto","Coque","Tranças","Longo"]
+const STYLES:=["Original","Careca","Raspado","Curto","Moicano","Lateral raspada","Rabo alto","Coque","Tranças","Longo"]
 const BEARDS:=["Sem barba","Barba cheia","Barba longa","Barba trançada","Cavanhaque"]
 const SHAVED:=["Raspado","Moicano"]
 
 var verts:=PackedVector3Array();var normals:=PackedVector3Array();var tangents:=PackedFloat32Array()
 var uvs:=PackedVector2Array();var colors:=PackedColorArray();var index:=PackedInt32Array()
 var gold_from:=-1
+## Altura da linha do cabelo na testa, em graus acima do centro do cranio.
+var front:=21.0
 var center:=Vector3.ZERO;var radii:=Vector3.ONE
 var rng:=RandomNumberGenerator.new()
 
@@ -52,6 +54,11 @@ func head_lock(points:Array,width:float,thick:float,steps:=9,profile:="mecha")->
 	var unit:=(radii.x+radii.z)*0.5
 	lock(path,(path[0]-center).normalized(),width*unit,thick*unit,profile)
 
+## Altura da linha do cabelo em cada direcao (graus).
+func _edge(turn:float)->float:
+	var t:=absf(turn)
+	return front-(front+10.0)*pow(t/104.0,1.3) if t<104.0 else -10.0-16.0*clampf((t-104.0)/30.0,0.0,1.0)
+
 static func dir(up:float,turn:float)->Vector3:
 	var u:=deg_to_rad(up);var t:=deg_to_rad(turn)
 	return Vector3(cos(u)*sin(t),sin(u),cos(u)*cos(t))
@@ -81,10 +88,19 @@ func build(style:String,feathers:=false)->bool:
 	match style:
 		"Moicano":
 			for i in 17:
-				var t:=float(i)/16;var up:=lerpf(38.0,178.0,t);var d:=dir(up,0.0);var tall:=lerpf(0.55,0.95,sin(PI*minf(1.0,t*1.25)))*lerpf(1.0,0.62,t);var tangent:=dir(up+90.0,0.0)
+				var t:=float(i)/16;var up:=lerpf(front+6.0,178.0,t);var d:=dir(up,0.0);var tall:=lerpf(0.55,0.95,sin(PI*minf(1.0,t*1.25)))*lerpf(1.0,0.62,t);var tangent:=dir(up+90.0,0.0)
 				for s in [-1,0,1]:
 					var root:=d*0.94+Vector3(0.11*s,0,0);var lean:=tangent*(0.20+0.30*t)
 					head_lock([root,root+d*tall*0.50+lean*0.25+Vector3(0.03*s,0,0),root+d*tall*(1.0 if s==0 else 0.84)+lean+jitter(0.05)],0.15 if not feathers else 0.20,0.085 if not feathers else 0.03,6,"pena" if feathers else "mecha")
+			return true
+		"Curto":
+			# Mechinhas em fileiras, da testa para a nuca, todas penteadas para tras.
+			for row in 11:
+				var t:=row/10.0
+				for i in 25:
+					var turn:=-170.0+340.0*(i+0.5*(row%2))/24.0;var edge:=_edge(turn);var up:=lerpf(edge,86.0,1.0-pow(1.0-t,1.25));if row==0:up=edge
+					var root:=dir(up,turn)*0.985;var flow:=(Vector3(0.10*signf(sin(deg_to_rad(turn))),0.10,-1.0)+Vector3.DOWN*(0.9 if absf(turn)>75.0 else 0.0)+jitter(0.14));flow=(flow-root*flow.dot(root)).normalized()
+					var long:=rng.randf_range(0.34,0.46);head_lock([root,(root+flow*long*0.5).normalized()*(1.075+0.02*t),(root+flow*long).normalized()*1.045],0.125,0.045,5)
 			return true
 		"Lateral raspada":
 			for row in 3:
@@ -130,14 +146,20 @@ func build(style:String,feathers:=false)->bool:
 
 ## Cabelo puxado para tras ate o ponto de amarrar.
 func _pulled(to:Vector3,halves:=false)->void:
+	if halves:
+		# Laterais: da linha do cabelo ate atras da orelha.
+		for s in [-1.0,1.0]:
+			for i in 9:
+				var root:=dir(_edge(10.0+11.0*i)+1.0,(10.0+11.0*i)*s)*0.985;var goal:=Vector3(to.x*s,to.y,to.z);var mid:=(root+goal).normalized()*1.05
+				head_lock([root,(root*0.6+mid*0.5).normalized()*1.04,mid,goal],0.18,0.045,8)
 	for i in 34:
 		var turn:=-160.0+320.0*i/33.0
 		if halves:
 			var s:=signf(turn) if absf(turn)>1.0 else 1.0;var t:=absf(turn)/160.0
-			var root:=Vector3(0.03*s,0,0)+dir(lerpf(54.0,150.0,t),0.0)*0.97;var goal:=Vector3(to.x*s,to.y,to.z);var mid:=(root+goal).normalized()*1.05
-			head_lock([root,(root*0.6+mid*0.5).normalized()*1.045,mid,goal],0.15,0.045,8)
+			var root:=Vector3(0.03*s,0,0)+dir(lerpf(front+2.0,206.0,t),0.0)*0.97;var goal:=Vector3(to.x*s,to.y,to.z);var mid:=(root+goal).normalized()*1.05
+			head_lock([root,(root*0.6+mid*0.5).normalized()*1.045,mid,goal],0.20,0.045,8)
 			continue
-		var root:=dir(lerpf(33.0,-26.0,minf(1.0,pow(absf(turn)/125.0,1.2))),turn)*0.985;var mid:=(root+to*0.9).normalized()*1.05
+		var root:=dir(_edge(turn)+1.0,turn)*0.985;var mid:=(root+to*0.9).normalized()*1.05
 		head_lock([root,(root*0.7+mid*0.4).normalized()*1.035,mid,to],0.155,0.045,8)
 
 func _band(at:Vector3,axis:Vector3,radius:float)->void:

@@ -18,7 +18,15 @@ func run()->void:
 		for style in Look.hair_options(key):
 			var pick:=Look.blank();pick.cabelo=style;pick.olhos=3;if not Look.beard_options(key).is_empty():pick.barba="Barba trançada"
 			Look.apply(m,pick);var added:=m.skeleton.get_node_or_null("Penteado")
-			check((added!=null)==(style not in ["Original","Curto","Raspado"]),"%s: penteado %s"%[key,style]);check(m.skeleton.get_node_or_null("Olhos")!=null,"%s: olhos"%key)
+			check((added!=null)==(style not in ["Original","Careca","Raspado"]),"%s: penteado %s"%[key,style]);check(m.skeleton.get_node_or_null("Olhos")!=null,"%s: olhos"%key)
+			if style!="Original" and not Look.info(key).scalp.is_empty():
+				var mesh:=m.model_mesh.mesh as ArrayMesh;check(mesh.get_surface_count()==original.get_surface_count()+1,"%s: pele nova no lugar do cabelo"%key)
+				var w:PackedFloat32Array=mesh.surface_get_arrays(mesh.get_surface_count()-1)[Mesh.ARRAY_WEIGHTS];var wide:int=w.size()/mesh.surface_get_arrays(mesh.get_surface_count()-1)[Mesh.ARRAY_VERTEX].size();var loose:=0
+				for i in range(0,w.size(),wide):
+					var sum:=0.0
+					for k in wide:sum+=w[i+k]
+					if absf(sum-1.0)>0.02:loose+=1
+				check(loose==0,"%s: %d pontos da pele nova sem osso"%[key,loose])
 			if added:
 				var box:AABB=added.mesh.get_aabb();check(box.size.y<m.model_height*0.5 and box.size.x<m.model_height*0.4,"%s: %s do tamanho da cabeca"%[key,style])
 				for v in added.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:if not v.is_finite():check(false,"%s: %s com ponto invalido"%[key,style]);break

@@ -10,9 +10,9 @@ class Glb:
         raw = open(path, "rb").read(); self.dir = os.path.dirname(path)
         if raw[:4] == b"glTF": n = struct.unpack("<I", raw[12:16])[0]; self.j = json.loads(raw[20:20 + n]); self.bin = raw[20 + n + 8:]
         else: self.j = json.loads(raw); self.bin = open(os.path.join(self.dir, self.j["buffers"][0]["uri"]), "rb").read()
-        ps = [p for m in self.j["meshes"] for p in m["primitives"]]; off = 0; P = []; U = []; F = []
-        for p in ps: a = p["attributes"]; P.append(self.acc(a["POSITION"])); U.append(self.acc(a["TEXCOORD_0"])); F.append(self.acc(p["indices"]).reshape(-1, 3).astype(int) + off); off += len(P[-1])
-        self.P, self.U, self.F = np.concatenate(P).astype(float), np.concatenate(U).astype(float), np.concatenate(F); mat = self.j["materials"][ps[0]["material"]]
+        ps = [p for m in self.j["meshes"] for p in m["primitives"]]; off = 0; P = []; U = []; F = []; N = []; J = []; W = []
+        for p in ps: a = p["attributes"]; P.append(self.acc(a["POSITION"])); U.append(self.acc(a["TEXCOORD_0"])); N.append(self.acc(a["NORMAL"])); J.append(self.acc(a["JOINTS_0"]).astype(int)); w = self.acc(a["WEIGHTS_0"]); W.append(w.astype(float) / (1 if w.dtype.kind == "f" else np.iinfo(w.dtype).max)); F.append(self.acc(p["indices"]).reshape(-1, 3).astype(int) + off); off += len(P[-1])
+        self.P, self.U, self.F = np.concatenate(P).astype(float), np.concatenate(U).astype(float), np.concatenate(F); self.N, self.J, self.W = np.concatenate(N).astype(float), np.concatenate(J), np.concatenate(W); self.joints = [self.j["nodes"][i].get("name", "") for i in self.j["skins"][0]["joints"]]; mat = self.j["materials"][ps[0]["material"]]
         t = mat["pbrMetallicRoughness"].get("baseColorTexture"); self.img = self.image(self.j["textures"][t["index"]]) if t else None
     def acc(self, i):
         a = self.j["accessors"][i]; v = self.j["bufferViews"][a["bufferView"]]; d = np.dtype(T[a["componentType"]]); c = C[a["type"]]; st = v.get("byteStride", d.itemsize * c); o = v.get("byteOffset", 0) + a.get("byteOffset", 0)

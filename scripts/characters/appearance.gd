@@ -7,6 +7,7 @@ const Shared:=preload("res://scripts/characters/shared_animations.gd")
 const Hair:=preload("res://scripts/characters/hair_styles.gd")
 const DIR:="res://assets/characters/aparencia/"
 const SKIN:=preload("res://scripts/characters/appearance_skin.gdshader")
+const RELIEF:=preload("res://scripts/characters/appearance_relief.gdshader")
 const EYE:=preload("res://scripts/characters/appearance_eye.gdshader")
 const LOCK:=preload("res://scripts/characters/appearance_hair.gdshader")
 const SHAPES:=[&"Musculos",&"Porte"]
@@ -137,64 +138,101 @@ static func _swap(actor:MeshInstance3D,mesh:ArrayMesh)->void:
 	dress(actor)
 
 # --------------------------------------------------------- corte do cabelo
+## <modelo>_careca.bin: pontos do cabelo original a remover e a pele nova
+## (cranio, testa, nuca e ombros) reconstruida por tools/characters/bald.py.
 static func _cut_data(key:String)->Dictionary:
 	if cuts.has(key):return cuts[key]
-	var out:={"cells":{},"values":PackedFloat32Array()};var file:=FileAccess.open(DIR+key+"_corte.bin",FileAccess.READ)
+	var out:={};var file:=FileAccess.open(DIR+key+"_careca.bin",FileAccess.READ)
 	if file:
-		out.values=file.get_buffer(file.get_length()).to_float32_array();var v:PackedFloat32Array=out.values;var cells:Dictionary=out.cells
-		for i in range(0,v.size(),9):cells[_cell(Vector3(v[i],v[i+1],v[i+2]))]=i
+		var head:Dictionary=JSON.parse_string(file.get_buffer(file.get_32()).get_string_from_utf8());var cells:={};var n:=int(head.verts);var floor_y:=INF
+		var cut:=file.get_buffer(int(head.cut)*12).to_float32_array()
+		for i in range(0,cut.size(),3):cells[_cell(Vector3(cut[i],cut[i+1],cut[i+2]))]=true;floor_y=minf(floor_y,cut[i+1])
+		var edge:=_vectors(file.get_buffer(int(head.rim)*12));var turned:=_vectors(file.get_buffer(int(head.rim)*12));var rim:={}
+		for i in edge.size():rim[_cell(edge[i])]=turned[i];floor_y=minf(floor_y,edge[i].y)
+		out={"rim":rim,"cells":cells,"floor":floor_y,"bones":head.bones,"v":_vectors(file.get_buffer(n*12)),"n":_vectors(file.get_buffer(n*12))}
+		var flat:=file.get_buffer(n*8).to_float32_array();var uv:=PackedVector2Array();uv.resize(n)
+		for i in n:uv[i]=Vector2(flat[i*2],flat[i*2+1])
+		out["uv"]=uv;out["w"]=file.get_buffer(n*16).to_float32_array();out["j"]=file.get_buffer(n*16).to_int32_array();var tri:=file.get_buffer(int(head.index)*4).to_int32_array()
+		for i in range(0,tri.size(),3):var keep:=tri[i+1];tri[i+1]=tri[i+2];tri[i+2]=keep # o Godot usa o sentido horario
+		out["i"]=tri
 	cuts[key]=out;return out
+static func _vectors(bytes:PackedByteArray)->PackedVector3Array:
+	var f:=bytes.to_float32_array();var out:=PackedVector3Array();out.resize(f.size()/3)
+	for i in out.size():out[i]=Vector3(f[i*3],f[i*3+1],f[i*3+2])
+	return out
 static func _cell(p:Vector3)->Vector3i:return Vector3i((p*4000.0).round())
-static func _find(cells:Dictionary,p:Vector3)->int:
-	var c:=_cell(p);var hit:int=cells.get(c,-1)
-	if hit>=0:return hit
+## Valor guardado para este ponto (ou null).
+static func _at(cells:Dictionary,p:Vector3)->Variant:
+	var c:=_cell(p);var hit:Variant=cells.get(c)
+	if hit!=null:return hit
 	# A importacao arredonda as posicoes: confere as celulas vizinhas.
 	for x in [-1,0,1]:
 		for y in [-1,0,1]:
 			for z in [-1,0,1]:
-				hit=cells.get(c+Vector3i(x,y,z),-1);if hit>=0:return hit
-	return -1
+				hit=cells.get(c+Vector3i(x,y,z));if hit!=null:return hit
+	return null
 
-## Junta o cabelo original ao cranio (ou devolve a malha original).
+## Troca o cabelo original pela cabeca careca (ou devolve a malha original).
 static func shape(model:Node3D)->void:
 	var actor:MeshInstance3D=model.model_mesh;var key:=key_of(model.race_key,model.sex_key)
-	var cropped:bool=model.look.cabelo!="Original" and FileAccess.file_exists(DIR+key+"_corte.bin")
-	if cropped==bool(actor.get_meta("cabelo_cortado",false)):return
-	actor.set_meta("cabelo_cortado",cropped)
+	var bald:bool=model.look.cabelo!="Original" and not info(key).scalp.is_empty() and not _cut_data(key).is_empty()
+	if bald==bool(actor.get_meta("cabelo_cortado",false)):return
+	actor.set_meta("cabelo_cortado",bald)
 	if not actor.has_meta("malha_original"):actor.set_meta("malha_original",actor.mesh)
 	var source:=actor.get_meta("malha_original") as ArrayMesh
-	if not cropped:_swap(actor,source);return
+	if not bald:_swap(actor,source);return
 	if actor.has_meta("malha_cortada"):_swap(actor,actor.get_meta("malha_cortada"));return
-	var data:=_cut_data(key);var cells:Dictionary=data.cells;var values:PackedFloat32Array=data.values;var out:=ArrayMesh.new();out.blend_shape_mode=source.blend_shape_mode
-	var absolute:=out.blend_shape_mode==Mesh.BLEND_SHAPE_MODE_NORMALIZED;var floor_y:=INF
-	for i in range(1,values.size(),9):floor_y=minf(floor_y,values[i])
+	var data:=_cut_data(key);var cells:Dictionary=data.cells;var out:=ArrayMesh.new();out.blend_shape_mode=source.blend_shape_mode
 	for i in source.get_blend_shape_count():out.add_blend_shape(source.get_blend_shape_name(i))
 	for s in source.get_surface_count():
-		var a:=source.surface_get_arrays(s);var shapes:Array=source.surface_get_blend_shape_arrays(s);var v:PackedVector3Array=a[Mesh.ARRAY_VERTEX];var old:=v.duplicate();var n:PackedVector3Array=a[Mesh.ARRAY_NORMAL];var moved:=PackedByteArray();moved.resize(v.size())
-		var stored:Array=[];for shape_arrays in shapes:stored.append([shape_arrays[Mesh.ARRAY_VERTEX],shape_arrays[Mesh.ARRAY_NORMAL]])
+		var a:=source.surface_get_arrays(s);var v:PackedVector3Array=a[Mesh.ARRAY_VERTEX];var gone:=PackedByteArray();gone.resize(v.size())
+		var n:PackedVector3Array=a[Mesh.ARRAY_NORMAL];var shapes:Array=source.surface_get_blend_shape_arrays(s);var lit:Array=[]
+		if out.blend_shape_mode==Mesh.BLEND_SHAPE_MODE_NORMALIZED:for shape_arrays in shapes:lit.append(shape_arrays[Mesh.ARRAY_NORMAL])
 		for i in v.size():
-			if v[i].y<floor_y-0.001:continue
-			var k:=_find(cells,v[i]);if k<0:continue
-			var q:=Vector3(values[k+3],values[k+4],values[k+5]);var m:=Vector3(values[k+6],values[k+7],values[k+8]);moved[i]=1
-			if absolute:
-				for pair in stored:pair[0][i]+=q-v[i]
-			m=(m*0.93+n[i]*0.07).normalized();v[i]=q;n[i]=m
-			if absolute:
-				for pair in stored:if pair[1]!=null:pair[1][i]=m
-		for i in shapes.size():
-			shapes[i][Mesh.ARRAY_VERTEX]=stored[i][0];if stored[i][1]!=null:shapes[i][Mesh.ARRAY_NORMAL]=stored[i][1]
-		# Triangulos entre o fio e o corpo virariam espinhos: saem.
+			if v[i].y<data.floor-0.001:continue
+			if _at(cells,v[i])!=null:gone[i]=1;continue
+			var light:Variant=_at(data.rim,v[i]);if light==null:continue
+			n[i]=light
+			for k in lit.size():if lit[k]!=null:lit[k][i]=light
+		a[Mesh.ARRAY_NORMAL]=n
+		for k in lit.size():shapes[k][Mesh.ARRAY_NORMAL]=lit[k]
 		var index:PackedInt32Array=a[Mesh.ARRAY_INDEX];var keep:=PackedInt32Array()
 		for i in range(0,index.size()-2,3):
-			var x:=index[i];var y:=index[i+1];var z:=index[i+2];var sum:=moved[x]+moved[y]+moved[z]
-			if sum==1 or sum==2:
-				var now:=maxf(v[x].distance_to(v[y]),maxf(v[y].distance_to(v[z]),v[z].distance_to(v[x])));var before:=maxf(old[x].distance_to(old[y]),maxf(old[y].distance_to(old[z]),old[z].distance_to(old[x])))
-				if now>0.12:continue
-			keep.append(x);keep.append(y);keep.append(z)
-		a[Mesh.ARRAY_VERTEX]=v;a[Mesh.ARRAY_NORMAL]=n;a[Mesh.ARRAY_INDEX]=keep
+			if gone[index[i]] or gone[index[i+1]] or gone[index[i+2]]:continue
+			keep.append(index[i]);keep.append(index[i+1]);keep.append(index[i+2])
+		a[Mesh.ARRAY_INDEX]=keep
 		out.add_surface_from_arrays(source.surface_get_primitive_type(s),a,shapes,{},source.surface_get_format(s)&Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
 		out.surface_set_material(s,source.surface_get_material(s));out.surface_set_name(s,source.surface_get_name(s))
+	_add_skin(model,out,source,data,key)
 	actor.set_meta("malha_cortada",out);_swap(actor,out)
+
+static func _add_skin(model:Node3D,out:ArrayMesh,source:ArrayMesh,data:Dictionary,key:String)->void:
+	var skin:Skin=model.model_mesh.skin;var rig:Skeleton3D=model.skeleton;var binds:={}
+	for i in skin.get_bind_count():
+		var b:=skin.get_bind_bone(i);binds[String(skin.get_bind_name(i)) if b<0 else rig.get_bone_name(b)]=i
+	var map:=PackedInt32Array()
+	for name in data.bones:map.append(binds.get(name,binds.get(String(name).replace(":","_"),binds.get(String(name).replace(".","_"),-1))))
+	var first:=source.surface_get_arrays(0);var wide:=8 if source.surface_get_format(0)&Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS else 4;var n:int=data.v.size();var bones:=PackedInt32Array();var weights:=PackedFloat32Array();bones.resize(n*wide);weights.resize(n*wide)
+	for i in n:
+		var sum:=0.0
+		for k in 4:
+			var b:=map[data.j[i*4+k]];if b<0:continue
+			bones[i*wide+k]=b;weights[i*wide+k]=data.w[i*4+k];sum+=data.w[i*4+k]
+		for k in 4:weights[i*wide+k]/=maxf(sum,0.0001)
+	var a:=[];a.resize(Mesh.ARRAY_MAX);a[Mesh.ARRAY_VERTEX]=data.v;a[Mesh.ARRAY_NORMAL]=data.n;a[Mesh.ARRAY_TEX_UV]=data.uv;a[Mesh.ARRAY_BONES]=bones;a[Mesh.ARRAY_WEIGHTS]=weights;a[Mesh.ARRAY_INDEX]=data.i
+	# As formas do corpo precisam do mesmo formato em todas as superficies.
+	var tangents:=PackedFloat32Array();tangents.resize(n*4)
+	for i in n:
+		var t:Vector3=data.n[i].cross(Vector3.UP if absf(data.n[i].y)<0.9 else Vector3.RIGHT).normalized();tangents[i*4]=t.x;tangents[i*4+1]=t.y;tangents[i*4+2]=t.z;tangents[i*4+3]=1.0
+	a[Mesh.ARRAY_TANGENT]=tangents
+	var absolute:=out.blend_shape_mode==Mesh.BLEND_SHAPE_MODE_NORMALIZED;var shapes:Array=[]
+	for i in out.get_blend_shape_count():
+		var zero_v:=PackedVector3Array();zero_v.resize(n);var zero_t:=PackedFloat32Array();zero_t.resize(n*4);var made:=[];made.resize(Mesh.ARRAY_MAX)
+		made[Mesh.ARRAY_VERTEX]=data.v.duplicate() if absolute else zero_v;made[Mesh.ARRAY_NORMAL]=data.n.duplicate() if absolute else zero_v;made[Mesh.ARRAY_TANGENT]=tangents.duplicate() if absolute else zero_t;shapes.append(made)
+	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,a,shapes,{},Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if wide==8 else 0)
+	var base:=source.surface_get_material(0) as StandardMaterial3D;var m:=StandardMaterial3D.new();m.albedo_texture=load(DIR+key+"_careca_cor.png");m.roughness=0.62;m.metallic_specular=0.4
+	if base:m.albedo_color=base.albedo_color;m.cull_mode=base.cull_mode
+	out.surface_set_material(out.get_surface_count()-1,m);out.surface_set_name(out.get_surface_count()-1,"Careca")
 
 # ------------------------------------------------ penteado, barba e olhos
 static func _bind(model:Node3D,names:Array)->int:
@@ -232,6 +270,7 @@ static func hair(model:Node3D)->void:
 	if scalp.is_empty():scalp={"corvo":[[0,1.712,-0.012],[0.075,0.086,0.108]],"kitsune":[[-0.0315,1.572,0.160],[0.070,0.086,0.090]]}.get(model.race_key,[])
 	if scalp.is_empty():return
 	var style:=Hair.new();style.center=Vector3(scalp[0][0],scalp[0][1],scalp[0][2]);style.radii=Vector3(scalp[1][0],scalp[1][1],scalp[1][2])+Vector3.ONE*0.0035;var unit:=(style.radii.x+style.radii.z)*0.5
+	style.front={"velyriano":35.0,"orc":30.0}.get(model.race_key,21.0)
 	if style.build(model.look.cabelo,model.race_key=="corvo"):
 		if model.look.cabelo=="Tranças":_shoulder_braids(model,style,unit)
 		if model.look.cabelo in ["Longo","Rabo alto"]:_drape(model,style,unit)
@@ -250,7 +289,7 @@ static func _finish(model:Node3D,name:String,style:RefCounted,materials:Array,he
 ## Duas trancas que caem por cima dos ombros, encostadas no corpo medido.
 static func _shoulder_braids(model:Node3D,style:RefCounted,unit:float)->void:
 	var near:=PackedVector3Array();var c:Vector3=style.center
-	var v:PackedVector3Array=(model.model_mesh.mesh as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var v:PackedVector3Array=_points(model)
 	for i in range(0,v.size(),3):
 		if v[i].y<c.y-unit*0.6 and v[i].y>c.y-unit*4.2 and absf(v[i].x-c.x)<unit*2.6:near.append(v[i])
 	var ties:Array=[]
@@ -265,14 +304,24 @@ static func _shoulder_braids(model:Node3D,style:RefCounted,unit:float)->void:
 					if absf(q.y-p.y)<unit*0.22 and absf(q.x-p.x)<unit*0.22:front=maxf(front,q.z)
 				if front>-INF:p.z=lerpf(p.z,front+unit*0.17,smoothstep(0.30,0.55,t))
 			path[i]=p
+		for pass_index in 3:
+			for i in range(1,path.size()-1):path[i]=path[i]*0.5+(path[i-1]+path[i+1])*0.25
 		style.braid(path,Vector3(s,0,0.6).normalized(),unit*0.20,4.2);ties.append([path[0],path[1]-path[0]]);ties.append([path[path.size()-1],path[path.size()-1]-path[path.size()-2]])
 	style.gold_from=style.index.size()
 	for t in ties:
 		for k in 2:style.ring(t[0]+t[1].normalized()*unit*0.07*k,t[1],unit*0.135,unit*0.040)
 
+static func _points(model:Node3D)->PackedVector3Array:
+	var out:=PackedVector3Array();var mesh:=model.model_mesh.mesh as ArrayMesh
+	for s in mesh.get_surface_count():
+		var a:=mesh.surface_get_arrays(s);var v:PackedVector3Array=a[Mesh.ARRAY_VERTEX];var used:=PackedByteArray();used.resize(v.size())
+		for i in a[Mesh.ARRAY_INDEX]:used[i]=1
+		for i in v.size():if used[i]:out.append(v[i])
+	return out
+
 ## Encosta nas costas as mechas que cairiam para dentro do corpo.
 static func _drape(model:Node3D,style:RefCounted,unit:float)->void:
-	var v:PackedVector3Array=(model.model_mesh.mesh as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX];var back:={};var size:=unit*0.28;var top:float=style.center.y-unit*0.75
+	var v:PackedVector3Array=_points(model);var back:={};var size:=unit*0.28;var top:float=style.center.y-unit*0.75
 	for p in v:
 		if p.y>top or p.y<top-unit*3.0 or p.z>style.center.z:continue
 		var c:=Vector2i((Vector2(p.x,p.y)/size).round());back[c]=minf(back.get(c,INF),p.z)
@@ -309,36 +358,58 @@ static func eyes(model:Node3D)->void:
 static func tint(model:Node3D)->void:
 	var actor:MeshInstance3D=model.model_mesh;var look:Dictionary=model.look;var data:=info(key_of(model.race_key,model.sex_key))
 	model.look_turn+=1;var turn:int=model.look_turn
-	var cut:bool=look.cabelo!="Original" and not data.scalp.is_empty();var dyed:bool=int(look.cor_cabelo)>0 and not data.hair.is_empty()
+	var cut:bool=actor.get_meta("cabelo_cortado",false);var dyed:bool=int(look.cor_cabelo)>0 and not data.hair.is_empty()
 	if not cut and not dyed and int(look.pele)==0 and int(look.marca)==0:
 		if actor.has_meta("pele_pronta"):actor.remove_meta("pele_pronta")
 		dress(actor);return
-	var source:=(actor.get_meta("malha_original",actor.mesh) as Mesh).surface_get_material(0) as StandardMaterial3D
-	if not source or not source.albedo_texture or DisplayServer.get_name()=="headless" or not model.is_inside_tree():return
-	var key:=key_of(model.race_key,model.sex_key);var mask:=load(DIR+key+"_mascara.png") as Texture2D;var marks:=load(DIR+key+"_marcas.png") as Texture2D
-	if not mask or not marks:return
-	var tones:=skins(model.race_key);var pick:=clampi(int(look.pele),0,tones.size());var paint:=clampi(int(look.marca),0,3)
-	var m:=ShaderMaterial.new();m.shader=SKIN;m.set_shader_parameter("art",source.albedo_texture);m.set_shader_parameter("mask",mask);m.set_shader_parameter("marks",marks)
-	m.set_shader_parameter("skin_from",_vec(data.skin));m.set_shader_parameter("nape",_vec(data.nape))
-	if pick>0:m.set_shader_parameter("skin_to",_rgb(Color(tones[pick-1])));m.set_shader_parameter("skin_on",1.0)
-	if not data.hair.is_empty():m.set_shader_parameter("hair_from",_vec(data.hair));m.set_shader_parameter("hair_to",_rgb(hair_color(model)));m.set_shader_parameter("hair_on",1.0 if dyed else 0.0)
-	m.set_shader_parameter("crop",1.0 if cut else 0.0);m.set_shader_parameter("shaved",1.0 if cut and look.cabelo in Hair.SHAVED else 0.0)
-	var ink:=Color(MARK_COLORS[clampi(int(look.cor_marca),0,MARK_COLORS.size()-1)][1]);m.set_shader_parameter("mark_color",_rgb(ink));m.set_shader_parameter("mark_channel",Vector3(float(paint==1),float(paint==2),float(paint==3)))
-	var painted:=await _render(model,m,source.albedo_texture.get_size());if not is_instance_valid(model) or model.look_turn!=turn or not painted:return
-	var made:=source.duplicate() as StandardMaterial3D;made.albedo_texture=painted
-	if paint==3 and not source.emission_enabled:
-		var light:=m.duplicate() as ShaderMaterial;light.set_shader_parameter("only_marks",true);var glow:=await _render(model,light,Vector2(1024,1024))
-		if not is_instance_valid(model) or model.look_turn!=turn:return
-		if glow:made.emission_enabled=true;made.emission=Color.BLACK;made.emission_operator=BaseMaterial3D.EMISSION_OP_ADD;made.emission_texture=glow;made.emission_energy_multiplier=1.1
-	actor.set_meta("pele_pronta",[source,made]);dress(actor)
+	if DisplayServer.get_name()=="headless" or not model.is_inside_tree():return
+	var key:=key_of(model.race_key,model.sex_key);var mesh:=actor.get_meta("malha_cortada" if cut else "malha_original",actor.mesh) as Mesh;var jobs:Array=[[mesh.surface_get_material(0),key]]
+	if cut:jobs.append([mesh.surface_get_material(mesh.get_surface_count()-1),key+"_careca"])
+	var tones:=skins(model.race_key);var pick:=clampi(int(look.pele),0,tones.size());var paint:=clampi(int(look.marca),0,3);var ready:Array=[]
+	for job in jobs:
+		var source:=job[0] as StandardMaterial3D;if not source or not source.albedo_texture:continue
+		var mask:=load(DIR+job[1]+"_mascara.png") as Texture2D;var marks:=load(DIR+job[1]+"_marcas.png") as Texture2D
+		if not mask or not marks:continue
+		var m:=ShaderMaterial.new();m.shader=SKIN;m.set_shader_parameter("art",source.albedo_texture);m.set_shader_parameter("mask",mask);m.set_shader_parameter("marks",marks);m.set_shader_parameter("skin_from",_vec(data.skin))
+		if pick>0:m.set_shader_parameter("skin_to",_rgb(Color(tones[pick-1])));m.set_shader_parameter("skin_on",1.0)
+		if not data.hair.is_empty():m.set_shader_parameter("hair_from",_vec(data.hair));m.set_shader_parameter("hair_to",_rgb(hair_color(model)));m.set_shader_parameter("hair_on",1.0 if dyed else 0.0)
+		m.set_shader_parameter("scalp",0.0 if not cut else (1.0 if look.cabelo=="Careca" else (2.0 if look.cabelo in Hair.SHAVED else 3.0)));m.set_shader_parameter("new_skin",job[1]!=key)
+		# Sem o cabelo original, o que a mascara ainda acusa no rosto delas e pele.
+		if cut and job[1]==key and model.race_key in ["humano","elfa_noturna"]:m.set_shader_parameter("old_hair",0.0)
+		var ink:=Color(MARK_COLORS[clampi(int(look.cor_marca),0,MARK_COLORS.size()-1)][1]);m.set_shader_parameter("mark_color",_rgb(ink));m.set_shader_parameter("mark_channel",Vector3(float(paint==1),float(paint==2),float(paint==3)))
+		var painted:=await _render(model,m,source.albedo_texture.get_size());if not is_instance_valid(model) or model.look_turn!=turn or not painted:return
+		var made:=source.duplicate() as StandardMaterial3D;made.albedo_texture=painted
+		if cut and job[1]==key:
+			var rim:=load(DIR+key+"_careca_borda.png") as Texture2D
+			if rim and source.normal_texture:
+				var flat:=await _relief(model,source.normal_texture,rim,Vector3(0.5,0.5,1.0));if not is_instance_valid(model) or model.look_turn!=turn:return
+				if flat:made.normal_texture=flat
+			if rim and source.roughness_texture:
+				var dull:=await _relief(model,source.roughness_texture,rim,Vector3(1.0,0.62,0.0));if not is_instance_valid(model) or model.look_turn!=turn:return
+				if dull:
+					made.roughness_texture=dull
+					if source.metallic_texture==source.roughness_texture:made.metallic_texture=dull
+		if paint==3 and not source.emission_enabled:
+			var light:=m.duplicate() as ShaderMaterial;light.set_shader_parameter("only_marks",true);var glow:=await _render(model,light,Vector2(1024,1024))
+			if not is_instance_valid(model) or model.look_turn!=turn:return
+			if glow:made.emission_enabled=true;made.emission=Color.BLACK;made.emission_operator=BaseMaterial3D.EMISSION_OP_ADD;made.emission_texture=glow;made.emission_energy_multiplier=1.1
+		ready.append([source,made])
+	actor.set_meta("pele_pronta",ready);dress(actor)
 
 ## A roupa reorganiza as superficies do corpo: so as de pele recebem a pintura.
 static func dress(actor:MeshInstance3D)->void:
-	var pair:Array=actor.get_meta("pele_pronta",[]);if not actor.mesh:return
-	for i in actor.mesh.get_surface_count():actor.set_surface_override_material(i,pair[1] if not pair.is_empty() and actor.mesh.surface_get_material(i)==pair[0] else null)
+	var pairs:Array=actor.get_meta("pele_pronta",[]);if not actor.mesh:return
+	for i in actor.mesh.get_surface_count():
+		var fresh:Material=null
+		for pair in pairs:if actor.mesh.surface_get_material(i)==pair[0]:fresh=pair[1]
+		actor.set_surface_override_material(i,fresh)
 
 static func _vec(a:Array)->Vector3:return Vector3(a[0],a[1],a[2])
 static func _rgb(c:Color)->Vector3:return Vector3(c.r,c.g,c.b)
+
+static func _relief(model:Node3D,art:Texture2D,rim:Texture2D,plain:Vector3)->Texture2D:
+	var m:=ShaderMaterial.new();m.shader=RELIEF;m.set_shader_parameter("art",art);m.set_shader_parameter("rim",rim);m.set_shader_parameter("plain",plain)
+	return await _render(model,m,art.get_size())
 
 static func _render(model:Node3D,material:ShaderMaterial,size:Vector2)->Texture2D:
 	var view:=SubViewport.new();view.size=Vector2i(size);view.disable_3d=true;view.transparent_bg=false;view.render_target_update_mode=SubViewport.UPDATE_ONCE
