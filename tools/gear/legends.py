@@ -12,62 +12,29 @@ def cracks(paths, w, inner, z=.0035): return lambda p: np.maximum(np.min([line2(
 
 
 def guerreiro():
-    s = Sculpt("lend_guerreiro", 3000); handle(s, .031)
-    half = [(.0, 1.24), (.050, 1.13), (.118, 1.03), (.098, .965), (.158, .90), (.122, .83), (.112, .74), (.158, .69), (.108, .62), (.098, .52), (.140, .46), (.092, .40), (.098, .30), (.078, .20), (0, .16)]
-    out = half + [(-x * (1.0 if i % 2 else .94), y - .015 * (i % 3)) for i, (x, y) in reversed(list(enumerate(half[1:-1], 1)))]
-    def blade(p):
-        d, inner = slab(p, out, .030, .62, .034, .010 * np.exp(-(p[..., 0] / .026) ** 2) * (p[..., 1] < 1.02)); nick = .0035 * np.clip(noise(p, 42, 1), 0, 1) + .0022 * noise(p, 95, 2); return d + nick * .8
-    s.add("obsidiana", blade, (-.19, .13, -.05), (.19, 1.27, .05), 1.0, 300)
-    paths = [smooth([(0, .30), (.012, .44), (-.014, .57), (.010, .72), (-.008, .88), (.004, 1.03)], 5), [(.010, .42), (.052, .47), (.066, .52)], [(-.012, .55), (-.050, .60), (-.058, .66)], [(.010, .70), (.056, .77), (.062, .83)], [(-.008, .84), (-.050, .89), (-.066, .95)], [(-.006, .38), (-.044, .41)], [(.004, .93), (.034, .98)]]
-    s.add("lava", cracks(paths, .0105, lambda p: slab(p, out, .030, .62, .034, .010 * np.exp(-(p[..., 0] / .026) ** 2))[1]), (-.09, .28, -.05), (.09, 1.06, .05), .5, 260)
-    # cranio-guarda, com chifres que abracam a lamina
-    s.add("osso_velho", lambda p: np.minimum(skull(np.stack([p[..., 0], p[..., 1] - .165, p[..., 2] + .0], -1), .92), skull(np.stack([-p[..., 0], p[..., 1] - .165, -p[..., 2]], -1), .92)), (-.13, .00, -.17), (.13, .29, .17), 1.5, 170)
-    s.add("lava", lambda p: ball(mirror(np.stack([p[..., 0], p[..., 1], np.abs(p[..., 2])], -1)), (.040, .172, .072), .0165), (-.07, .14, -.10), (.07, .20, .10), .3, 90)
-    s.add("chifre", lambda p: curve(mirror(p), smooth([(.070, .185, 0), (.165, .165, .0), (.255, .215, .0), (.285, .330, .0), (.245, .440, .0), (.265, .500, 0)], 6), [.046, .044, .037, .028, .016, .002], None, 15, .20), (-.33, .10, -.06), (.33, .52, .06), 1.2, 230)
-    s.add("ouro_velho", lambda p: smin(np.abs(ball(np.stack([p[..., 0], p[..., 1] * 1.0, p[..., 2]], -1), (0, .085, 0), (.075, .030, .062))) - .010, curve(mirror(p), [(.075, .190, 0), (.100, .182, 0)], [.054, .053]), .012), (-.17, .03, -.08), (.17, .26, .08), .7, 170)
-    s.add("ouro_velho", lambda p: np.minimum(smin(ball(p, (0, -.185, 0), (.040, .032, .040)), cone(p, (0, -.16, 0), (0, -.145, 0), .034, .036), .01), np.min([curve(spin(p, 120 * k, 1), smooth([(.020, -.195, 0), (.052, -.225, 0), (.046, -.275, 0), (.016, -.300, 0)], 4), [.015, .014, .010, .001]) for k in range(3)], axis=0)), (-.08, -.32, -.08), (.08, -.12, .08), .8, 150)
-    s.add("lava", lambda p: ball(p, (0, -.243, 0), .030), (-.05, -.29, -.05), (.05, -.20, .05), .3, 70)
+    """Montante partido: dois gumes serrilhados em volta de um nucleo forjado."""
+    s = Sculpt("lend_guerreiro", 4600); handle(s, .031, -.20, .11)
+    half = [(.028, .20), (.118, .22), (.150, .30), (.240, .335), (.168, .385), (.150, .47), (.182, .55), (.290, .600), (.196, .655), (.172, .76), (.200, .85), (.305, .925), (.208, .965), (.188, 1.08), (.140, 1.24), (.060, 1.42), (.072, 1.20), (.066, 1.02), (.060, .84), (.062, .62), (.060, .42)]
+    wear = lambda p: .0035 * np.clip(noise(p, 42, 1), 0, 1) + .002 * noise(p, 95, 2)
+    s.add("obsidiana", lambda p: slab(mirror(p), half, .032, .60, .030)[0] + wear(p) * .8, (-.33, .17, -.05), (.33, 1.45, .05), 1.3, 330)
+    core = [(0, .18), (.046, .20), (.052, .60), (.050, 1.0), (.030, 1.20), (0, 1.32)]; cm = lambda p: slab(mirror(p), core + [(-.02, .18)][:0], .024, .9)[0]
+    s.add("aco_forjado", lambda p: np.maximum(np.maximum(poly(mirror(p), [(-.01, .18)] + core[1:] + [(-.01, 1.32)]), np.abs(p[..., 2]) - .026 + .30 * np.abs(p[..., 0])) * .8, -9), (-.07, .16, -.05), (.07, 1.35, .05), .7, 300)
+    rim = [(.060, .40), (.062, .62), (.060, .84), (.066, 1.02), (.072, 1.20)]
+    s.add("ouro_velho", lambda p: np.hypot(line2(mirror(p), rim, 0), np.maximum(np.abs(p[..., 2]) - .022, 0)) - .0115, (-.10, .36, -.05), (.10, 1.24, .05), .8, 300)
+    s.add("ouro_velho", lambda p: np.min([np.maximum(np.abs(p[..., 1] - y - .35 * np.abs(p[..., 0])) - .020, np.maximum(np.abs(p[..., 0]) - .125, np.abs(p[..., 2]) - .042 + .10 * np.abs(p[..., 0]))) for y in (.40, .70, 1.0)], axis=0) * .7, (-.15, .36, -.06), (.15, 1.10, .06), .8, 260)
+    s.add("lava", lambda p: np.min([ball(zz(p), (0, y, .036), (.022, .034, .014)) for y in (.43, .73, 1.03)], axis=0), (-.04, .38, -.06), (.04, 1.08, .06), .3, 220)
+    ins = lambda p: np.clip(slab(mirror(p), half, .032, .60, .030)[1], 0, 1)
+    s.add("lava", cracks([[(.11, .28), (.125, .42), (.105, .54), (.140, .62)], [(.125, .42), (.150, .45)], [(.12, .70), (.140, .82), (.115, .92), (.150, .98)], [(.140, .82), (.170, .80)], [(.12, 1.04), (.135, 1.14), (.105, 1.24)]], .0085, ins, .003), (-.20, .25, -.06), (.20, 1.28, .06), .5, 300) if False else s.add("lava", lambda p: cracks([[(.11, .28), (.125, .42), (.105, .54), (.140, .62)], [(.125, .42), (.150, .45)], [(.12, .70), (.140, .82), (.115, .92), (.150, .98)], [(.140, .82), (.170, .80)], [(.12, 1.04), (.135, 1.14), (.105, 1.24)]], .0085, ins, .003)(mirror(p)), (-.20, .25, -.06), (.20, 1.28, .06), .5, 300)
+    s.add("osso_velho", lambda p: np.minimum(skull(np.stack([p[..., 0], p[..., 1] - .175, p[..., 2] - .01], -1), 1.05), skull(np.stack([-p[..., 0], p[..., 1] - .175, -p[..., 2] - .01], -1), 1.05)), (-.15, .0, -.20), (.15, .31, .20), 1.5, 180)
+    s.add("lava", lambda p: ball(mirror(zz(p)), (.046, .183, .092), .019), (-.08, .15, -.12), (.08, .22, .12), .3, 90)
+    s.add("chifre", lambda p: np.minimum(curve(mirror(p), smooth([(.075, .195, 0), (.190, .165, .0), (.300, .205, .0), (.345, .330, .0), (.315, .450, .0), (.345, .520, 0)], 6), [.052, .050, .042, .031, .018, .002], None, 16, .22), curve(mirror(p), smooth([(.08, .13, 0), (.175, .080, 0), (.235, .020, 0), (.225, -.060, 0)], 5), [.034, .028, .018, .001], None, 9, .18)), (-.40, -.08, -.07), (.40, .54, .07), 1.3, 260)
+    s.add("ouro_velho", lambda p: np.min([smin(np.abs(ball(p, (0, .085, 0), (.080, .030, .066))) - .010, curve(mirror(p), [(.085, .195, 0), (.118, .186, 0)], [.060, .058]), .012), curve(mirror(p), [(.215, .168, 0), (.240, .174, 0)], [.054, .052])], axis=0), (-.28, .03, -.08), (.28, .27, .08), .8, 220)
+    s.add("ouro_velho", lambda p: np.min([curve(spin(p, 90 * k, 1), smooth([(.022, -.22, 0), (.064, -.26, 0), (.058, -.33, 0), (.018, -.385, 0)], 4), [.018, .017, .012, .001]) for k in range(4)] + [cone(p, (0, y - .012, 0), (0, y + .012, 0), .040, .040) for y in (-.20, -.05, .06)], axis=0), (-.09, -.40, -.09), (.09, .09, .09), .8, 220)
+    s.add("lava", lambda p: ball(p, (0, -.285, 0), .038), (-.06, -.34, -.06), (.06, -.23, .06), .3, 70)
     return s
 
 
-def ombro(cls, s, plate, rim):
-    """Base comum: calota martelada, aba com filete e duas laminas inferiores."""
-    U = .30
-    def shell(p, r, low, high, flare=0.0, t=.055):
-        q = p / U; d = np.abs(length(q) - (r + flare * np.clip(-(q[..., 1] - low - .25), 0, 1))) - t * .5
-        d = smax(d, low - q[..., 1] - .10 * np.cos(np.arctan2(q[..., 2], q[..., 0]) * 1.0) * 1.0, .03); d = smax(d, q[..., 1] - high, .03); d = smax(d, -q[..., 0] - .62, .05); return d
-    def edge(p, r, low, t=.050, flare=0.0):
-        q = p / U; y = low - .10 * np.cos(np.arctan2(q[..., 2], q[..., 0])); rr = np.sqrt(np.clip((r + flare * .25) ** 2 - y ** 2, .01, 9)); rad = np.hypot(q[..., 0], q[..., 2])
-        return smax(np.hypot(rad - rr, q[..., 1] - y) - t, -q[..., 0] - .64, .03) * U
-    lo, hi = (-.24, -.24, -.40), (.42, .40, .40)
-    def work(p):
-        """Quilha central, gomos em leque e sulcos gravados."""
-        q = p / U; ang = np.arctan2(q[..., 2], q[..., 0] + .35); up = np.clip((q[..., 1] - .22) / .5, 0, 1)
-        gomo = np.abs(np.sin(ang * 3.0)); keel = np.exp(-(q[..., 2] / .055) ** 2) * (q[..., 0] > -.3)
-        rune = np.exp(-((np.abs(q[..., 1] - .36 - .05 * np.cos(ang * 9)) - .0) / .016) ** 2)
-        return .075 * gomo ** .5 * (.35 + .65 * up) + .085 * keel * up - .030 * rune
-    s.add(plate, lambda p: (shell(p, 1.00, .16, 2) - work(p) + .010 * noise(p, 30, 5) + .006 * noise(p, 70, 6)) * U * .8, lo, hi, 1.0, 220)
-    def rivets(p):
-        q = p / U; rad = np.hypot(q[..., 0], q[..., 2]); k = np.round(np.arctan2(q[..., 2], q[..., 0]) / .30) * .30; k = np.clip(k, -1.8, 1.8)
-        return np.min([length(q - np.stack([R * np.cos(k), y - .10 * np.cos(k), R * np.sin(k)], -1)) - .038 for R, y in ((1.09, .30), (1.10, -.05), (1.07, -.34))], axis=0) * U
-    s.add(rim, rivets, lo, hi, .35, 230)
-    s.add(rim, lambda p: edge(p, 1.07, .16), lo, hi, .6, 200)
-    for k, (r, a, b) in enumerate(((1.02, -.16, .20), (.97, -.46, -.08))):
-        s.add(plate, lambda p, r=r, a=a, b=b: (shell(p, r, a, b, .10) + .008 * noise(p, 34, 8)) * U, lo, hi, .6, 170); s.add(rim, lambda p, r=r, a=a: edge(p, r, a, .036, .10), lo, hi, .4, 180)
-    return U
-
-
-def ombro_guerreiro():
-    s = Sculpt("lend_ombro_guerreiro", 3000); U = ombro("g", s, "obsidiana", "ouro_velho")
-    face = lambda p: skull(spin(np.stack([-(p[..., 2]), p[..., 1] - .235, p[..., 0] - .215], -1), -14, 0), 1.18)
-    s.add("osso_velho", face, (.06, .02, -.17), (.44, .40, .17), 1.7, 180)
-    s.add("lava", lambda p: np.minimum(ball(p, (.312, .222, .052), .022), ball(p, (.312, .222, -.052), .022)), (.26, .18, -.09), (.35, .26, .09), .3, 80)
-    m = lambda p: np.stack([p[..., 0], p[..., 1], np.abs(p[..., 2])], -1)
-    s.add("chifre", lambda p: curve(m(p), smooth([(.190, .285, .075), (.155, .345, .165), (.185, .455, .235), (.285, .545, .225), (.365, .560, .165)], 6), [.050, .048, .040, .026, .002], None, 14, .2), (.05, .22, -.31), (.40, .60, .31), 1.3, 220)
-    s.add("chifre", lambda p: np.min([curve(m(p), smooth(q, 4), [.034, .028, .018, .001], None, 8, .16) for q in ([(.05, .30, .06), (.045, .40, .09), (.09, .48, .10), (.15, .52, .09)], [(.02, .28, .19), (.02, .36, .255), (.06, .43, .30), (.12, .46, .32)])], axis=0), (-.06, .22, -.36), (.20, .56, .36), .8, 190)
-    s.add("lava", lambda p: np.maximum(np.abs(length(p / U) - 1.075) - .022, np.min([length(np.cross(p / U - A(a), A(b) - A(a))) / np.linalg.norm(A(b) - A(a)) - .034 + 9 * np.maximum(0, np.abs(((p / U - A(a)) @ (A(b) - A(a))) / ((A(b) - A(a)) @ (A(b) - A(a))) - .5) - .5) for a, b in (((.75, .32, .68), (.45, .75, .60)), ((.45, .75, .60), (.55, .55, .78)), ((.75, .32, -.68), (.45, .75, -.60)), ((.45, .75, -.60), (.55, .55, -.78)))], axis=0)) * U, (.05, .05, -.32), (.33, .30, .32), .3, 190)
-    return s
-
+zz = lambda p: np.stack([p[..., 0], p[..., 1], np.abs(p[..., 2])], -1)
 
 
 def feather(p, a, b, w, side=(0, 0, 1), t=.010):
@@ -110,18 +77,18 @@ def demon(p, s=1.0):
 
 
 def paladino():
-    s = Sculpt("lend_paladino", 3000); h = .74
-    s.add("marfim", lambda p: cone(p, (0, -.17, 0), (0, .66, 0), .024, .026) + .003 * np.sin(np.arctan2(p[..., 0], p[..., 2]) * 6 + p[..., 1] * 26), (-.05, -.2, -.05), (.05, .68, .05), .5, 200); handle(s, .033, -.16, .16)
-    s.add("ouro_velho", lambda p: np.min([cone(p, (0, y - .016, 0), (0, y + .016, 0), .038, .038) for y in (-.18, .20, .40, .56)] + [ball(p, (0, -.235, 0), (.040, .055, .040))], axis=0), (-.07, -.31, -.07), (.07, .60, .07), .7, 210)
-    m = lambda p: mirror(p)
-    s.add("marfim", lambda p: box(m(p), (.085, h, 0), (.105, .092, .092), .024) + .0022 * noise(p, 40, 2), (-.22, .62, -.12), (.22, .86, .12), .9, 190)
-    s.add("ouro_velho", lambda p: np.minimum(np.maximum(box(m(p), (.205, h, 0), (.030, .122, .122), .022), -box(m(p), (.240, h, 0), (.018, .078, .078), .012)), np.minimum(box(m(p), (.120, h, 0), (.012, .102, .102), .01), box(m(p), (.055, h, 0), (.010, .100, .100), .01))), (-.26, .60, -.14), (.26, .88, .14), .9, 210)
-    s.add("sol", lambda p: ball(m(p), (.222, h, 0), (.022, .074, .074)), (-.26, .65, -.09), (.26, .83, .09), .3, 120)
-    zz = lambda p: np.stack([p[..., 0], p[..., 1], np.abs(p[..., 2])], -1)
-    s.add("ouro_velho", lambda p: np.minimum(rays(zz(p), (0, h, .100), .060, .205, 16, .024, .016), ring(zz(p), (0, h, .108), .066, .013)), (-.22, .52, -.14), (.22, .96, .14), 1.0, 240)
-    s.add("sol", lambda p: ball(zz(p), (0, h, .100), (.054, .054, .026)), (-.07, .67, -.14), (.07, .81, .14), .3, 110)
-    s.add("ouro_velho", lambda p: np.min([feather(m(p), (.030 + i * .014, h + .085, 0), (.115 + i * .052, h + .30 - i * .055, 0), .030 - i * .002) for i in range(4)], axis=0), (-.34, .78, -.06), (.34, 1.08, .06), 1.0, 250)
-    s.add("ouro_velho", lambda p: cone(p, (0, h + .08, 0), (0, h + .33, 0), .030, .002), (-.05, .8, -.05), (.05, 1.09, .05), .3, 120)
+    """Martelo de guerra: bloco de marfim em gaiola dourada, sol nas faces e asas."""
+    s = Sculpt("lend_paladino", 4600); h = .74; m = mirror; o6 = lambda p, r: np.max([np.abs(p[..., 1] - h) * math.cos(a) + np.abs(p[..., 2]) * math.sin(a) for a in (0, .785, 1.571)], axis=0) - r
+    s.add("marfim", lambda p: cone(p, (0, -.24, 0), (0, .62, 0), .024, .027) + .0035 * np.sin(np.arctan2(p[..., 0], p[..., 2]) * 6 + p[..., 1] * 30), (-.05, -.27, -.05), (.05, .65, .05), .5, 240); handle(s, .034, -.20, .14)
+    s.add("ouro_velho", lambda p: np.min([cone(p, (0, y - .018, 0), (0, y + .018, 0), .042, .042) for y in (-.22, .18, .34, .50)] + [curve(spin(p, 180 * k + y * 500, 1), smooth([(.026, y, 0), (.058, y + .05, 0), (.030, y + .12, 0)], 4), [.012, .010, .002]) for y in (.20, .36) for k in (0, 1)], axis=0), (-.08, -.26, -.08), (.08, .54, .08), .8, 260)
+    s.add("ouro_velho", lambda p: np.min([curve(spin(p, 90 * k, 1), smooth([(.020, -.25, 0), (.056, -.29, 0), (.048, -.35, 0), (.0, -.42, 0)], 4), [.016, .016, .012, .001]) for k in range(4)], axis=0), (-.08, -.43, -.08), (.08, -.22, .08), .5, 150); s.add("sol", lambda p: ball(p, (0, -.305, 0), .034), (-.05, -.35, -.05), (.05, -.25, .05), .3, 60)
+    s.add("marfim", lambda p: np.maximum(o6(p, .118), np.abs(p[..., 0]) - .215) + .0022 * noise(p, 40, 2), (-.25, .58, -.16), (.25, .90, .16), .9, 220)
+    s.add("ouro_velho", lambda p: np.min([np.maximum(np.maximum(o6(p, .150 - .02 * np.abs(np.abs(p[..., 0]) - x) / w), -o6(p, .092)), np.abs(np.abs(p[..., 0]) - x) - w) for x, w in ((.245, .040), (.155, .014), (.075, .012))], axis=0) * .8, (-.31, .56, -.18), (.31, .92, .18), 1.1, 260)
+    s.add("ouro_velho", lambda p: np.min([cone(m(p), (.255, h + .125 * math.cos(a), .125 * math.sin(a)), (.315, h + .175 * math.cos(a), .175 * math.sin(a)), .020, .001) for a in np.arange(8) * .785 + .39], axis=0), (-.34, .54, -.20), (.34, .94, .20), .8, 240)
+    s.add("sol", lambda p: ball(m(p), (.262, h, 0), (.030, .080, .080)), (-.30, .64, -.10), (.30, .84, .10), .3, 130)
+    s.add("ouro_velho", lambda p: np.minimum(rays(zz(p), (0, h, .128), .068, .245, 20, .026, .018), np.minimum(ring(zz(p), (0, h, .138), .074, .015), ring(zz(p), (0, h, .130), .150, .009))), (-.26, .48, -.17), (.26, 1.0, .17), 1.2, 280); s.add("sol", lambda p: ball(zz(p), (0, h, .128), (.060, .060, .034)), (-.08, .66, -.18), (.08, .82, .18), .3, 110)
+    s.add("marfim", lambda p: np.min([feather(m(p), (.035 + i * .022, h + .125, 0), (.130 + i * .072, h + .42 - i * .075, 0), .036 - i * .002, (0, 0, 1), .013) for i in range(5)], axis=0), (-.50, .84, -.06), (.50, 1.20, .06), 1.3, 280)
+    s.add("ouro_velho", lambda p: np.minimum(cone(p, (0, h + .10, 0), (0, h + .46, 0), .034, .002), np.min([cone(m(p), (.05 + .06 * i, h - .125, 0), (.07 + .09 * i, h - .24 + .035 * i, 0), .020, .001) for i in range(3)], axis=0)), (-.30, .46, -.05), (.30, 1.22, .05), .7, 260)
     return s
 
 
@@ -228,41 +195,36 @@ def escudo(kind):
     return s
 
 
-def ombros():
-    out = []; zz = lambda p: np.stack([p[..., 0], p[..., 1], np.abs(p[..., 2])], -1)
-    def base(cls, plate, rim): s = Sculpt("lend_ombro_" + cls, 3000); ombro(cls, s, plate, rim); return s
-    face = lambda sc, tilt=-14, x=.215, y=.235: (lambda p: skull(spin(np.stack([-(p[..., 2]), p[..., 1] - y, p[..., 0] - x], -1), tilt, 0), sc))
-    s = base("paladino", "marfim", "ouro_velho")
-    s.add("ouro_velho", lambda p: np.minimum(rays(spin(np.stack([p[..., 0] - .20, p[..., 1] - .27, p[..., 2]], -1), -32), (0, 0, 0), .070, .225, 18, .026, .016, 0), ring(spin(np.stack([p[..., 0] - .20, p[..., 1] - .27, p[..., 2]], -1), -32), (.012, 0, 0), .072, .015, 0)), (-.02, .03, -.25), (.40, .51, .25), 1.2, 240)
-    s.add("sol", lambda p: ball(p, (.212, .280, 0), (.044, .044, .060)), (.14, .21, -.08), (.28, .35, .08), .4, 100)
-    s.add("marfim", lambda p: np.min([feather(zz(p), (.05, .27 - i * .03, .10 + i * .02), (-.02 + i * .05, .56 - i * .05, .20 + i * .055), .040, (1, 0, 0), .012) for i in range(4)], axis=0), (-.10, .15, -.42), (.22, .60, .42), 1.4, 270); out.append(s)
-    s = base("mago", "azul_real", "ouro_velho")
-    s.add("ouro_velho", lambda p: np.min([curve(zz(p), smooth(q, 5), [.034, .032, .022, .001], None, 8, .14) for q in ([(.16, .30, .09), (.20, .38, .19), (.23, .50, .20), (.20, .60, .13)], [(.22, .22, .16), (.31, .27, .25), (.38, .37, .26), (.38, .46, .20)])], axis=0), (.08, .16, -.31), (.44, .63, .31), 1.1, 230)
-    s.add("gelo", lambda p: np.min([crystal(p, (.19, .45, 0), .060, .155), crystal(p, (.25, .38, .055), .034, .100, (.4, 1, .4)), crystal(p, (.24, .38, -.06), .032, .090, (.4, 1, -.5)), crystal(p, (.11, .38, .04), .030, .085, (-.5, 1, .2)), crystal(zz(p), (.31, .13, .17), .026, .05, (1, .3, .6))], axis=0), (.03, .05, -.24), (.37, .62, .24), 1.0, 230); out.append(s)
-    s = base("cacador", "couro_noite", "ouro_velho"); s.add("osso_velho", face(1.25), (.06, .0, -.18), (.46, .42, .18), 1.7, 180)
-    s.add("ventania", lambda p: ball(zz(p), (.318, .224, .055), .022), (.27, .19, -.09), (.36, .26, .09), .3, 80)
-    s.add("pluma", lambda p: np.min([feather(zz(p), (.10 - i * .03, .30 - i * .01, .06 + i * .035), (-.02 - i * .045, .58 - i * .045, .12 + i * .085), .042, (1, 0, .3), .011) for i in range(4)], axis=0), (-.24, .20, -.46), (.18, .62, .46), 1.4, 280)
-    s.add("chifre", lambda p: curve(zz(p), smooth([(.18, .30, .08), (.12, .38, .17), (.16, .49, .22), (.26, .56, .19)], 5), [.036, .033, .022, .001], None, 10, .2), (.05, .26, -.27), (.31, .60, .27), .8, 180); out.append(s)
-    s = base("ladino", "couro_noite", "aco_roxo")
-    bl = [((.13, .28, -.17), (.36, .60, -.31)), ((.17, .30, -.06), (.44, .66, -.11)), ((.17, .30, .06), (.44, .66, .11)), ((.13, .28, .17), (.36, .60, .31))]
-    def knife(p, a, b):
-        a, b = A(a, float), A(b, float); y = b - a; L = np.linalg.norm(y); y /= L; x = np.cross(y, [0, 0, 1.0]); x /= np.linalg.norm(x); z = np.cross(x, y); q = p - a; u, v, n = q @ x, q @ y, q @ z; t = np.clip(v / L, 0, 1); u = u + .09 * np.sin(t * 2.4) * L * .6; w = .050 * (1 - t) ** .6 * (1 + .25 * (np.abs((t * 4) % 1 - .5) > .38)); d = np.maximum(np.abs(u) - w, np.abs(v - L / 2) - L / 2); return np.maximum(d, np.abs(n) - .014 * np.clip((w - np.abs(u)) / .02, 0, 1)) * .6
-    s.add("aco_forjado", lambda p: np.min([knife(p, a, b) for a, b in bl], axis=0), (.05, .24, -.36), (.50, .70, .36), 1.4, 280)
-    s.add("osso_velho", face(.80, -8, .27, .16), (.16, .0, -.12), (.44, .30, .12), 1.2, 160); s.add("nevoa", lambda p: ball(zz(p), (.338, .155, .035), .015), (.30, .13, -.06), (.37, .18, .06), .3, 70); out.append(s)
-    s = base("sacerdote", "marfim", "ouro_velho")
-    s.add("marfim", lambda p: np.min([feather(zz(p), (.12, .30 - i * .035, .07 + i * .025), (.10 + i * .055, .70 - i * .085, .13 + i * .075), .050 - i * .003, (1, 0, 0), .013) for i in range(5)], axis=0), (.0, .10, -.50), (.40, .73, .50), 1.9, 300)
-    s.add("ouro_velho", lambda p: np.minimum(ring(spin(np.stack([p[..., 0] - .235, p[..., 1] - .22, p[..., 2]], -1), -28), (0, 0, 0), .062, .015, 0), rays(spin(np.stack([p[..., 0] - .235, p[..., 1] - .22, p[..., 2]], -1), -28), (0, 0, 0), .070, .135, 12, .018, .012, 0)), (.10, .06, -.16), (.36, .38, .16), .9, 190)
-    s.add("sol", lambda p: ball(p, (.245, .226, 0), (.034, .040, .050)), (.18, .16, -.07), (.30, .29, .07), .4, 90); out.append(s)
-    s = base("bruxo", "obsidiana", "aco_roxo")
-    s.add("demonio", lambda p: demon(spin(np.stack([-(p[..., 2]), p[..., 1] - .285, p[..., 0] - .190], -1), -10, 0), 1.55), (.0, -.05, -.30), (.46, .52, .30), 2.4, 230)
-    s.add("chifre", lambda p: np.minimum(curve(zz(p), smooth([(.17, .38, .09), (.10, .46, .22), (.17, .62, .31), (.33, .74, .28), (.42, .76, .19)], 6), [.058, .055, .044, .026, .001], None, 16, .22), curve(zz(p), smooth([(.24, .42, .05), (.27, .52, .08), (.36, .58, .08)], 5), [.026, .018, .001], None, 7, .2)), (-.02, .30, -.38), (.48, .80, .38), 1.3, 250)
-    s.add("abismo", lambda p: np.minimum(ball(zz(p), (.340, .318, .060), .020), ball(p, (.315, .135, 0), (.052, .040, .052))), (.24, .08, -.10), (.38, .36, .10), .5, 130); out.append(s)
-    s = base("druida", "casca", "folhagem")
-    s.add("casca", lambda p: np.min([curve(zz(p), smooth(q, 5), r) for q, r in (([(.10, .27, .08), (.17, .40, .15), (.13, .53, .24), (.23, .64, .27)], [.042, .034, .024, .001]), ([(.16, .39, .14), (.28, .45, .17), (.33, .55, .18)], [.026, .017, .001]), ([(.13, .51, .23), (.03, .59, .27), (.03, .68, .26)], [.020, .013, .001]))], axis=0) + .004 * noise(p, 50, 2), (-.03, .20, -.33), (.38, .71, .33), 1.4, 250)
-    s.add("folhagem", lambda p: np.min([feather(p, (.20 + .10 * math.cos(a), .20 + .06 * (i % 2), .27 * math.sin(a)), (.34 + .12 * math.cos(a), .14 + .07 * (i % 3), .40 * math.sin(a)), .050, (.3, 1, 0), .010) for i, a in enumerate([-1.25 + .28 * k for k in range(10)])], axis=0), (.08, .02, -.46), (.52, .42, .46), 1.4, 280)
-    s.add("luar", lambda p: crystal(p, (.24, .30, 0), .056, .080, (.7, 1, 0)), (.14, .18, -.08), (.36, .42, .08), .4, 110); out.append(s)
-    return out
+def enrich(s):
+    """Segunda leva de camadas: molduras, asas, garras e pendentes."""
+    n = s.name.replace("lend_", ""); m = mirror; s.tris = 4400
+    if n == "ladino":
+        s.add("aco_forjado", lambda p: np.minimum(slab(p, smooth([(.10, .17), (.20, .26), (.245, .36), (.245, .48), (.20, .62), (.10, .78)], 5) + [(.155, .60), (.185, .47), (.170, .37), (.12, .26)], .024, .9)[0], slab(p, smooth([(.07, -.17), (.145, -.22), (.180, -.31), (.16, -.42), (.10, -.52)], 5) + [(.125, -.40), (.130, -.32), (.095, -.25)], .024, .9)[0]), (.03, -.56, -.04), (.30, .82, .04), .9, 320)
+        s.add("prata", lambda p: np.min([curve(zz(p), smooth(q, 4), r) for q, r in (([(.02, .13, .02), (.07, .20, .045), (.16, .27, .030)], [.016, .013, .001]), ([(.02, -.13, .02), (.06, -.19, .040), (.13, -.25, .028)], [.015, .012, .001]), ([(.10, .07, 0), (.19, .10, .0), (.25, .05, .0)], [.020, .016, .001]), ([(.10, -.07, 0), (.18, -.09, .0), (.23, -.04, .0)], [.018, .014, .001]))], axis=0), (-.02, -.28, -.07), (.28, .30, .07), .9, 250)
+    elif n in ("mago", "sacerdote", "druida"):
+        vine = {"mago": "ouro_velho", "sacerdote": "ouro_velho", "druida": "folha"}[n]; glow = {"mago": "gelo", "sacerdote": "sol", "druida": "luar"}[n]
+        s.add(vine, lambda p: np.min([curve(p, [(math.cos(a0 + k * .62) * .036, -.50 + k * .060, math.sin(a0 + k * .62) * .036) for k in range(7)], [.010] * 7) for a0 in (0, 3.14)] + [curve(p, [(math.cos(a0 + k * .62) * .038, .15 + k * .055, math.sin(a0 + k * .62) * .038) for k in range(8)], [.011] * 8) for a0 in (0, 3.14)], axis=0), (-.07, -.53, -.07), (.07, .58, .07), .9, 300)
+        s.add("ouro_velho", lambda p: np.min([curve(spin(p, 120 * k, 1), smooth([(.030, .44, 0), (.085, .50, 0), (.095, .59, 0), (.060, .66, 0)], 4), [.022, .020, .014, .001]) for k in range(3)] + [curve(spin(p, 120 * k, 1), smooth([(.024, -.54, 0), (.070, -.58, 0), (.056, -.67, 0), (.0, -.74, 0)], 4), [.018, .016, .011, .001]) for k in range(3)], axis=0), (-.13, -.75, -.13), (.13, .68, .13), .8, 300); s.add(glow, lambda p: crystal(p, (0, -.63, 0), .032, .060), (-.05, -.70, -.05), (.05, -.56, .05), .3, 80)
+        if n == "mago": s.add("ouro_velho", lambda p: np.minimum(ring(spin(p - A((0, .87, 0)), 18), (0, 0, 0), .165, .011, 1), ring(spin(p - A((0, .87, 0)), -24), (0, 0, 0), .140, .009, 1)), (-.20, .74, -.20), (.20, 1.0, .20), .8, 260); s.add("gelo", lambda p: np.min([crystal(spin(p, 45 + 90 * k, 1), (.165, .84 + .03 * (k % 2), 0), .020, .05) for k in range(4)], axis=0), (-.22, .74, -.22), (.22, .96, .22), .4, 200)
+        if n == "sacerdote": s.add("ouro_velho", lambda p: np.min([feather(m(p), (.15 + .01 * i, .98 + .02 * i, .0), (.30 + .075 * i, 1.30 - .085 * i, .0), .036, (0, 0, 1), .012) for i in range(4)], axis=0), (-.60, .92, -.06), (.60, 1.35, .06), 1.2, 300); s.add("sol", lambda p: np.min([crystal(m(p), (.155 * 1.35, .88 - .0, .0), .018, .05), crystal(p, (0, 1.10, 0), .026, .07)], axis=0), (-.25, .80, -.05), (.25, 1.20, .05), .4, 220)
+        if n == "druida": s.add("osso_velho", lambda p: skull(np.stack([p[..., 0], p[..., 1] - .655, p[..., 2] - .035], -1), .62, False), (-.09, .55, -.05), (.09, .72, .15), 1.0, 130); s.add("luar", lambda p: np.min([crystal(m(p), (.285, .76 + .19 * i, .0), .018, .05) for i in range(2)] + [ball(m(p), (.027, .660, .088), .011)], axis=0), (-.32, .63, -.04), (.32, 1.02, .12), .4, 250)
+    elif n == "bruxo":
+        s.add("aco_roxo", lambda p: np.min([np.maximum(poly(m(p), smooth([(.05, .50), (.20, .62), (.335, .80), (.300, .62), (.345, .50), (.255, .46), (.245, .36), (.150, .42), (.05, .40)], 3)), np.abs(p[..., 2] + .03) - .009)], axis=0) * .8, (-.38, .32, -.07), (.38, .84, .02), .9, 280); s.add("chifre", lambda p: np.min([curve(m(p), q, [.013, .010, .003]) for q in ([(.05, .48, -.03), (.20, .62, -.03), (.335, .80, -.03)], [(.05, .46, -.03), (.20, .52, -.03), (.345, .50, -.03)], [(.05, .43, -.03), (.15, .42, -.03), (.245, .36, -.03)])], axis=0), (-.38, .32, -.06), (.38, .84, .01), .7, 280)
+        s.add("ouro_velho", lambda p: np.min([cone(p, (0, y - .010, 0), (0, y + .010, 0), .038, .038) for y in (-.14, .0, .12, .24)], axis=0), (-.05, -.16, -.05), (.05, .26, .05), .5, 160)
+    elif n == "cacador":
+        k = lambda p: np.stack([p[..., 0], np.abs(p[..., 1]), p[..., 2]], -1)
+        s.add("osso_velho", lambda p: np.min([curve(k(p), smooth(q, 4), r, None, 7, .14) for q, r in (([(0, .20, .21), (0, .30, .33), (0, .44, .40)], [.028, .021, .001]), ([(0, .44, .14), (0, .55, .24), (0, .68, .27)], [.024, .018, .001]), ([(0, .64, -.02), (0, .76, .05), (0, .88, .06)], [.019, .013, .001]))], axis=0), (-.05, -.90, -.06), (.05, .90, .43), 1.1, 330); s.add("ouro_velho", lambda p: np.min([cone(k(p), (0, y, z), (0, y + .035, z + dz), .050 - .012 * i, .050 - .012 * i) for i, (y, z, dz) in enumerate(((.20, .195, .0), (.46, .105, -.02), (.66, -.055, -.02)))], axis=0), (-.07, -.72, -.10), (.07, .72, .26), .7, 320)
+    elif n.startswith("escudo"):
+        tank = "tanque" in n; cz = lambda p: np.stack([p[..., 0], p[..., 1], p[..., 2] + .32 * p[..., 0] ** 2 + .06 * p[..., 1] ** 2 - .055], -1)
+        if tank:
+            up = [(.10, .30), (.36, .44), (.47, .74), (.50, .44), (.42, .22), (.30, .16)]; dn = [(.10, -.20), (.36, -.06), (.50, -.20), (.34, -.30), (.16, -.62), (.08, -.40)]
+            for pts, zz_ in ((up, .050), (dn, .046)): s.add("aco_forjado", lambda p, pts=pts, zz_=zz_: np.maximum(poly(m(cz(p)), pts), np.abs(cz(p)[..., 2] - zz_) - .014) * .8, (-.55, -.68, -.14), (.55, .80, .16), .9, 300); s.add("ouro_velho", lambda p, pts=pts, zz_=zz_: np.hypot(line2(m(cz(p)), pts + [pts[0]], 0), cz(p)[..., 2] - zz_ - .008) * .9 - .0115, (-.55, -.68, -.14), (.55, .80, .16), .8, 300)
+            s.add("aco_forjado", lambda p: np.min([cone(m(p), (.42, y, .0), (.56, y - .02 + .10 * i, .03), .032, .001) for i, y in enumerate((-.02, .26))] + [cone(p, (0, -.58, .03), (0, -.84, .0), .040, .001)], axis=0), (-.60, -.86, -.06), (.60, .46, .10), .7, 260)
+        else:
+            s.add("marfim", lambda p: np.min([feather(m(p), (.36 - .02 * i, .30 - .15 * i, -.01), (.66 - .03 * i, .58 - .24 * i, -.03), .060, (0, 0, 1), .014) for i in range(5)], axis=0), (-.74, -.60, -.12), (.74, .68, .08), 1.4, 300); s.add("ouro_velho", lambda p: np.minimum(ring(cz(p), (0, .02, .034), .235, .012), np.min([curve(m(p), smooth(q, 5), [.018, .015, .002]) for q in ([(.05, .40, .05), (.15, .44, .05), (.24, .36, .03)], [(.05, -.36, .05), (.14, -.40, .04), (.20, -.32, .03)])], axis=0)) * .9, (-.30, -.46, -.10), (.30, .52, .12), .9, 280); s.add("luar", lambda p: np.min([crystal(spin(cz(p) - A((0, .02, 0)), 90 * k), (0, .235, .045), .024, .050, (0, 1, .1)) for k in range(4)], axis=0), (-.34, -.34, -.08), (.34, .38, .14), .4, 230)
+    return s
 
 
-ALL = [guerreiro(), ombro_guerreiro(), paladino(), ladino(), cajado("lend_mago", "azul_real", "ouro_velho", "gelo", "mago"), cajado("lend_sacerdote", "marfim", "ouro_velho", "sol", "sacerdote"),
-       cajado("lend_druida", "casca", "ouro_velho", "luar", "druida"), bruxo(), arco(), escudo("tanque"), escudo("curandeiro")] + ombros()
+ALL = [guerreiro(), paladino(), ladino(), cajado("lend_mago", "azul_real", "ouro_velho", "gelo", "mago"), cajado("lend_sacerdote", "marfim", "ouro_velho", "sol", "sacerdote"),
+       cajado("lend_druida", "casca", "ouro_velho", "luar", "druida"), bruxo(), arco(), escudo("tanque"), escudo("curandeiro")]
+ALL = [enrich(s) for s in ALL]

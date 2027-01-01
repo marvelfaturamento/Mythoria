@@ -96,7 +96,12 @@ class Sculpt:
     def add(self, mat, fn, lo, hi, share=1.0, res=None): self.parts.append((mat, fn, A(lo, float), A(hi, float), share, res or self.res)); return self
 
     def _mesh(self, fn, lo, hi, res):
-        step = (hi - lo).max() / res; n = np.ceil((hi - lo) / step).astype(int) + 1
+        step = (hi - lo).max() / res
+        # Passada grossa: esculpe so a regiao onde existe superficie.
+        big = (hi - lo).max() / 56; m = np.ceil((hi - lo) / big).astype(int) + 1
+        near = np.argwhere(fn(np.stack(np.meshgrid(*[lo[i] + np.arange(m[i]) * big for i in range(3)], indexing="ij"), -1)) < big * 1.3)
+        if len(near): lo, hi = np.maximum(lo, lo + near.min(0) * big - big), np.minimum(hi, lo + near.max(0) * big + big)
+        n = np.ceil((hi - lo) / step).astype(int) + 1
         gx, gy, gz = [lo[i] + np.arange(n[i]) * step for i in range(3)]; vals = np.empty(n, np.float32)
         for k in range(0, n[0], 24): vals[k:k + 24] = fn(np.stack(np.meshgrid(gx[k:k + 24], gy, gz, indexing="ij"), -1))
         v, f, _, _ = marching_cubes(vals, 0.0); return v * step + lo, f[:, ::-1]

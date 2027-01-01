@@ -52,7 +52,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 		if slot not in SLOTS and slot not in WEAPONS and slot!="Capa": continue
 		var item=items[slot]
 		if not item is Dictionary: continue
-		keys[slot]=JSON.stringify(["tailored_v28",armor_type,race,item,items.get("Luvas",{}) if slot=="Munhequeiras" else ([items.get("Cinto",{}),items.get("Peitoral",{}),items.get("Botas",{})] if slot=="Calças" else (items.get("Peitoral",{}) if slot=="Camisa" else {}))])
+		keys[slot]=JSON.stringify(["tailored_v29",armor_type,race,item,items.get("Luvas",{}) if slot=="Munhequeiras" else ([items.get("Cinto",{}),items.get("Peitoral",{}),items.get("Botas",{})] if slot=="Calças" else (items.get("Peitoral",{}) if slot=="Camisa" else {}))])
 	for group in [holder,attachments]:
 		for child in group.get_children():
 			var slot: String=child.get_meta("slot","")
@@ -112,6 +112,11 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 				_:
 					piece=Stuffin.fit(rig,actor,holder,data,slot,item,armor_type,race,mask(slot))
 					if not piece:piece=fitted(rig,actor,holder,data,slot,item,armor_type,race)
+		if slot=="Capacete" and not Volume.helmet_of(item,armor_type).is_empty():
+			var helm:=Volume.helmet(rig,actor,holder,data,item,armor_type,race)
+			if helm:
+				if piece:holder.remove_child(piece);piece.queue_free()
+				piece=helm
 		if slot not in WEAPONS and not Volume.set_of(item,armor_type).is_empty():
 			var robed:=armor_type=="Tecido" and items.has("Peitoral") and bool(items.Peitoral.get("robe",int(items.Peitoral.get("class",2)) in [2,5,6])) and race!="elfa_noturna"
 			var covered:bool=slot=="Munhequeiras" and not Volume.set_of(items.get("Luvas",{}),armor_type).is_empty()
@@ -119,7 +124,9 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 			if shell or covered:
 				if piece and (slot in ["Peitoral","Calças"] or piece.get_meta("elf_replacement_boots",false)):
 					# A roupa por baixo fica; a chapa e a camada de fora.
-					if shell:shell.reparent(piece);shell.skeleton=shell.get_path_to(rig)
+					if shell and piece.get_meta("robe_hem",false):
+						shell.set_meta("slot",slot);shell.set_meta("signature",keys[slot])
+					elif shell:shell.reparent(piece);shell.skeleton=shell.get_path_to(rig)
 				else:
 					if piece:holder.remove_child(piece);piece.queue_free()
 					piece=shell
@@ -129,7 +136,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 				if not (piece and piece.get_meta("stuffin3d_asset","")==item.model_asset):
 					explicit=Stuffin.fit(rig,actor,holder,data,slot,item,armor_type,race,mask(slot))
 			elif item.model_source==Gear.SOURCE and slot=="Ombreiras":
-				explicit=Gear.shoulders(rig,actor,holder,data,str(item.get("model_asset","")))
+				explicit=Gear.shoulders(rig,actor,holder,data,Gear.shoulder_asset(item))
 				if explicit and item.has("legendary"):_presence(rig,explicit,data,str(item.model_asset))
 			elif item.model_source=="Seahill":
 				explicit=Sea.fit(rig,actor,holder,data,slot,item,armor_type,race,mask(slot))
@@ -590,70 +597,10 @@ static func robe(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,it
 			if d.names[i] not in ["Hips","Spine","LeftUpperLeg","RightUpperLeg"]:continue
 			waist.x=maxf(waist.x,absf(p.x-hip.x))
 			waist.y=maxf(waist.y,absf(p.z-hip.z))
-	waist+=Vector2.ONE*height*0.015
-	var hip_bind:=Stuffin.stable_bind(rig,actor.skin,"Hips")
-	var left:=Stuffin.stable_bind(rig,actor.skin,"LeftUpperLeg")
-	var right:=Stuffin.stable_bind(rig,actor.skin,"RightUpperLeg")
-	if hip_bind<0 or left<0 or right<0:return null
-	var from_rig:Transform3D=data[0].to_rig.affine_inverse()
-	var st:=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	waist+=Vector2.ONE*height*0.012
 	var front:=1.0 if at(rig,"LeftToes",Vector3.BACK).z>=at(rig,"LeftFoot",Vector3.ZERO).z else -1.0
-	var warlock:=int(item.get("class",2))==6
-	var color:=Color("501632") if warlock else Color("30235c")
-	var braid:=Color("ef9450") if warlock else Color("dcc287")
-	var ours:=Gear.is_ours(item)
-	var rich:=Gear.tier(int(item.get("rarity",1)))
-	if ours:
-		color=Gear.tint(item,Color("5a4a3c")).darkened(0.22);braid=Gear.trim(item)
-	const ROWS:=81
-	const COLS:=129
-	for row in ROWS:
-		var t:=float(row)/(ROWS-1)
-		for column in COLS:
-			# Open front hem for a natural stride. The waist is a continuous
-			# ring and the outer cloth widens gradually toward the shins.
-			var u:=float(column)/(COLS-1)
-			var gap:=0.30*smoothstep(0.35,1.0,t)
-			var angle:=gap+(TAU-2.0*gap)*u
-			var fold:=1.0+0.045*sin(angle*9.0)*t
-			var x:=sin(angle)*(waist.x+height*0.13*t*t)*fold
-			var z:=cos(angle)*(waist.y+height*0.10*t*t)*fold*front
-			var p:=hip+Vector3(x,height*(-0.007-0.448*t),z)
-			var leg:=left if x>=0 else right
-			# Tapered influence: hips anchor the waist; the outer hem
-			# travels partly with each leg instead of staying rigid.
-			var influence:=0.60*smoothstep(0.15,1.0,t)
-			st.set_bones(PackedInt32Array([hip_bind,leg,0,0]))
-			st.set_weights(PackedFloat32Array([1.0-influence,influence,0,0]))
-			st.set_uv(Vector2(u,t))
-			if ours:
-				# Barras alinhadas ao tecido: simples tem so a bainha, as ricas
-				# ganham galoes e um painel frontal da cor da classe.
-				var cloth:=color.lerp(color.darkened(0.45),0.5+0.5*cos(angle*9.0)).lightened(0.10*(1.0-t))
-				if rich>0 and (column<14 or column>COLS-15):cloth=cloth.lightened(0.16)
-				if row>=ROWS-3 or (rich>0 and (row in [ROWS-9,ROWS-10] or column in [0,1,COLS-2,COLS-1])) or (rich==2 and (row in [ROWS-16,2,3] or column in [13,14,COLS-15,COLS-14])):cloth=braid if rich>0 else color.darkened(0.55)
-				elif rich==2 and row>ROWS-16 and row<ROWS-10:cloth=color.darkened(0.5)
-				st.set_color(cloth);st.add_vertex(from_rig*p);continue
-			var chevron:=t-0.14*absf(cos(angle*2.0))
-			var ink:=color.lerp(color.darkened(0.62),0.5+0.5*cos(angle*8.0))
-			var filigree:=absf(sin(angle*(6.0 if warlock else 8.0)))
-			var sigil:=filigree+absf(t-0.73)*6.0
-			if sigil<0.85:ink=color.lightened(0.18)
-			if sigil<0.37:ink=Color("ff6c29") if warlock else Color("a986f9")
-			if absf(sigil-0.86)<0.09 or (t<0.54 and absf(sin(chevron*PI*6.0))<0.16):ink=braid
-			if absf(t-0.92-0.027*filigree)<0.009 or row in [0,ROWS-2,ROWS-1] or column in [0,COLS-1]:ink=braid
-			st.set_color(ink)
-			st.add_vertex(from_rig*p)
-	for row in ROWS-1:
-		for column in COLS-1:
-			var i:=row*COLS+column
-			for index in [i,i+1,i+COLS,i+1,i+COLS+1,i+COLS]:st.add_index(index)
-	st.generate_normals();st.generate_tangents()
-	var finish:=Materials.finish("cloth",Color.WHITE,6.0,true)
-	finish.cull_mode=BaseMaterial3D.CULL_DISABLED
-	st.set_material(finish)
-	var part:=MeshInstance3D.new();part.name="RobedHem";part.mesh=st.commit();part.skin=actor.skin
-	holder.add_child(part);part.skeleton=part.get_path_to(rig);part.custom_aabb=actor.custom_aabb
+	var part:=preload("res://scripts/characters/robe_cloth.gd").new();part.name="RobedHem"
+	holder.add_child(part);part.setup(rig,data,waist,height,front,Gear.robe_material(item,height))
 	part.set_meta("robe_hem",true)
 	return part
 

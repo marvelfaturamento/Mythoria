@@ -53,6 +53,7 @@ var spans:=PackedFloat32Array()
 var capsules:Array=[]
 ## Relevo das costas por osso, medido no corpo e na armadura vestida.
 var shells:Array=[]
+var robe:MeshInstance3D
 const SHELL_ALONG:=9
 const SHELL_ACROSS:=9
 var sim_ready:=false
@@ -100,6 +101,9 @@ func set_obstacles(actor:MeshInstance3D,holder:Node3D,data:Array)->void:
 	obstacle_signature=signature
 	obstacles.clear()
 	rest_profile.clear()
+	robe=null
+	for part in holder.get_children():
+		if part.get_meta("robe_hem",false):robe=part
 	var names:Dictionary={}
 	for d in data:
 		for i in d.vertices.size():
@@ -487,6 +491,8 @@ func _rebuild(dt:float)->void:
 		if length_ratio>=0.35:
 			for i in range(6*COLS,ROWS*COLS):points[i]=posed_chest*_over_shins(shift*points[i],shins,heading,heading.cross(Vector3.UP).normalized())
 		for i in range(2*COLS,ROWS*COLS):points[i]=_clear_body(points[i],poses)
+		if is_instance_valid(robe):
+			for i in range(5*COLS,ROWS*COLS):points[i]=posed_chest*robe.outside(shift*points[i])
 		if pass_index==0:
 			# Suaviza o degrau que o empurrao cria, antes da checagem final.
 			var soft:=points.duplicate()

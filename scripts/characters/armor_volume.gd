@@ -22,6 +22,56 @@ static func set_of(item:Dictionary,style:String)->String:
 	var asset:String="set_"+(CLASSES[clampi(int(item.get("class",0)),0,7)] if t==2 else str(Gear.STYLE_KEYS.get(style,"placas")))
 	return asset if Gear.available(asset) else ""
 
+static func helmet_of(item:Dictionary,style:String)->String:
+	if not Gear.is_ours(item) or str(item.get("slot",""))!="Capacete":return ""
+	var t:=Gear.tier(int(item.get("rarity",1)))
+	if t==0:return ""
+	var asset:String="elmo_"+(CLASSES[clampi(int(item.get("class",0)),0,7)] if t==2 else str(Gear.STYLE_KEYS.get(style,"placas")))
+	return asset if Gear.available(asset) else ""
+
+const MUZZLES:=["corvo","kitsune","lupareo","felino","dragonide","minotauro"]
+## Veste o capacete pela medida do cranio, sem contar chifres, orelhas ou focinho.
+static func helmet(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,item:Dictionary,style:String,race:String)->MeshInstance3D:
+	var asset:=helmet_of(item,style);var source:=Gear.mesh_of(asset) if not asset.is_empty() else null
+	if not source or data.is_empty():return null
+	var d:Dictionary=data[0];var h:float=d.height;var head:=joint(rig,"Head")
+	var forward:=1.0 if not joint(rig,"LeftToes").is_finite() or joint(rig,"LeftToes").z>=joint(rig,"LeftFoot").z else -1.0
+	var heights:Array[float]=[];var pts:Array[Vector3]=[]
+	for s in data:
+		for i in s.vertices.size():
+			if s.names[i]!="Head" or s.protected[i]:continue
+			var p:Vector3=s.to_rig*s.vertices[i]-head;pts.append(p)
+			if absf(p.x)<h*0.028:heights.append(p.y)
+	if heights.size()<12:return null
+	heights.sort();var top:float=heights[int((heights.size()-1)*0.985)]
+	var wide:Array[float]=[];var backs:Array[float]=[]
+	for p in pts:
+		if p.y<top-h*0.085 or p.y>top-h*0.030:continue
+		wide.append(absf(p.x))
+		if absf(p.x)<h*0.030:backs.append(p.z*forward)
+	if wide.size()<12 or backs.size()<6:return null
+	wide.sort();backs.sort()
+	var half:=clampf(wide[int((wide.size()-1)*0.86)],h*0.040,h*0.060)
+	var unit:=half/0.10*1.05;var center:=Vector3(0,top-unit*0.126,(backs[int((backs.size()-1)*0.04)]+half*1.24)*forward)+head
+	var basis:=Basis(Vector3(forward,0,0),Vector3.UP,Vector3(0,0,forward)).scaled(Vector3.ONE*unit)
+	var inv:Transform3D=d.to_rig.affine_inverse();var bind:=Stuffin.stable_bind(rig,actor.skin,"Head")
+	if bind<0:return null
+	var a:=source.surface_get_arrays(0);var v:PackedVector3Array=a[Mesh.ARRAY_VERTEX];var n:PackedVector3Array=a[Mesh.ARRAY_NORMAL];var t:PackedFloat32Array=a[Mesh.ARRAY_TANGENT];var index:PackedInt32Array=a[Mesh.ARRAY_INDEX]
+	var xf:=inv*Transform3D(basis,center);var turn:=(inv.basis*basis).orthonormalized();var keep:=PackedInt32Array();var bones:=PackedInt32Array();var weights:=PackedFloat32Array();var face:=PackedByteArray();face.resize(v.size())
+	for i in v.size():
+		if v[i].x>0.7:face[i]=1;v[i].x-=1.0
+		v[i]=xf*v[i];n[i]=(turn*n[i]).normalized()
+		var g:=turn*Vector3(t[i*4],t[i*4+1],t[i*4+2]);t[i*4]=g.x;t[i*4+1]=g.y;t[i*4+2]=g.z
+		bones.append_array(PackedInt32Array([bind,0,0,0]));weights.append_array(PackedFloat32Array([1,0,0,0]))
+	for i in range(0,index.size(),3):
+		if face[index[i]] and race in MUZZLES:continue
+		for k in 3:keep.append(index[i+k])
+	var made:=[];made.resize(Mesh.ARRAY_MAX);made[Mesh.ARRAY_VERTEX]=v;made[Mesh.ARRAY_NORMAL]=n;made[Mesh.ARRAY_TANGENT]=t;made[Mesh.ARRAY_TEX_UV]=a[Mesh.ARRAY_TEX_UV];made[Mesh.ARRAY_BONES]=bones;made[Mesh.ARRAY_WEIGHTS]=weights;made[Mesh.ARRAY_INDEX]=keep
+	var mesh:=ArrayMesh.new();mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,made);mesh.surface_set_material(0,source.surface_get_material(0))
+	var node:=MeshInstance3D.new();node.name="Volume_Capacete";node.mesh=mesh;node.skin=actor.skin;holder.add_child(node);node.skeleton=node.get_path_to(rig);node.custom_aabb=actor.custom_aabb
+	node.set_meta("anatomical_fitting","Capacete");node.set_meta("library_model",str(item.get("model_asset","")));node.set_meta("volume_set",asset)
+	return node
+
 ## Separa o painel em pecas uma unica vez por conjunto.
 static func panel(asset:String,part:String)->Dictionary:
 	if not panels.has(asset):

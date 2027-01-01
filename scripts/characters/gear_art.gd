@@ -32,6 +32,7 @@ static func dress(item:Dictionary,style:String,weapon_key:String)->void:
 			if weapon_key.begins_with(prefix):asset="%s_%d"%[FAMILY[prefix],t]
 	elif slot=="Ombreiras":asset="ombro_%s_%d"%[STYLE_KEYS[style],t]
 	elif slot in ["Peitoral","Calças"]:asset="traje_%s_%d"%[STYLE_KEYS[style],t]
+	elif slot=="Camisa":asset="camisa_%s_%d"%[STYLE_KEYS[style],t]
 	elif slot in ["Capa","Tabardo","Cinto","Luvas","Munhequeiras","Botas","Capacete"]:asset="cor_%d"%t
 	if asset.is_empty():return
 	item["model_source"]=SOURCE
@@ -76,7 +77,7 @@ static func weapon(asset:String)->Node3D:
 	return root
 
 ## Porte das lendarias: placas dominam a silhueta, as leves acompanham.
-const SHOULDER_BULK:={"lend_ombro_guerreiro":1.62,"lend_ombro_paladino":1.50,"lend_ombro_bruxo":1.45}
+const SHOULDER_BULK:={"lend_ombro_guerreiro":1.45,"lend_ombro_paladino":1.38,"lend_ombro_bruxo":1.42}
 
 ## Ajusta a ombreira ao ombro medido de cada corpo e a prende ao osso.
 static func shoulders(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,asset:String)->MeshInstance3D:
@@ -108,7 +109,7 @@ static func shoulders(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Arr
 		var bind:=Stuffin.stable_bind(rig,actor.skin,Anchors.shoulder_bone(rig,side))
 		if bind<0:continue
 		# Assenta a peca sobre o musculo; as simples ficam mais justas.
-		var bulk:float=0.80 if asset.ends_with("_0") else (0.90 if asset.ends_with("_1") else float(SHOULDER_BULK.get(asset,1.24 if asset.begins_with("lend_") else 1.10)))
+		var bulk:float=1.02 if asset.ends_with("_0") else (1.16 if asset.ends_with("_1") else float(SHOULDER_BULK.get(asset,1.32 if asset.begins_with("lend_") else 1.26)))
 		center-=Vector3(out*radius.x*0.20,radius.y*0.16,0)
 		# O que passa do ombro cresce para fora e para cima, longe do pescoco.
 		center+=Vector3(out*radius.x*0.62,radius.y*0.42,0)*maxf(bulk-1.06,0.0)
@@ -145,18 +146,72 @@ static func _at(rig:Skeleton3D,name:String,fallback:Vector3)->Vector3:
 	var b:=Shared.target_bone(rig,name)
 	return rig.get_bone_global_rest(b).origin if b>=0 else fallback
 
+## A ombreira epica tem desenho da classe; as demais, da familia de armadura.
+static func shoulder_asset(item:Dictionary)->String:
+	var asset:=str(item.get("model_asset",""))
+	if asset.begins_with("ombro_") and asset.ends_with("_2"):
+		var epic:String="ombro_epico_"+CLASS_KEYS[clampi(int(item.get("class",0)),0,7)]
+		if available(epic):return epic
+	return asset
+
+const CLASS_KEYS:=["guerreiro","paladino","mago","cacador","ladino","sacerdote","bruxo","druida"]
+## Bordado do robe: brasao da classe nas ricas, galao simples nas comuns.
+static func robe_material(item:Dictionary,height:float)->ShaderMaterial:
+	var t:=tier(int(item.get("rarity",1)));var key:String=CLASS_KEYS[clampi(int(item.get("class",2)),0,7)]
+	var asset:=DIR+"saia_"+(key if t==2 else "tecido")
+	if not ResourceLoader.exists(asset+"_cor.png"):asset=DIR+"saia_tecido"
+	var mat:=ShaderMaterial.new();mat.shader=preload("res://scripts/characters/robe_cloth.gdshader")
+	mat.set_shader_parameter("art",load(asset+"_cor.png"));mat.set_shader_parameter("relief",load(asset+"_relevo.png"));mat.set_shader_parameter("orm",load(asset+"_orm.png"))
+	mat.set_shader_parameter("fold",height*0.0085);mat.set_shader_parameter("glow",0.7 if t==2 else 0.0)
+	mat.set_shader_parameter("tint",Color(0.70,0.70,0.70) if t==2 else (dye(item).lightened(0.25) if t==1 else Color("8f826f")))
+	return mat
+
 ## Relevo pintado do traje: textura do peitoral ou da calca deste item.
 static func suit_texture(item:Dictionary,slot:String,kind:String)->Texture2D:
-	if not is_ours(item) or slot not in ["Peitoral","Calças"] or layered(item):return null
+	if not is_ours(item) or slot not in ["Peitoral","Calças","Camisa"]:return null
+	if slot=="Camisa" and not layered(item):return null
+	if layered(item):
+		var t:=tier(int(item.get("rarity",1)))
+		var key:String=CLASS_KEYS[clampi(int(item.get("class",0)),0,7)] if t==2 else str(item.get("model_asset","")).get_slice("_",1)
+		if key not in CLASS_KEYS and key not in STYLE_KEYS.values():key="tecido"
+		var art:=DIR+("calca_" if slot=="Calças" else "camisa_")+key+"_"+kind+".png"
+		if not suits.has(art):suits[art]=load(art) if ResourceLoader.exists(art) else null
+		return suits[art]
 	var path:=DIR+str(item.get("model_asset","")).replace("traje_","peito_" if slot=="Peitoral" else "perna_")+"_"+kind+".png"
 	if not suits.has(path):suits[path]=load(path) if ResourceLoader.exists(path) else null
 	return suits[path]
 
+## Largura real da coxa: no orc e no minotauro o bordado cresce junto.
+static func _leg_span(d:Dictionary,hips:Vector3)->float:
+	if d.has("leg_span"):return d.leg_span
+	var wide:Array[float]=[];var knee:Vector3=d.limits.LeftLowerLeg;var side:=signf(knee.x-hips.x)
+	for i in range(0,d.vertices.size(),2):
+		if d.names[i]!="LeftUpperLeg" or d.protected[i]:continue
+		var p:Vector3=d.to_rig*d.vertices[i];var t:=(hips.y-p.y)/maxf(hips.y-knee.y,0.01)
+		if t<0.3 or t>0.75:continue
+		wide.append(absf((p.x-hips.x)*side-absf(knee.x-hips.x)*lerpf(0.92,1.0,t)))
+	wide.sort()
+	d.leg_span=clampf(wide[int((wide.size()-1)*0.92)]*2.1,d.height*0.11,d.height*0.30) if wide.size()>8 else d.height*0.165
+	return d.leg_span
+
 ## Coordenada do relevo para um ponto do corpo. Bracos e costas param numa
 ## borda vazia da textura, para nenhum triangulo varrer o desenho.
-static func suit_uv(slot:String,region:String,p:Vector3,hips:Vector3,d:Dictionary,front:float)->Vector2:
+static func suit_uv(slot:String,region:String,p:Vector3,hips:Vector3,d:Dictionary,front:float,split:bool=false)->Vector2:
 	var limits:Dictionary=d.limits
 	var part:=region.trim_prefix("Left").trim_prefix("Right")
+	if slot in ["Peitoral","Camisa"] and split:
+		# Atlas da camisa: tronco a esquerda, manga a direita. Na manga a volta
+		# e espelhada (0 = fora, 1 = axila), entao nao ha costura.
+		if part in ["Shoulder","UpperArm","LowerArm","Hand"]:
+			var arm:="Left" if region.begins_with("Left") else "Right"
+			var s:Vector3=limits[arm+"UpperArm"];var e:Vector3=limits[arm+"LowerArm"];var w:Vector3=limits[arm+"Hand"]
+			var upper:=part in ["Shoulder","UpperArm"];var a:=s if upper else e;var b:=e if upper else w;var axis:=b-a
+			var f:=(p-a).dot(axis)/maxf(axis.length_squared(),0.000001);var radial:=(p-a-axis*f).normalized()
+			var outer:=Vector3(signf(s.x-hips.x),0.9,0);outer=(outer-axis*outer.dot(axis)/maxf(axis.length_squared(),0.000001)).normalized()
+			return Vector2(0.512+0.48*acos(clampf(radial.dot(outer),-1.0,1.0))/PI,clampf((f if upper else 1.0+f)*0.5,0.01,0.99))
+		var wide:float=maxf(d.height*0.05,absf(limits.LeftUpperArm.x-limits.RightUpperArm.x));var base:Vector3=limits.Neck
+		if front<-0.05:return Vector2(0.25,0.002)
+		return Vector2(clampf(0.25+(p.x-base.x)/(wide*1.02)*0.44,0.004,0.488),clampf(1.0-(p.y-hips.y)/maxf(d.height*0.1,base.y-hips.y),0.003,0.995))
 	if slot=="Peitoral":
 		var width:float=maxf(d.height*0.05,absf(limits.LeftUpperArm.x-limits.RightUpperArm.x))
 		var neck:Vector3=limits.Neck
@@ -172,7 +227,7 @@ static func suit_uv(slot:String,region:String,p:Vector3,hips:Vector3,d:Dictionar
 	var t:float=clampf((hips.y-p.y)/maxf(d.height*0.1,hips.y-foot.y),0.0,1.0)
 	var axis:float=lerpf(hips.x+(knee.x-hips.x)*0.92,foot.x,t)
 	# Espelhado entre as pernas: na costura central os dois lados se encontram.
-	var q:float=0.5+(p.x-axis)*signf(foot.x-hips.x)/(d.height*0.165)
+	var q:float=0.5+(p.x-axis)*signf(foot.x-hips.x)/(_leg_span(d,hips) if split else d.height*0.165)
 	if front<-0.05:return Vector2(clampf(q,0.002,0.998),0.002)
 	return Vector2(clampf(q,0.002,0.998),clampf(t,0.002,0.998))
 

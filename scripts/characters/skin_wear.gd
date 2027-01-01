@@ -62,9 +62,9 @@ static func design(slot:String,item:Dictionary,style:String,p:Vector3,n:Vector3,
 	var front:=maxf(0.0,n.z*forward)
 	var rear:=maxf(0.0,-n.z*forward)
 	var c:=metal
-	if Gear.layered(item) and slot in ["Peitoral","Calças","Botas","Luvas"]:
+	if Gear.layered(item) and slot in ["Peitoral","Calças","Botas","Luvas","Camisa"]:
 		var limb:=anatomy(region) in ["Shoulder","UpperArm","LowerArm"]
-		var base:=Gear.lining(item,style,1 if slot=="Peitoral" and limb else {"Peitoral":0,"Calças":2}.get(slot,3))
+		var base:=Gear.lining(item,style,1 if slot=="Camisa" or (slot=="Peitoral" and limb) else {"Peitoral":0,"Calças":2}.get(slot,3))
 		return base.darkened(0.16*rear).lightened(0.05*front)
 	if Gear.suit_texture(item,slot,"cor"):
 		# O relevo pintado traz o desenho; por baixo fica so o forro da roupa.
@@ -272,7 +272,7 @@ static func apply(actor:MeshInstance3D,base:ArrayMesh,data:Array,items:Dictionar
 					used[v]=1
 					var p:Vector3=d.to_rig*tailored.vertices[v]
 					var n:Vector3=(d.to_rig.basis.inverse().transposed()*tailored.normals[v]).normalized()
-					if not relief.is_empty():relief[v]=Gear.suit_uv(slot,d.names[v],p,hips,d,n.z*forward)
+					if not relief.is_empty():relief[v]=Gear.suit_uv(slot,d.names[v],p,hips,d,n.z*forward,Gear.layered(items[slot]))
 					var pigment:=design(slot,items[slot],style,p,n,hips,d.height,forward,d.names[v])
 					if slot in ["Camisa","Peitoral"] and Catalog.sleeve_mode(items[slot])=="short" and anatomy(d.names[v]) in ["UpperArm","Shoulder"]:
 						var side:="Left" if d.names[v].begins_with("Left") else "Right"
