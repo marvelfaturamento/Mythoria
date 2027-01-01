@@ -206,7 +206,7 @@ class Piece:
         print("PECA %s tri=%d" % (self.name, len(me.polygons)), flush=True)
 
 
-def paint(name):
+def paint(name, dense=False):
     """Pintura estilizada: luz de cima, sombra nas dobras, borda clara e pinceladas."""
     h, metal, rough, glow = PALETTE[name]
     m = bpy.data.materials.new(name); m.use_nodes = True
@@ -225,10 +225,15 @@ def paint(name):
     geo = node("ShaderNodeNewGeometry"); co = node("ShaderNodeTexCoord")
     ao = node("ShaderNodeAmbientOcclusion", samples=10); ao.inputs["Distance"].default_value = .10
     near = node("ShaderNodeAmbientOcclusion", samples=8); near.inputs["Distance"].default_value = .022
-    bev = node("ShaderNodeBevel", samples=8); bev.inputs["Radius"].default_value = .010
-    dot = node("ShaderNodeVectorMath", operation="DOT_PRODUCT"); L.new(bev.outputs[0], dot.inputs[0]); L.new(geo.outputs["Normal"], dot.inputs[1])
-    crease = math_("MULTIPLY", math_("SUBTRACT", 1, dot.outputs["Value"]), 7, True)
-    edge = math_("MULTIPLY", crease, math_("POWER", near.outputs["AO"], 3))
+    if dense:
+        # Escultura densa: a curvatura marca quinas (claras) e sulcos (escuros).
+        curv = geo.outputs["Pointiness"]
+        edge = math_("MULTIPLY", math_("SUBTRACT", curv, .515), 9, True); hollow = math_("MULTIPLY", math_("SUBTRACT", .488, curv), 8, True)
+    else:
+        bev = node("ShaderNodeBevel", samples=8); bev.inputs["Radius"].default_value = .010
+        dot = node("ShaderNodeVectorMath", operation="DOT_PRODUCT"); L.new(bev.outputs[0], dot.inputs[0]); L.new(geo.outputs["Normal"], dot.inputs[1])
+        crease = math_("MULTIPLY", math_("SUBTRACT", 1, dot.outputs["Value"]), 7, True)
+        edge = math_("MULTIPLY", crease, math_("POWER", near.outputs["AO"], 3))
     sepn = node("ShaderNodeSeparateXYZ"); L.new(geo.outputs["Normal"], sepn.inputs[0])
     stretch = node("ShaderNodeMapping"); stretch.inputs["Scale"].default_value = (9, 3.2, 9); L.new(co.outputs["Object"], stretch.inputs[0])
     big = node("ShaderNodeTexNoise"); big.inputs["Scale"].default_value = 1.4; big.inputs["Detail"].default_value = 3; L.new(stretch.outputs[0], big.inputs["Vector"])
@@ -238,6 +243,7 @@ def paint(name):
     rise = math_("MULTIPLY", math_("SUBTRACT", posy.outputs["Y"], .45), .22 if metal > .5 else .08)
     light = math_("ADD", math_("ADD", rise, math_("MULTIPLY", sepn.outputs["Y"], .13)), math_("SUBTRACT", math_("MULTIPLY", grain, 1.0 if metal > .5 else .6), .02 if metal > .5 else -.20))
     shade = math_("MULTIPLY", light, math_("ADD", .30, math_("MULTIPLY", math_("POWER", ao.outputs["AO"], 1.35), .82)))
+    if dense: shade = math_("MULTIPLY", shade, math_("SUBTRACT", 1.12, math_("MULTIPLY", hollow, .55)))
     ramp = node("ShaderNodeValToRGB"); base = V(rgb(h))
     cool = V((.018, .016, .045))
     rich = V([x ** 1.12 * 1.12 for x in base])
@@ -258,5 +264,5 @@ def paint(name):
     L.new(math_("MULTIPLY", math_("ADD", .45, math_("MULTIPLY", big.outputs[0], .9)), glow), bri.inputs[1])
     pbr = node("ShaderNodeBsdfPrincipled", name="pbr"); bump = node("ShaderNodeBump")
     bump.inputs["Strength"].default_value = .22; bump.inputs["Distance"].default_value = .012
-    L.new(fine.outputs[0], bump.inputs["Height"]); L.new(bev.outputs[0], bump.inputs["Normal"]); L.new(bump.outputs[0], pbr.inputs["Normal"])
+    L.new(fine.outputs[0], bump.inputs["Height"]); (None if dense else L.new(bev.outputs[0], bump.inputs["Normal"])); L.new(bump.outputs[0], pbr.inputs["Normal"])
     return m

@@ -28,7 +28,7 @@ func run()->void:
 		var tris:=0
 		for i in mesh.get_surface_count():tris+=mesh.surface_get_array_index_len(i)/3
 		heaviest=maxi(heaviest,tris)
-		check(tris<=2200,"%s pesada: %d triangulos"%[asset,tris])
+		check(tris<=4600,"%s pesada: %d triangulos"%[asset,tris])
 		check((mesh.surface_get_material(0) as StandardMaterial3D).albedo_texture!=null,asset+" sem textura")
 	for style in ["placas","malha","couro","tecido"]:
 		for t in 3:
