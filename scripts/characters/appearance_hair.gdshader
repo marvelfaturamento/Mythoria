@@ -19,6 +19,6 @@ void fragment() {
 	ALBEDO = mix(c, tint, metal);
 	METALLIC = metal * 0.7;
 	ROUGHNESS = mix(0.52, 0.34, metal);
-	SPECULAR = 0.42;
+	SPECULAR = mix(0.18, 0.5, metal);
 	NORMAL = normalize(NORMAL + TANGENT * (fine - next) * 1.5 * (1.0 - metal));
 }
