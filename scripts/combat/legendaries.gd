@@ -7,7 +7,7 @@ const COLOSSUS:="iron-colossus"
 const THORNS:="thorn-knight"
 const NAMES:={THORNS:"Cavaleiro dos Espinhos",COLOSSUS:"Colosso de Ferro"}
 ## Ate terem colecao propria, os chefes da saga guardam as pecas destes.
-const SHARED:={"tharok":THORNS,"kaelvar":COLOSSUS}
+const SHARED:={"tharok":THORNS,"kaelvar":COLOSSUS,"seraphyne":THORNS,"malreth":THORNS,"aurelius":COLOSSUS,"vharzun":COLOSSUS,"inominavel":COLOSSUS}
 ## Chance de um novo lendario depois que o personagem ja ganhou o primeiro
 ## daquele chefe. O primeiro sempre cai.
 const REPEAT_CHANCE:=0.25

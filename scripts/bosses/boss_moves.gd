@@ -10,13 +10,28 @@ const SPECS:={
 	"tharok":{"name":"Tharok, o Último Guardião","hp":900,"level":8,"damage":24,"scale":8.5,"color":"8dff5a","pause":7.5,
 		"moves":[{"forma":"marcas","nome":"Raízes profundas","raio":3.4,"aviso":1.5,"dano":28,"quantas":4,"prende":1.6},{"forma":"circulo","nome":"Pulso de pedra","raio":15.0,"aviso":2.0,"dano":38}],
 		"phases":["As raízes de Tharok despertam.","A Âncora de Elaris brilha no peito do guardião!"]},
-	"kaelvar":{"name":"Kaelvar, Portador do Abismo","hp":1100,"level":12,"damage":28,"scale":3.5,"color":"a04dff","pause":6.5,
+	"kaelvar":{"name":"Kaelvar, o Portador do Abismo","hp":1100,"level":12,"damage":28,"scale":3.5,"color":"a04dff","pause":6.5,
 		"moves":[{"forma":"linhas","nome":"Fendas do Limiar","comprimento":15.0,"largura":1.5,"aviso":1.25,"dano":34,"quantas":3},{"forma":"circulo","nome":"Colapso da Âncora","raio":10.0,"aviso":1.8,"dano":42},{"forma":"linhas","nome":"Fendas do Limiar","comprimento":15.0,"largura":1.3,"aviso":1.1,"dano":30,"quantas":6}],
-		"phases":["O primeiro selo se rompe.","A Âncora do Limiar sai de controle!"]}
+		"phases":["O primeiro selo se rompe.","A Âncora do Limiar sai de controle!"]},
+	"seraphyne":{"name":"Seraphyne, a Rainha do Inverno","hp":1000,"level":9,"damage":24,"scale":3.3,"color":"7fc8ff","pause":6.5,
+		"moves":[{"forma":"marcas","nome":"Estilhaços do Relógio","raio":3.0,"aviso":1.3,"dano":28,"quantas":5},{"forma":"circulo","nome":"Hora Congelada","raio":9.5,"aviso":1.9,"dano":38},{"forma":"linhas","nome":"Lanças do Inverno","comprimento":15.0,"largura":1.6,"aviso":1.2,"dano":30,"quantas":5}],
+		"phases":["O Relógio da Aurora volta a girar.","O tempo ao redor da rainha se parte!"]},
+	"malreth":{"name":"Malreth, o Rei dos Mortos","hp":1000,"level":10,"damage":25,"scale":3.1,"color":"66e6b4","pause":6.5,
+		"moves":[{"forma":"linhas","nome":"Correntes da memória","comprimento":15.0,"largura":1.5,"aviso":1.25,"dano":30,"quantas":4},{"forma":"marcas","nome":"Lanternas dos mortos","raio":2.8,"aviso":1.3,"dano":27,"quantas":6},{"forma":"circulo","nome":"Círculo das vozes","raio":9.0,"aviso":1.9,"dano":38}],
+		"phases":["As lanternas de Malreth se acendem.","As vozes respondem ao chamado!"]},
+	"aurelius":{"name":"Aurelius, o Santo Imperador","hp":1400,"level":14,"damage":30,"scale":3.7,"color":"ffcf5a","pause":6.0,
+		"moves":[{"forma":"circulo","nome":"Decreto do Sol","raio":10.0,"aviso":1.9,"dano":42},{"forma":"linhas","nome":"Sete raios","comprimento":17.0,"largura":1.6,"aviso":1.25,"dano":34,"quantas":7},{"forma":"marcas","nome":"Selos da obediência","raio":3.0,"aviso":1.3,"dano":32,"quantas":5}],
+		"phases":["As correntes douradas se esticam.","A coroa de Aurelius arde como o sol!"]},
+	"vharzun":{"name":"Vharzun, o Dragão Acorrentado","hp":1700,"level":15,"damage":34,"scale":6.4,"girth":3.6,"preso":true,"color":"ff7a2a","pause":5.5,
+		"moves":[{"forma":"linhas","nome":"Sopro de brasa","comprimento":24.0,"largura":4.2,"aviso":1.5,"dano":40,"quantas":1},{"forma":"marcas","nome":"Chuva de brasas","raio":3.4,"aviso":1.4,"dano":32,"quantas":7},{"forma":"circulo","nome":"Asas da fornalha","raio":15.0,"aviso":2.2,"dano":46}],
+		"phases":["Uma das correntes se parte.","Vharzun ruge: as correntes não vão segurar!"]},
+	"inominavel":{"name":"O Inominável, a Falha que Aprendeu","hp":2400,"level":18,"damage":38,"scale":7.2,"color":"8f7bff","pause":5.0,
+		"moves":[{"forma":"circulo","nome":"A mesma conclusão","raio":14.0,"aviso":2.1,"dano":48},{"forma":"linhas","nome":"Caminhos repetidos","comprimento":20.0,"largura":1.9,"aviso":1.3,"dano":40,"quantas":8},{"forma":"marcas","nome":"Ecos da falha","raio":3.4,"aviso":1.3,"dano":36,"quantas":8}],
+		"phases":["A falha aprendeu os seus passos.","O vazio no peito se abre!"]}
 }
 
 const Art:=preload("res://scripts/effects/spell_art.gd")
-const STYLE:={"guardiao":3,"tharok":4,"kaelvar":5}
+const STYLE:={"guardiao":3,"tharok":4,"kaelvar":5,"seraphyne":2,"malreth":5,"aurelius":1,"vharzun":3,"inominavel":0}
 
 ## Pe, martelo ou corpo batendo na terra: tremor, poeira e pedras.
 static func stomp(game,at:Vector3,m:Dictionary,force:float)->void:
@@ -55,6 +70,9 @@ static func fall(game,m:Dictionary)->void:
 	for hit in [[0.55,1.0],[1.35,1.9]]:
 		game.get_tree().create_timer(hit[0]).timeout.connect(func():
 			if is_instance_valid(m.node) and m.hp<=0:stomp(game,at,m,hit[1]);dust(game,at,float(m.node.scale.y)*0.6,26))
+
+## Preso no lugar: gira e ataca, mas nao anda.
+static func held(m:Dictionary)->bool:return bool(SPECS.get(str(m.get("kind","")),{}).get("preso",false))
 
 static func known(kind:String)->bool:return SPECS.has(kind) and Model.exists(kind)
 

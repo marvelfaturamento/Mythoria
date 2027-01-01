@@ -4,28 +4,34 @@ extends "res://scripts/characters/npc_model.gd"
 ## As juntas do lado esquerdo sao medidas no modelo; o direito e espelhado, a nao
 ## ser que exista uma peca propria (por exemplo o sino do Guardiao).
 const DIR:="res://assets/bosses/"
+const Painted:=preload("res://scripts/bosses/painted_body.gd")
 const PARENT:={"torso":"pelve","cabeca":"torso","braco":"torso","antebraco":"braco","mao":"antebraco","coxa":"pelve","canela":"coxa","pe":"canela"}
 const PAIRED:=["braco","antebraco","mao","coxa","canela","pe"]
 ## peso: 1 comum, 2 colossal (passos lentos); mao_e/mao_d: pecas de cada mao
 const KITS:={
 	"guardiao":{"peso":1.5,"mao_e":"garra","mao_d":"martelo"},
-	"tharok":{"peso":2.0,"mao_e":"mao","mao_d":"mao","folhas":{
-		"torso":[[0.21,1.87,-0.32,0.13],[-0.20,1.96,-0.35,0.15],[0.38,1.63,-0.22,0.10],[-0.41,1.66,-0.24,0.11],[0.0,1.95,-0.36,0.10],[0.16,1.72,-0.14,0.08],[-0.17,1.78,-0.16,0.08],[0.32,1.52,0.06,0.06]],
-		"cabeca":[[0.345,2.06,0.10,0.06],[-0.345,2.06,0.10,0.06],[0.48,1.95,0.145,0.06],[-0.48,1.95,0.145,0.06],[0.215,1.98,0.215,0.05],[-0.215,1.98,0.215,0.05],[0.46,2.06,0.035,0.05],[-0.46,2.06,0.035,0.05]],
-		"braco":[[0.52,1.67,-0.06,0.10],[0.62,1.59,0.06,0.08],[0.42,1.67,0.07,0.07],[0.68,1.79,-0.17,0.06],[0.84,1.66,-0.05,0.06]],
-		"pelve":[[0.20,0.89,0.17,0.06],[-0.19,0.89,0.18,0.06],[0.26,0.89,-0.06,0.06],[-0.26,0.89,-0.05,0.06]]}},
-	"kaelvar":{"peso":1.0,"mao_e":"mao","mao_d":"mao_espada","capa":true}
+	# Feitos em cima da arte aprovada. braco/perna: quanto do gesto cada um usa.
+	"tharok":{"peso":2.0,"mao_e":"","mao_d":"","pintado":true,"braco":0.9,"perna":0.8},
+	"kaelvar":{"peso":1.0,"mao_e":"","mao_d":"","pintado":true,"braco":0.52,"perna":0.7},
+	"inominavel":{"peso":1.8,"mao_e":"","mao_d":"","pintado":true,"braco":0.8,"perna":0.7},
+	"seraphyne":{"peso":1.1,"mao_e":"","mao_d":"","pintado":true,"braco":0.20,"perna":0.12},
+	"malreth":{"peso":1.1,"mao_e":"","mao_d":"","pintado":true,"braco":0.24,"perna":0.45},
+	"aurelius":{"peso":1.2,"mao_e":"","mao_d":"","pintado":true,"braco":0.20,"perna":0.35},
+	"vharzun":{"peso":2.2,"mao_e":"","mao_d":"","pintado":true,"dragao":true,"vira":0.50}
 }
+var painted:=false
+var rig:Skeleton3D
 var kit:=""
 var rest:={}
 var pivots:={}
 var built:={}
 
-static func exists(id:String)->bool:return KITS.has(id) and FileAccess.file_exists(DIR+id+"/juntas.json")
+static func exists(id:String)->bool:return KITS.has(id) and (Painted.exists(id) if KITS[id].get("pintado",false) else FileAccess.file_exists(DIR+id+"/juntas.json"))
 
 func setup(id:String)->bool:
 	if not exists(id):return false
-	kit=id;source_path=DIR+id
+	kit=id;source_path=DIR+id;painted=KITS[id].get("pintado",false)
+	if painted:return _setup_painted(id)
 	var spots:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(DIR+id+"/juntas.json"))
 	model=Node3D.new();model.name="Corpo";add_child(model)
 	for joint in ["pelve","torso","cabeca"]:_joint(joint,joint,spots[joint],1.0)
@@ -34,6 +40,18 @@ func setup(id:String)->bool:
 	animation_player=AnimationPlayer.new();animation_player.name="NPCAnimations";model.add_child(animation_player);animation_player.root_node=NodePath("..")
 	library=AnimationLibrary.new();animation_player.add_animation_library(&"corvino",library);_dress()
 	return play_clip("Idle",0.0)
+
+func _setup_painted(id:String)->bool:
+	var spots:Dictionary=Painted.info(id).juntas;var up:={}
+	for b in Painted.BONES:
+		rest[b]=Vector3(spots[b][0],spots[b][1],spots[b][2]);var part:String=b.trim_suffix("_e").trim_suffix("_d");var top:String=PARENT.get(part,"");up[b]=top+b.right(2) if top in PAIRED else top
+	model=Node3D.new();model.name="Corpo";add_child(model);rig=Painted.build(id,rest,up)
+	if not rig:return false
+	model.add_child(rig);rig.rotation.y=float(KITS[id].get("vira",0.0))
+	for b in Painted.BONES:
+		var hook:=BoneAttachment3D.new();hook.name="J_"+b;rig.add_child(hook);hook.bone_name=b;pivots[b]=hook
+	animation_player=AnimationPlayer.new();animation_player.name="NPCAnimations";model.add_child(animation_player);animation_player.root_node=NodePath("..")
+	library=AnimationLibrary.new();animation_player.add_animation_library(&"corvino",library);return play_clip("Idle",0.0)
 
 func _joint(key:String,joint:String,at:Array,side:float)->void:
 	var p:=Vector3(at[0]*side,at[1],at[2]);rest[key]=p
@@ -104,6 +122,7 @@ static func _mix(a:Dictionary,b:Dictionary)->Dictionary:
 const STAND:={"pelve":[0,0,0],"torso":[2,0,0],"cabeca":[0,0,0],"braco_e":[6,0,7],"braco_d":[6,0,-7],"antebraco_e":[-22,0,0],"antebraco_d":[-22,0,0],"mao_e":[0,0,0],"mao_d":[0,0,0],"coxa_e":[-7,0,3],"coxa_d":[-7,0,-3],"canela_e":[13,0,0],"canela_d":[13,0,0],"pe_e":[-6,0,-3],"pe_d":[-6,0,3]}
 
 func _table(name:String)->Dictionary:
+	if KITS[kit].get("dragao",false):return _dragon(name)
 	var w:float=KITS[kit].peso;var blade:bool=KITS[kit].mao_d=="mao_espada";var guard:={"torso":[9,-10,0],"cabeca":[-6,10,0],"braco_e":[-24,0,16],"braco_d":[-18,0,-16],"antebraco_e":[-62,0,0],"antebraco_d":[-58,0,0],"coxa_e":[-22,0,7],"coxa_d":[4,0,-7],"canela_e":[28,0,0],"canela_d":[22,0,0],"pe_e":[-6,0,-7],"pe_d":[-26,0,7]}
 	var tip:=func(pose:Dictionary,angle:float)->Dictionary:return _mix(pose,{"mao_d":[angle,0,0]}) if blade else pose
 	guard=tip.call(guard,18.0)
@@ -155,14 +174,46 @@ func _author(t:Dictionary)->Animation:
 	var out:=Animation.new();out.length=t.len;out.loop_mode=Animation.LOOP_LINEAR if t.get("loop",false) else Animation.LOOP_NONE;out.step=1.0/30.0
 	var tracks:={}
 	for joint in STAND:
-		var i:=out.add_track(Animation.TYPE_ROTATION_3D);out.track_set_path(i,NodePath(String(model.get_path_to(pivots[joint]))));tracks[joint]=i
-	var drop:=out.add_track(Animation.TYPE_POSITION_3D);out.track_set_path(drop,NodePath("pelve"));var n:=maxi(2,ceili(t.len*30.0))
+		var i:=out.add_track(Animation.TYPE_ROTATION_3D);out.track_set_path(i,NodePath("Esqueleto:"+joint) if painted else NodePath(String(model.get_path_to(pivots[joint]))));tracks[joint]=i
+	var drop:=out.add_track(Animation.TYPE_POSITION_3D);out.track_set_path(drop,NodePath("Esqueleto:pelve") if painted else NodePath("pelve"));var n:=maxi(2,ceili(t.len*30.0))
 	for f in n+1:
 		var at:=float(f)/n;var pose:={}
-		for joint in STAND:pose[joint]=_sample(t.keys,joint,at);out.rotation_track_insert_key(tracks[joint],at*t.len,pose[joint])
+		for joint in STAND:pose[joint]=_fit(joint,_sample(t.keys,joint,at));out.rotation_track_insert_key(tracks[joint],at*t.len,pose[joint])
 		# O pe mais baixo fica sempre no chao: a pelve acompanha.
-		out.position_track_insert_key(drop,at*t.len,rest.pelve-Vector3.UP*_lowest(pose))
+		out.position_track_insert_key(drop,at*t.len,rest.pelve-Vector3.UP*(_lowest(pose) if not t.has("desce") else _drop(t,at)))
 	return out
+
+func _drop(t:Dictionary,at:float)->float:
+	var list:Array=t.desce
+	for i in list.size()-1:
+		if at<=list[i+1][0]:return lerpf(list[i][1],list[i+1][1],smoothstep(0.0,1.0,(at-list[i][0])/maxf(0.001,list[i+1][0]-list[i][0])))
+	return list[-1][1]
+
+## Dragao acorrentado: pescoco, asas e cauda vivos; as patas seguram o chao.
+## braco = asa, coxa_e/canela_e/pe_e = cauda.
+func _dragon(name:String)->Dictionary:
+	var pose:=func(body:Array,neck:Array,wing:float,tip:float,tail:Array)->Dictionary:
+		var out:=STAND.duplicate();var add:=func(joint:String,v:Array):out[joint]=[STAND[joint][0]+v[0],STAND[joint][1]+v[1],STAND[joint][2]+v[2]]
+		add.call("torso",body);add.call("cabeca",[neck[0],neck[1]*0.38,neck[2]]);add.call("braco_e",[0,-wing*0.25,wing]);add.call("braco_d",[0,wing*0.25,-wing]);add.call("antebraco_e",[0,-tip*0.4,tip]);add.call("antebraco_d",[0,tip*0.4,-tip]);add.call("coxa_e",[0,tail[0],tail[1]]);add.call("canela_e",[0,tail[0]*1.3,tail[1]]);add.call("pe_e",[0,tail[0]*1.6,tail[1]*1.5]);return out
+	var calm:Dictionary=pose.call([0,0,0],[0,0,0],0.0,0.0,[0,0]);var flat:=[[0.0,0.0],[1.0,0.0]]
+	match name:
+		"Idle":return {"len":5.2,"loop":true,"desce":flat,"keys":[[0.0,calm],[0.25,pose.call([1.5,0,-0.8],[2,8,-3],3.0,2.0,[5,1])],[0.5,pose.call([2.5,0,-1.5],[3,2,-4],6.0,4.0,[0,2])],[0.75,pose.call([1,0,-0.5],[0,-7,1],2.5,1.0,[-5,1])],[1.0,calm]]}
+		"CombatIdle","Walk","Run","Backpedal":return {"len":2.4 if name=="CombatIdle" else 1.6,"loop":true,"desce":flat,"keys":[[0.0,pose.call([2,4,0],[4,18,4],8.0,4.0,[6,0])],[0.33,pose.call([4,6,-1.5],[7,24,8],16.0,9.0,[-3,2])],[0.66,pose.call([3,4,0.5],[3,14,2],4.0,-3.0,[-8,0])],[1.0,pose.call([2,4,0],[4,18,4],8.0,4.0,[6,0])]]}
+		"Attack_Punch":return {"len":1.7,"strike":0.44,"desce":flat,"keys":[[0.0,pose.call([2,4,0],[4,18,4],8.0,4.0,[6,0])],[0.28,pose.call([-6,-4,-4],[-10,-12,-24],26.0,14.0,[-14,4])],[0.44,pose.call([12,16,5],[22,52,26],-12.0,-8.0,[16,-2])],[0.58,pose.call([11,14,5],[20,46,24],-8.0,-6.0,[12,0])],[1.0,pose.call([2,4,0],[4,18,4],8.0,4.0,[6,0])]]}
+		"Slam","Cast_Spell":return {"len":3.0,"strike":0.62,"desce":[[0.0,0.0],[0.45,-0.05],[0.62,0.06],[0.8,0.04],[1.0,0.0]],"keys":[[0.0,pose.call([2,4,0],[4,18,4],8.0,4.0,[6,0])],[0.34,pose.call([-8,0,-6],[-8,10,-30],38.0,16.0,[10,7])],[0.52,pose.call([-9,0,-7],[-10,14,-34],44.0,20.0,[-6,8])],[0.62,pose.call([9,10,4],[18,40,20],-22.0,-14.0,[14,-3])],[0.80,pose.call([8,10,4],[15,36,18],-16.0,-8.0,[-10,0])],[1.0,pose.call([2,4,0],[4,18,4],8.0,4.0,[6,0])]]}
+		"Hit_React":return {"len":0.6,"desce":flat,"keys":[[0.0,calm],[0.3,pose.call([-3,-6,-2],[-6,-14,-10],12.0,6.0,[8,2])],[1.0,calm]]}
+		"Death":return {"len":4.2,"desce":[[0.0,0.0],[0.3,-0.03],[0.72,0.34],[1.0,0.36]],"keys":[[0.0,calm],[0.22,pose.call([-8,0,-6],[-12,10,-32],36.0,18.0,[14,6])],[0.5,pose.call([4,4,2],[10,16,16],8.0,-8.0,[-10,0])],[0.75,pose.call([8,4,4],[16,10,40],-18.0,-16.0,[6,2])],[1.0,pose.call([8,4,4],[16,8,44],-20.0,-18.0,[8,2])]]}
+	return {}
+
+## Nos corpos pintados a pose da arte e o descanso: so a diferenca vira giro.
+func _fit(joint:String,q:Quaternion)->Quaternion:
+	if not painted:return q
+	if KITS[kit].get("dragao",false):return q*_turn(STAND[joint]).inverse()
+	var about:Dictionary=KITS[kit];var much:float=1.0
+	if joint.begins_with("braco") or joint.begins_with("antebraco") or joint.begins_with("mao"):much=about.get("braco",1.0)
+	elif joint.begins_with("coxa") or joint.begins_with("canela") or joint.begins_with("pe_"):much=about.get("perna",1.0)
+	elif joint in ["torso","cabeca"]:much=0.62
+	return Quaternion.IDENTITY.slerp(q*_turn(STAND[joint]).inverse(),much)
 
 func _sample(keys:Array,joint:String,at:float)->Quaternion:
 	for i in keys.size()-1:
@@ -181,6 +232,10 @@ func _lowest(pose:Dictionary)->float:
 		low=minf(low,knee.origin.y-0.09)
 	return low
 
+## Onde a junta esta agora, no espaco do corpo.
+func joint_pose(joint:String)->Transform3D:
+	return rig.transform*rig.get_bone_global_pose(rig.find_bone(joint)) if painted else global_transform.affine_inverse()*(pivots[joint] as Node3D).global_transform
+
 ## Ponto do chao debaixo do pe que acabou de pisar.
 func foot_position(half:int)->Vector3:
-	var side:="_e" if half==0 else "_d";return (pivots["pe"+side] as Node3D).global_position if pivots.has("pe"+side) else global_position
+	var side:="_e" if half==0 else "_d";return global_transform*joint_pose("pe"+side).origin if pivots.has("pe"+side) else global_position

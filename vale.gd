@@ -544,12 +544,12 @@ func world():
 	if world_expansion: spawn_world_boss(Vector2(548,174),"iron-colossus","Colosso de Ferro",520,7,2.35)
 	# Chefes da saga. Ficam no campo ate a regiao de cada um existir.
 	if world_expansion:
-		for spot in [["guardiao",Vector2(300,146)],["tharok",Vector2(420,140)],["kaelvar",Vector2(700,222)]]:
+		for spot in [["guardiao",Vector2(300,146)],["tharok",Vector2(420,140)],["kaelvar",Vector2(700,222)],["seraphyne",Vector2(318,34)],["inominavel",Vector2(664,30)],["aurelius",Vector2(300,222)],["malreth",Vector2(108,202)],["vharzun",Vector2(730,76)]]:
 			if not BossMoves.known(spot[0]): continue
 			var about: Dictionary = BossMoves.SPECS[spot[0]]
 			spawn_world_boss(spot[1],spot[0],about.name,about.hp,about.level,about.scale)
 			if not mobs.is_empty() and mobs[-1].kind==spot[0]: mobs[-1]["attack_damage"] = about.damage
-			if not mobs.is_empty() and mobs[-1].kind==spot[0]: mobs[-1]["girth"] = maxf(0.0,0.34*float(about.scale)-1.0)
+			if not mobs.is_empty() and mobs[-1].kind==spot[0]: mobs[-1]["girth"] = float(about.get("girth",maxf(0.0,0.34*float(about.scale)-1.0)))
 
 func spawn_world_boss(q: Vector2,kind: String,name_text: String,max_hp: int,level: int,height_scale: float):
 	if not forest or not is_finite(forest.height(q.x,q.y)): return
@@ -3995,6 +3995,10 @@ func enemies(dt):
 					continue
 				if m.action_wait>0.0: continue
 				var pace:=2.0 if m.slow>0 else (4.4 if m.big else 5.0)
+				if BossMoves.held(m):
+					# Acorrentado: nao persegue, mas continua usando os golpes de longe.
+					m.visual.play_clip("CombatIdle")
+					continue
 				var stepped:=Routine.step(self,a,p,pace,minf(dt,0.05),m.home,leash)
 				if is_instance_valid(m.get("visual")):
 					m.visual.play_clip(("Walk" if m.slow>0 else "Run") if stepped else "CombatIdle")
@@ -4006,7 +4010,8 @@ func enemies(dt):
 					enemy_attack(m,enemy_range)
 				elif is_instance_valid(m.get("visual")) and m.action_wait<=0: m.visual.play_clip("CombatIdle")
 		elif m.action_wait<=0:
-			Routine.tick(self,m,minf(dt,0.05),true)
+			if BossMoves.held(m): m.visual.play_clip("Idle")
+			else: Routine.tick(self,m,minf(dt,0.05),true)
 	if hp<=0:
 		combat_epoch += 1
 		_cancel_cast()
