@@ -164,7 +164,7 @@ const GROUND_SNAP := 0.40
 var clock = 0.0
 var hp = 120.0
 var mp = 100.0
-var cd = [0.0,0.0,0.0,0.0]
+var cd = [0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]
 var xp = 0
 var kills = 0
 var boss = false
@@ -1762,7 +1762,11 @@ func play():
 	gear = 0
 	kills = 0
 	boss = false
-	cd = [0.0,0.0,0.0,0.0]
+	cd = []
+	cd.resize(Skills.TABLE[selected_class].size())
+	cd.fill(0.0)
+	skill_state.clear()
+	shown_level = 0
 	for m in mobs:
 		m.node.position = m.home
 		m.node.show()
@@ -1854,7 +1858,7 @@ func play():
 	breath_panel.hide()
 	notice = centered(240,563,800,"Explore a floresta. Siga a estrada do leste para outras cidades." if forest else "Siga a trilha até o portão.",18,"ffffff")
 	txt(23,613,"Botão direito    Atacar / Interagir",16,"ffdd99")
-	txt(23,645,"W/S   Mover     A/D   Girar     Q/E   Lado\nShift   Andar      R   Correr     Espaço   Pular",14)
+	txt(23,627,"W/S  Mover    A/D  Girar\nQ/E  Lado    Shift  Andar\nR  Correr    Espaço  Pular",13)
 	var help = txt(830,535,"Defesa automática     T   Chuva\nZ   Guardar / Sacar      Esc   Parar\nF4   Trocar herói\nArraste com o mouse para girar",14)
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	help.size.x = 424
@@ -1985,6 +1989,12 @@ func _input(e):
 			KEY_2, KEY_KP_2: cast(1)
 			KEY_3, KEY_KP_3: cast(2)
 			KEY_4, KEY_KP_4: cast(3)
+			KEY_5, KEY_KP_5: cast(4)
+			KEY_6, KEY_KP_6: cast(5)
+			KEY_7, KEY_KP_7: cast(6)
+			KEY_8, KEY_KP_8: cast(7)
+			KEY_9, KEY_KP_9: cast(8)
+			KEY_0, KEY_KP_0: cast(9)
 
 
 const EQUIP_SLOTS = ["Capacete","Colar","Ombreiras","Capa","Peitoral","Munhequeiras","Tabardo","Luvas","Cinto","Calças","Botas","Anel 1","Anel 2","Amuleto 1","Amuleto 2","Arma principal","Arma secundária","Arma à distância"]
@@ -2659,7 +2669,7 @@ func _dash_to(victim,seconds: float) -> void:
 	var tw:=create_tween()
 	tw.tween_method(advance,0.0,1.0,seconds).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
-func launch_physical(victim,key: String,amount: int,variant := ""):
+func launch_physical(victim,key: String,amount: int,variant := "",spec: Array = []):
 	var origin:=_hand_world(true)
 	var dest: Vector3=victim.node.global_position+Vector3.UP*0.9
 	var travel:=ClassVFX.flight_time(origin,dest)
@@ -2673,13 +2683,60 @@ func launch_physical(victim,key: String,amount: int,variant := ""):
 		ClassVFX.impact(self,victim.node.global_position+Vector3.UP*0.9,Color("ffae62") if variant=="explosive" else Color("efd2a4"),"fire" if variant=="explosive" else "physical")
 		if variant=="explosive":
 			ClassVFX.place(self,"shock",victim.node.global_position,0.24,0.75)
-		damage(victim,amount,false))
+		if spec.is_empty(): damage(victim,amount,false)
+		else: apply_skill_result(spec,victim))
 
 
 var fury_time = 0.0
 var ward_time = 0.0
 var stealth_time = 0.0
 var regen_time = 0.0
+const SkillState := preload("res://scripts/combat/skill_state.gd")
+var skill_state := SkillState.new(self)
+const LevelUp := preload("res://scripts/effects/level_up.gd")
+var shown_level := 0
+
+## Dispara a transformacao quando a experiencia cruza um nivel.
+func _watch_level() -> void:
+	var level := 1+int(xp/100)
+	if shown_level>0 and level>shown_level and hp>0 and respawn_time<=0:
+		hp = max_health()
+		if selected_class!=0: mp = 100
+		LevelUp.play(self,hero,level,ui)
+		notice.text = "Nível %d alcançado · vida restaurada"%level
+		if grounded and not swimming and casting_slot<0 and velocity.length()<0.5: animate_action(&"Cast_Spell",1.3,0.55)
+	shown_level = level
+
+func max_health() -> float: return 120.0+int(xp/100)*20
+
+## Toda cura passa aqui: cresce com a vida maxima e com itens de curandeiro.
+func heal_self(amount: float,color := Color("8fe6a0"),pulse_only := false) -> float:
+	if hp<=0: return 0.0
+	var before: float = hp
+	hp = minf(max_health(),hp+amount*max_health()/120.0*(1.0+healing_bonus()))
+	var gained: float = hp-before
+	if gained>=1.0 and hero:
+		_float_text(hero.global_position+Vector3.UP*(hero.model_height+0.15),"+%d"%roundi(gained),color.lerp(Color.WHITE,0.25),30 if pulse_only else 44)
+		if pulse_only: MagicFX.burst(self,hero.global_position,color,0.9,"nature")
+	return gained
+
+func _float_text(pos: Vector3,text: String,color: Color,size: int) -> void:
+	var label := Label3D.new()
+	label.name = "FloatText"
+	label.text = text
+	label.font_size = size
+	label.pixel_size = 0.0075
+	label.outline_size = 9
+	label.modulate = color
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.no_depth_test = true
+	add_child(label)
+	label.global_position = pos+Vector3(randf_range(-0.18,0.18),0,0)
+	var tw := label.create_tween().set_parallel(true)
+	tw.tween_property(label,"position:y",label.position.y+0.75,1.0).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	tw.tween_property(label,"modulate:a",0.0,0.45).set_delay(0.55)
+	tw.tween_property(label,"outline_modulate:a",0.0,0.45).set_delay(0.55)
+	tw.chain().tween_callback(label.queue_free)
 var spirit_time = 0.0
 
 func magic_kind(color: String) -> String:
@@ -2730,8 +2787,9 @@ func _start_cast(i: int, target):
 	cast_target = target
 	if target != null: face_enemy(target)
 	velocity = Vector3.ZERO
-	animate_action(&"MagicIdle",cast_duration+0.08,1.0)
-	if hero.current != &"MagicIdle": hero.play(&"Cast_Spell",0.1,0.6)
+	var aiming: bool = Skills.TABLE[selected_class][i][Skills.DELIVERY]=="ranged"
+	animate_action(&"RangedIdle" if aiming else &"MagicIdle",cast_duration+0.08,1.0)
+	if not aiming and hero.current != &"MagicIdle": hero.play(&"Cast_Spell",0.1,0.6)
 	cast_fx = Node3D.new()
 	add_child(cast_fx)
 	var color := Color(Skills.TABLE[selected_class][i][Skills.COLOR])
@@ -2807,7 +2865,8 @@ func _skill_targets(spec: Array,target = null) -> Array:
 
 func cast(i, charged := false, target = null):
 	if gather_left>0 or loot_source!=null: return
-	if menu or swimming or i<0 or i>=4 or cd[i]>0 or respawn_time>0 or casting_slot>=0: return
+	while cd.size()<Skills.TABLE[selected_class].size(): cd.append(0.0)
+	if menu or swimming or i<0 or i>=Skills.TABLE[selected_class].size() or cd[i]>0 or respawn_time>0 or casting_slot>=0: return
 	var spec: Array = Skills.TABLE[selected_class][i]
 	var cost: int = spec[Skills.MANA]
 	if mp<cost:
@@ -2841,7 +2900,7 @@ func cast(i, charged := false, target = null):
 		selected_target=victims[0]
 		combat_time = 12.0
 	if melee:
-		var clip: StringName = &"Attack_Punch" if spec[Skills.VFX]=="hammer" else (&"Attack_Kick" if mode=="dash" else &"Attack_Slap")
+		var clip: StringName = &"Attack_Punch" if spec[Skills.VFX] in ["hammer","bash"] else (&"Attack_Kick" if mode=="dash" else &"Attack_Slap")
 		# Com a arma na mao, o golpe e da arma; a adaga do ladino segue curta.
 		if equipped_items.has("Arma principal") and selected_class!=4 and mode!="dash": clip=&"shared/Sword slash"
 		var contact := Timing.STRIKE
@@ -2870,7 +2929,7 @@ func cast(i, charged := false, target = null):
 			if menu or epoch!=combat_epoch or hp<=0: return
 			for m in victims:
 				if m.hp>0 and hero.position.distance_to(m.node.position)<=float(spec[Skills.RANGE]):
-					launch_physical(m,"axe" if mode=="throw" else "arrow",int(spec[Skills.DAMAGE]),str(spec[Skills.VFX])))
+					launch_physical(m,("knife" if selected_class==4 else "axe") if mode=="throw" else "arrow",int(spec[Skills.DAMAGE]),str(spec[Skills.VFX]),spec))
 
 	else:
 		var clip: StringName = &"MagicAttack" if charged or mode=="projectile" else &"Cast_Spell"
@@ -2909,17 +2968,23 @@ func _apply_skill_hit(spec: Array,m) -> void:
 			ClassVFX.impact(self,m.node.global_position+Vector3.UP*0.8,color,key)
 			apply_skill_result(spec,m))
 		return
+	if spec[Skills.DELIVERY]=="zone":
+		skill_visual(m.node.global_position,spec[Skills.COLOR],4.5)
+		skill_state.add_zone(m.node.global_position,{"radius":4.5,"left":float(spec[Skills.DURATION]),"damage":int(spec[Skills.DAMAGE]),"status":spec[Skills.STATUS],"color":Color(spec[Skills.COLOR])})
+		return
 	ClassVFX.release(self,spec[Skills.VFX],origin,dest,Color(spec[Skills.COLOR]),1.6,hero.rotation.y)
 	apply_skill_result(spec,m)
 
 func apply_skill_result(spec: Array,m) -> void:
-	if int(spec[Skills.DAMAGE])>0: damage(m,int(spec[Skills.DAMAGE]),false)
+	var blow := int(spec[Skills.DAMAGE])
+	if spec[Skills.STATUS]=="execute" and float(m.hp)<enemy_max_hp(m)*float(spec[Skills.DURATION])/100.0: blow *= 2
+	if blow>0: damage(m,blow,false)
 	if m.hp<=0: return
 	var duration: float = float(spec[Skills.DURATION])
 	match spec[Skills.STATUS]:
 		"stun":
 			m.stun = maxf(float(m.stun),duration)
-			m["control_name"] = "Atordoado pela Luz" if spec[Skills.VFX]=="hammer" else "Golpe na nuca" if spec[Skills.VFX]=="sap" else "Atordoado pelo impacto"
+			m["control_name"] = "Atordoado pela Luz" if spec[Skills.VFX]=="hammer" else "Golpe na nuca" if spec[Skills.VFX]=="sap" else "Congelado" if spec[Skills.ICON]=="frozen" else "Atordoado pelo impacto" if spec[Skills.DELIVERY]=="dash" else "Atordoado"
 			if is_instance_valid(m.get("visual")): m.visual.play_clip("Hit_React",0.06,true)
 		"fear":
 			m["fear"] = duration
@@ -2928,16 +2993,45 @@ func apply_skill_result(spec: Array,m) -> void:
 			combat_time = 0.0
 		"root": m["root"] = duration
 		"slow": m["slow"] = duration
-		"poison":
-			m["poison"] = duration
+		"poison","bleed","burn":
+			m[spec[Skills.STATUS]] = duration
 			m["poison_tick"] = 1.0
-		"drain": hp = minf(120+int(xp/100)*20,hp+duration)
+		"drain": heal_self(duration,Color("e07ab8"))
+
+## Salto de recuo: sai do alcance sem atravessar parede nem morador.
+func _leap_back(metres: float) -> void:
+	var from: Vector3 = hero.position
+	var back := Vector3(sin(face),0,cos(face))
+	var actor = hero
+	var state := {"done":0.0}
+	var tw := create_tween()
+	tw.tween_method(func(t: float):
+		if menu or hero!=actor or hp<=0: return
+		var gap: float = (t-float(state.done))*metres
+		state.done = t
+		var next: Vector3 = slide_on_walls(hero.position,push_from_bodies(hero.position+back*gap,0.016))
+		if forest: next = forest.clamp_position(next)
+		next.y = support_height(next,hero.position.y+0.4)+sin(t*PI)*0.55
+		hero.position = next
+	,0.0,1.0,0.34).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	combat_target = null
 
 func _apply_self_skill(spec: Array) -> void:
 	var duration: float = float(spec[Skills.DURATION])
 	match spec[Skills.STATUS]:
 		"fury": fury_time = duration
-		"heal": hp = minf(120+int(xp/100)*20,hp+duration*(1.0+healing_bonus()))
+		"heal": heal_self(duration,Color(spec[Skills.COLOR]))
+		"hot": skill_state.add_hot(spec[Skills.NAME],duration,Skills.hot_seconds(spec),Color(spec[Skills.COLOR]))
+		"healhot":
+			heal_self(duration,Color(spec[Skills.COLOR]))
+			skill_state.add_hot(spec[Skills.NAME],duration*0.15,Skills.hot_seconds(spec),Color(spec[Skills.COLOR]))
+		"absorb": skill_state.add_absorb(duration*max_health()/120.0,10.0,Color(spec[Skills.COLOR]))
+		"haste": skill_state.haste = duration
+		"mana": mp = minf(100,mp+duration)
+		"pact":
+			hp = maxf(1.0,hp-18.0*max_health()/120.0)
+			mp = minf(100,mp+duration)
+		"leapback": _leap_back(duration)
 		"teleport":
 			var dest = hero.position+Vector3(0,0,-9).rotated(Vector3.UP,face)
 			if forest: dest = forest.clamp_position(dest)
@@ -3012,7 +3106,9 @@ func _process(dt):
 		env.fog_density = (0.0022 if scenery else 0.006)+clouds*0.030
 		env.fog_light_color = Color("adceda").lerp(Color("536078"),clouds)
 		env.ambient_light_energy = (0.62 if scenery else 0.44)-clouds*0.17
-	for i in 4: cd[i]=maxf(0,cd[i]-dt)
+	for i in cd.size(): cd[i]=maxf(0,cd[i]-dt)
+	skill_state.tick(dt)
+	_watch_level()
 	fury_time = maxf(0,fury_time-dt)
 	ward_time = maxf(0,ward_time-dt)
 	stealth_time = maxf(0,stealth_time-dt)
@@ -3152,6 +3248,7 @@ func move_hero(dt):
 	if hero.uses_fox and not hero.uses_shared_gait and side != 0 and forward == 0: speed = minf(speed, 2.8)
 	if swimming: speed = 2.45
 	elif hero.heavy_gait: speed *= hero.HEAVY_MOVE_MULTIPLIER
+	if skill_state.haste>0 and not swimming: speed *= 1.5
 	velocity=velocity.lerp(v*speed,1.0-exp(-dt*(25.0 if grounded else 17.0)))
 	if velocity.length()<0.022: velocity=Vector3.ZERO
 	var p = hero.position+velocity*dt
@@ -3387,6 +3484,12 @@ func receive_enemy_attack(amount: int, roll: float = -1.0) -> void:
 		notice.text = "Ataque absorvido pela proteção"
 		pulse(hero.position,ICE,1.25)
 		return
+	if skill_state.absorb>0.0:
+		amount = skill_state.soak(amount)
+		pulse(hero.position,ICE,1.0)
+		if amount<=0:
+			notice.text = "Dano absorvido pela barreira"
+			return
 	var result := defense_result(randf()*100.0 if roll < 0.0 else roll)
 	match result:
 		&"Parry":
@@ -3446,9 +3549,9 @@ func enemies(dt):
 		if is_instance_valid(m.get("visual")): m.visual.animation_player.active = d < 58.0
 		m.label.text = str(m.get("display_name","Sentinela"))+("  ★  " if m.big else "  ")+str(m.hp)
 		m.label.visible = d<17 and not cam.is_position_behind(a.position) and cam.position.distance_to(a.position)>3.1
-		for status in ["fear","root","slow","poison"]:
+		for status in ["fear","root","slow","poison","bleed","burn"]:
 			m[status] = maxf(0.0,float(m.get(status,0.0))-dt)
-		if m.poison>0:
+		if m.poison>0 or m.bleed>0 or m.burn>0:
 			m["poison_tick"] = float(m.get("poison_tick",1.0))-dt
 			if m.poison_tick<=0.0:
 				m.poison_tick += 1.0
@@ -4018,7 +4121,7 @@ func enemy_max_hp(m) -> int:
 func reset_enemy(m):
 	if is_instance_valid(m.get("loot_marker")):
 		m.loot_marker.queue_free()
-	for key in ["loot","loot_gold","loot_marker","respawn_at","fear","root","slow","poison","poison_tick","control_name","aggro","returning","routine","routine_goal","routine_left","blocked_return"]:
+	for key in ["loot","loot_gold","loot_marker","respawn_at","fear","root","slow","poison","bleed","burn","poison_tick","control_name","aggro","returning","routine","routine_goal","routine_left","blocked_return"]:
 		m.erase(key)
 	m.hp = enemy_max_hp(m)
 	m.node.position = m.home

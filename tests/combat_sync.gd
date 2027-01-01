@@ -1,5 +1,5 @@
 extends SceneTree
-## As 32 habilidades e os ataques basicos: o efeito precisa nascer no contato
+## As 80 habilidades e os ataques basicos: o efeito precisa nascer no contato
 ## (ou na soltura) do clip que esta tocando, com tolerancia de 0,05 s.
 const Skills := preload("res://scripts/combat/class_skills.gd")
 const Timing := preload("res://scripts/combat/action_timing.gd")
@@ -57,13 +57,13 @@ func run():
 		game.selected_class=c
 		game.equipped_items.clear()
 		if c==3: game.equipped_items["Arma à distância"]={"name":"Arco","slot":"Arma à distância","class":3,"kind":"equip","power":1,"icon_key":"bow"}
-		for i in 4:
+		for i in Skills.TABLE[c].size():
 			var spec: Array=Skills.TABLE[c][i]
 			if spec[Skills.DELIVERY]=="self": continue
 			mob.hp=9999
 			for key in ["stun","fear","root","slow","poison"]: mob[key]=0.0
 			mob.node.position=game.hero.position+Vector3(0,0,-minf(2.4,float(spec[Skills.RANGE])-0.3) if spec[Skills.DELIVERY] in ["melee","area"] else -minf(9.0,float(spec[Skills.RANGE])-0.5))
-			game.cd=[0.0,0.0,0.0,0.0]
+			game.cd.fill(0.0);game.combat_epoch+=0;game.skill_state.clear()
 			game.mp=100
 			var name: String=spec[Skills.NAME]
 			if spec[Skills.CAST]>0:

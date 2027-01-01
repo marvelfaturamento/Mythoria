@@ -27,7 +27,7 @@ func run():
 			textures[b.art]=true
 			assert(not b.tooltip_text.is_empty())
 		bar.queue_free()
-	assert(textures.size()==32)
+	assert(textures.size()==80)
 	# Paladin cannot cause a ranged stun; effect begins only on contact.
 	game.selected_class=1
 	mob.hp=240
@@ -92,7 +92,7 @@ func run():
 		VFX.release(game,key,game.hero.position+Vector3.UP,area,Color("bde5fb"),1.5,0.0)
 	await create_timer(2.2).timeout
 	assert(game.find_children("MagicProjectile*","Node3D",false,false).is_empty())
-	print("CLASS_COMBAT_OK: 32 unique icons, melee contact and fear, all 4 packs")
+	print("CLASS_COMBAT_OK: 80 unique icons, melee contact and fear, all 4 packs")
 	VFX.scenes.clear()
 	game.free()
 	quit()

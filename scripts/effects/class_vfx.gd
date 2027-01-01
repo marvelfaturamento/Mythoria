@@ -65,14 +65,14 @@ static func release(parent: Node3D,key: String,origin: Vector3,dest: Vector3,col
 	match key:
 		"rage":
 			impact(parent,dest,Color("d94e49"),"physical")
-		"slash","spin","dagger","sap","hammer","poison":
+		"slash","spin","dagger","sap","hammer","bash","poison":
 			var slash := place(parent,"slash",origin+Vector3.UP*0.85,0.75 if key in ["dagger","sap","poison"] else 1.0,0.7,angle)
 			if slash and key=="spin": slash.rotation.x = 0.15
 			impact(parent,dest,color,"physical")
 			if key=="hammer":
 				place(parent,"shock",dest-Vector3.UP*0.8,0.22,1.1)
 				Native.burst(parent,dest-Vector3.UP*0.8,color,1.8,"holy")
-			elif key=="sap": place(parent,"hit",dest,0.7,0.8)
+			elif key in ["sap","bash"]: place(parent,"hit",dest,0.7,0.8)
 			elif key=="poison": Native.burst(parent,dest-Vector3.UP*0.8,color,1.0,"nature")
 			elif not slash: Native.burst(parent,dest-Vector3.UP*0.8,color,1.0,"arcane")
 		"shock","explosive":
@@ -135,7 +135,14 @@ static func physical_projectile(parent: Node3D,key: String,origin: Vector3,dest:
 	if origin.distance_to(dest)>0.001: wrapper.look_at(dest)
 	var obj:=Node3D.new()
 	wrapper.add_child(obj)
-	if key=="axe":
+	if key=="knife":
+		var blade:=PrismMesh.new()
+		blade.size=Vector3(0.075,0.34,0.022)
+		solid(obj,blade,Color("dfe7f2"),Vector3(0,0,-0.17)).rotation.x=-PI/2
+		var grip:=BoxMesh.new()
+		grip.size=Vector3(0.035,0.035,0.15)
+		solid(obj,grip,Color("3c2c3e"),Vector3(0,0,0.07))
+	elif key=="axe":
 		var handle:=BoxMesh.new()
 		handle.size=Vector3(0.055,0.49,0.055)
 		solid(obj,handle,Color("795334"),Vector3.ZERO)
@@ -160,7 +167,7 @@ static func physical_projectile(parent: Node3D,key: String,origin: Vector3,dest:
 			solid(obj,feather,Color("eee3ca"),Vector3(0,0,0.29)).rotation.z=float(i)*TAU/3
 	var tw:=wrapper.create_tween().set_parallel(true)
 	tw.tween_property(wrapper,"global_position",dest,travel)
-	if key=="axe": tw.tween_property(obj,"rotation:z",TAU*2,travel)
+	if key in ["axe","knife"]: tw.tween_property(obj,"rotation:z",TAU*2,travel)
 	tw.chain().tween_callback(wrapper.queue_free)
 
 static func impact(parent: Node3D,pos: Vector3,color: Color,kind: String):
