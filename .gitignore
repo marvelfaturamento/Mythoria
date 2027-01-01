@@ -32,3 +32,5 @@
 /assets/gear/*.jpg
 /assets/gear/*.jpg.import
 __pycache__/
+/assets/bosses/*/*.jpg
+/assets/bosses/*/*.jpg.import

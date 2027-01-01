@@ -6,6 +6,8 @@ const Gear=preload("res://scripts/characters/gear_art.gd")
 const COLOSSUS:="iron-colossus"
 const THORNS:="thorn-knight"
 const NAMES:={THORNS:"Cavaleiro dos Espinhos",COLOSSUS:"Colosso de Ferro"}
+## Ate terem colecao propria, os chefes da saga guardam as pecas destes.
+const SHARED:={"tharok":THORNS,"kaelvar":COLOSSUS}
 ## Chance de um novo lendario depois que o personagem ja ganhou o primeiro
 ## daquele chefe. O primeiro sempre cai.
 const REPEAT_CHANCE:=0.25
@@ -54,6 +56,7 @@ static func make(boss:String,cls:int,index:int,level:int=1)->Dictionary:
 ## Sorteia entre as pecas da classe que o personagem ainda nao tem.
 ## Vazio quando ja tem todas ou quando a repeticao nao saiu.
 static func roll(boss:String,cls:int,owned:Array,level:int,chance:float)->Dictionary:
+	boss=SHARED.get(boss,boss)
 	if not DROPS.has(boss):return {}
 	var missing:Array=[];var have:=0
 	for i in DROPS[boss][cls].size():

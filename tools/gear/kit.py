@@ -206,6 +206,12 @@ class Piece:
         print("PECA %s tri=%d" % (self.name, len(me.polygons)), flush=True)
 
 
+# altura neutra da luz de cima e sua forca; os chefes, bem maiores, mudam os dois
+LIGHT = [.45, 1.0]
+# pele: sem granulado nem relevo miudo
+SMOOTH = set()
+
+
 def paint(name, dense=False):
     """Pintura estilizada: luz de cima, sombra nas dobras, borda clara e pinceladas."""
     h, metal, rough, glow = PALETTE[name]
@@ -239,8 +245,9 @@ def paint(name, dense=False):
     big = node("ShaderNodeTexNoise"); big.inputs["Scale"].default_value = 1.4; big.inputs["Detail"].default_value = 3; L.new(stretch.outputs[0], big.inputs["Vector"])
     fine = node("ShaderNodeTexNoise"); fine.inputs["Scale"].default_value = 7 if metal > .5 else 5; fine.inputs["Detail"].default_value = 5; L.new(stretch.outputs[0], fine.inputs["Vector"])
     grain = math_("ADD", math_("MULTIPLY", big.outputs[0], .75), math_("MULTIPLY", fine.outputs[0], .45))
+    if name in SMOOTH: grain = math_("ADD", .44, math_("MULTIPLY", big.outputs[0], .16))
     posy = node("ShaderNodeSeparateXYZ"); L.new(co.outputs["Object"], posy.inputs[0])
-    rise = math_("MULTIPLY", math_("SUBTRACT", posy.outputs["Y"], .45), .22 if metal > .5 else .08)
+    rise = math_("MULTIPLY", math_("SUBTRACT", posy.outputs["Y"], LIGHT[0]), (.22 if metal > .5 else .08) * LIGHT[1])
     light = math_("ADD", math_("ADD", rise, math_("MULTIPLY", sepn.outputs["Y"], .13)), math_("SUBTRACT", math_("MULTIPLY", grain, 1.0 if metal > .5 else .6), .02 if metal > .5 else -.20))
     shade = math_("MULTIPLY", light, math_("ADD", .30, math_("MULTIPLY", math_("POWER", ao.outputs["AO"], 1.35), .82)))
     if dense: shade = math_("MULTIPLY", shade, math_("SUBTRACT", 1.12, math_("MULTIPLY", hollow, .55)))
@@ -257,12 +264,12 @@ def paint(name, dense=False):
     cor = node("ShaderNodeEmission", name="cor"); L.new(hi.outputs[2], cor.inputs[0])
     comb = node("ShaderNodeCombineColor")
     L.new(ao.outputs["AO"], comb.inputs[0]); comb.inputs[2].default_value = metal
-    L.new(math_("SUBTRACT", math_("ADD", rough - .10, math_("MULTIPLY", fine.outputs[0], .22)), math_("MULTIPLY", edge, .15), True), comb.inputs[1])
+    L.new(math_("SUBTRACT", math_("ADD", rough - .10, math_("MULTIPLY", fine.outputs[0], .04 if name in SMOOTH else .22)), math_("MULTIPLY", edge, .15), True), comb.inputs[1])
     orm = node("ShaderNodeEmission", name="orm"); L.new(comb.outputs[0], orm.inputs[0])
     bri = node("ShaderNodeEmission", name="brilho"); gr = node("ShaderNodeValToRGB"); gr.color_ramp.elements[0].color = (*[x * .55 for x in base], 1); gr.color_ramp.elements[0].position = .38
     gr.color_ramp.elements[1].color = (*base.lerp(V((1, 1, 1)), .55), 1); gr.color_ramp.elements[1].position = .64; L.new(big.outputs[0], gr.inputs[0]); L.new(gr.outputs[0], bri.inputs[0])
     L.new(math_("MULTIPLY", math_("ADD", .45, math_("MULTIPLY", big.outputs[0], .9)), glow), bri.inputs[1])
     pbr = node("ShaderNodeBsdfPrincipled", name="pbr"); bump = node("ShaderNodeBump")
-    bump.inputs["Strength"].default_value = .22; bump.inputs["Distance"].default_value = .012
+    bump.inputs["Strength"].default_value = 0.0 if name in SMOOTH else .22; bump.inputs["Distance"].default_value = .012
     L.new(fine.outputs[0], bump.inputs["Height"]); (None if dense else L.new(bev.outputs[0], bump.inputs["Normal"])); L.new(bump.outputs[0], pbr.inputs["Normal"])
     return m

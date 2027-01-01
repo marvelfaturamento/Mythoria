@@ -109,7 +109,11 @@ class Sculpt:
     def build(self, out):
         bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene; highs, lows = [], []; total = 0; made = []
         for mat, fn, lo, hi, share, res in self.parts:
-            v, f = self._mesh(fn, lo, hi, res); made.append((mat, v, f, share)); a = v[f]; total += share * np.linalg.norm(np.cross(a[:, 1] - a[:, 0], a[:, 2] - a[:, 0]), axis=1).sum()
+            try: v, f = self._mesh(fn, lo, hi, res)
+            except ValueError:  # detalhe mais fino que a grade: tenta de novo mais denso
+                try: v, f = self._mesh(fn, lo, hi, int(res * 1.7))
+                except ValueError: print("SEM SUPERFICIE", self.name, mat, flush=True); continue
+            made.append((mat, v, f, share)); a = v[f]; total += share * np.linalg.norm(np.cross(a[:, 1] - a[:, 0], a[:, 2] - a[:, 0]), axis=1).sum()
         mats = {}; flat = getattr(self, "flat", False)
         for i, (mat, v, f, share) in enumerate(made):
             me = bpy.data.meshes.new("h%d" % i); me.from_pydata(v.tolist(), [], f.tolist())
