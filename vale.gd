@@ -3081,6 +3081,55 @@ func _tick_jump(dt: float) -> void:
 		action_time = 0.28
 		hero.anim.speed_scale = 1.25
 
+const BODY_RADIUS := 0.34
+const NPC_RADIUS := 0.30
+## Corpos ocupam lugar: o heroi contorna NPCs e inimigos em vez de atravessar.
+func push_from_bodies(p: Vector3,dt: float) -> Vector3:
+	var around: Array = []
+	for m in mobs:
+		if m.hp>0 and is_instance_valid(m.node): around.append([m.node.global_position,1.05 if m.big else 0.38])
+	for r in residents:
+		if is_instance_valid(r.node): around.append([r.node.global_position,NPC_RADIUS])
+	for body in around:
+		var away: Vector3 = (p-body[0])*Vector3(1,0,1)
+		var reach: float = BODY_RADIUS+float(body[1])
+		if away.length_squared()>=reach*reach or absf(p.y-body[0].y)>1.7: continue
+		# Quem ja estava sobreposto sai aos poucos, sem salto.
+		var was: Vector3 = (hero.position-body[0])*Vector3(1,0,1)
+		var goal: float = reach if was.length()>=reach-0.02 else minf(reach,was.length()+dt*3.0)
+		if away.length()>=goal: continue
+		var out: Vector3 = away.normalized() if away.length()>0.01 else Vector3(sin(face),0,cos(face))
+		p += out*(goal-away.length())
+	return p
+
+## O corpo tem largura: encosta, desliza na parede e nao cruza quinas.
+func slide_on_walls(from: Vector3,to: Vector3) -> Vector3:
+	var space := get_world_3d().direct_space_state
+	var moved := (to-from)*Vector3(1,0,1)
+	if moved.length()<0.0005: return to
+	for height in [0.65,1.25]:
+		var lift: Vector3 = Vector3.UP*(from.y+height)
+		var start: Vector3 = from*Vector3(1,0,1)+lift
+		for attempt in 2:
+			var finish: Vector3 = to*Vector3(1,0,1)+lift
+			if start.distance_to(finish)<0.0005: break
+			var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(start,finish+(finish-start).normalized()*BODY_RADIUS,2))
+			if hit.is_empty() or absf(hit.normal.y)>=0.6: break
+			to = _clear_of(to,hit,finish)
+		for k in 8:
+			var ray: Vector3 = Vector3(sin(k*PI/4.0),0,cos(k*PI/4.0))*BODY_RADIUS
+			var finish: Vector3 = to*Vector3(1,0,1)+lift
+			var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(finish,finish+ray,2))
+			if not hit.is_empty() and absf(hit.normal.y)<0.6: to = _clear_of(to,hit,finish)
+	var eye: Vector3 = from+Vector3.UP*0.65
+	var wall := space.intersect_ray(PhysicsRayQueryParameters3D.create(eye,Vector3(to.x,eye.y,to.z),2))
+	if not wall.is_empty() and absf(wall.normal.y)<0.6: return Vector3(from.x,to.y,from.z)
+	return to
+
+func _clear_of(p: Vector3,hit: Dictionary,at: Vector3) -> Vector3:
+	var n: Vector3 = (hit.normal*Vector3(1,0,1)).normalized()
+	return p+n*maxf(0.0,BODY_RADIUS-(at-hit.position).dot(n))
+
 func move_hero(dt):
 	_tick_jump(dt)
 	var typing := get_viewport().gui_get_focus_owner() is LineEdit or (is_instance_valid(discard_dialog) and discard_dialog.visible)
@@ -3114,14 +3163,8 @@ func move_hero(dt):
 	for b in blocks:
 		var diff = Vector3(p.x,0,p.z)-b
 		if diff.length()<1.14: p+=diff.normalized()*(1.14-diff.length())
-	if is_inside_tree():
-		var start := hero.position + Vector3.UP*0.65
-		var finish := Vector3(p.x,start.y,p.z)
-		if start.distance_to(finish)>0.001:
-			var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(start,finish+(finish-start).normalized()*0.3,2))
-			if not hit.is_empty() and absf(hit.normal.y)<0.6:
-				p.x = hero.position.x
-				p.z = hero.position.z
+	p = push_from_bodies(p,dt)
+	if is_inside_tree(): p = slide_on_walls(hero.position,p)
 	# Resolve the support surface only after horizontal collisions. Small
 	# changes in height are ordinary walking, not separate falling events.
 	var floor_y := support_height(p,hero.position.y)

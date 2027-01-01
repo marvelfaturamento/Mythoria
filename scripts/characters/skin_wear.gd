@@ -21,6 +21,8 @@ static func material(slot:String,item:Dictionary,style:String,height:float)->Sta
 	if slot=="Calças" and style=="Placas":kind="steel"
 	if slot=="Luvas" and style=="Placas":kind="steel"
 	var finish:=Materials.finish(kind,Color.WHITE,9.0/maxf(height,0.1),true)
+	if Gear.layered(item) and slot in ["Peitoral","Calças","Luvas","Botas"]:
+		finish=Materials.finish(("mail" if slot=="Peitoral" else "leather") if style in ["Placas","Malha"] else ("leather" if slot in ["Luvas","Botas"] or style=="Couro" else "cloth"),Color.WHITE,9.0/maxf(height,0.1),true)
 	# Imported fur triangles have abrupt and occasionally reversed normals.
 	# Garment surfaces must be opaque and continuous on both sides.
 	finish.cull_mode=BaseMaterial3D.CULL_DISABLED
@@ -33,6 +35,7 @@ static func material(slot:String,item:Dictionary,style:String,height:float)->Sta
 
 static func glove_color(item:Dictionary,style:String)->Color:
 	var rank:=clampi(int(item.get("rarity",1)),0,METALS.size()-1)
+	if Gear.layered(item):return Gear.lining(item,style,3)
 	if Gear.is_ours(item):return Gear.tint(item,METALS[rank].darkened(0.30) if style=="Placas" else Color("5a4335")).darkened(0.12)
 	if style=="Placas":return METALS[rank].lerp(Color("303945"),0.40)
 	if style=="Malha":return Color("727b79")
@@ -59,6 +62,10 @@ static func design(slot:String,item:Dictionary,style:String,p:Vector3,n:Vector3,
 	var front:=maxf(0.0,n.z*forward)
 	var rear:=maxf(0.0,-n.z*forward)
 	var c:=metal
+	if Gear.layered(item) and slot in ["Peitoral","Calças","Botas","Luvas"]:
+		var limb:=anatomy(region) in ["Shoulder","UpperArm","LowerArm"]
+		var base:=Gear.lining(item,style,1 if slot=="Peitoral" and limb else {"Peitoral":0,"Calças":2}.get(slot,3))
+		return base.darkened(0.16*rear).lightened(0.05*front)
 	if Gear.suit_texture(item,slot,"cor"):
 		# O relevo pintado traz o desenho; por baixo fica so o forro da roupa.
 		return metal.lerp(dark,0.55).lerp(metal,front*0.45)

@@ -1,6 +1,7 @@
 extends RefCounted
 ## Equipment is a separate, skinned layer. No changes to the imported body or
 ## animation library. Items without a wearable asset use fitted original meshes.
+const Volume=preload("res://scripts/characters/armor_volume.gd")
 const Shared = preload("res://scripts/characters/shared_animations.gd")
 const Materials = preload("res://scripts/characters/armor_materials.gd")
 const Forge = preload("res://scripts/characters/forged_weapons.gd")
@@ -51,7 +52,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 		if slot not in SLOTS and slot not in WEAPONS and slot!="Capa": continue
 		var item=items[slot]
 		if not item is Dictionary: continue
-		keys[slot]=JSON.stringify(["tailored_v27",armor_type,race,item,items.get("Luvas",{}) if slot=="Munhequeiras" else ([items.get("Cinto",{}),items.get("Peitoral",{}),items.get("Botas",{})] if slot=="Calças" else (items.get("Peitoral",{}) if slot=="Camisa" else {}))])
+		keys[slot]=JSON.stringify(["tailored_v28",armor_type,race,item,items.get("Luvas",{}) if slot=="Munhequeiras" else ([items.get("Cinto",{}),items.get("Peitoral",{}),items.get("Botas",{})] if slot=="Calças" else (items.get("Peitoral",{}) if slot=="Camisa" else {}))])
 	for group in [holder,attachments]:
 		for child in group.get_children():
 			var slot: String=child.get_meta("slot","")
@@ -111,6 +112,17 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 				_:
 					piece=Stuffin.fit(rig,actor,holder,data,slot,item,armor_type,race,mask(slot))
 					if not piece:piece=fitted(rig,actor,holder,data,slot,item,armor_type,race)
+		if slot not in WEAPONS and not Volume.set_of(item,armor_type).is_empty():
+			var robed:=armor_type=="Tecido" and items.has("Peitoral") and bool(items.Peitoral.get("robe",int(items.Peitoral.get("class",2)) in [2,5,6])) and race!="elfa_noturna"
+			var covered:bool=slot=="Munhequeiras" and not Volume.set_of(items.get("Luvas",{}),armor_type).is_empty()
+			var shell:MeshInstance3D=null if covered else Volume.make(rig,actor,holder,data,slot,item,armor_type,race,robed)
+			if shell or covered:
+				if piece and (slot in ["Peitoral","Calças"] or piece.get_meta("elf_replacement_boots",false)):
+					# A roupa por baixo fica; a chapa e a camada de fora.
+					if shell:shell.reparent(piece);shell.skeleton=shell.get_path_to(rig)
+				else:
+					if piece:holder.remove_child(piece);piece.queue_free()
+					piece=shell
 		if slot not in WEAPONS and item.has("model_source"):
 			var explicit:MeshInstance3D
 			if item.model_source=="Stuffin3D" and slot in Catalog.STUFFIN_ARMOR.get(item.get("model_asset",""),[]):

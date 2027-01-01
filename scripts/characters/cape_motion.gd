@@ -51,6 +51,10 @@ var previous:=PackedVector3Array()
 var links:=PackedFloat32Array()
 var spans:=PackedFloat32Array()
 var capsules:Array=[]
+## Relevo das costas por osso, medido no corpo e na armadura vestida.
+var shells:Array=[]
+const SHELL_ALONG:=9
+const SHELL_ACROSS:=9
 var sim_ready:=false
 var remainder:=0.0
 var clock:=0.0
@@ -269,6 +273,61 @@ func _build_capsules()->void:
 		if distances.size()>=6:radius=clampf(distances[int((distances.size()-1)*0.88)],height*0.035,height*0.15)
 		capsules.append([b,e,radius+height*0.010])
 
+## Mapa de altura das costas: para cada trecho do osso, ate onde o corpo e a
+## armadura chegam para tras. O pano desenhado e testado contra ele.
+func _build_shells()->void:
+	shells.clear()
+	for pair in [["Chest","UpperChest"],["UpperChest","Neck"],["Spine","Chest"],["Hips","Spine"],["LeftUpperLeg","LeftLowerLeg"],["RightUpperLeg","RightLowerLeg"],["LeftLowerLeg","LeftFoot"],["RightLowerLeg","RightFoot"]]:
+		var b:=Shared.target_bone(rig,pair[0])
+		if b<0 or not obstacles.has(b):continue
+		var inv:=rig.get_bone_global_rest(b).affine_inverse()
+		var along:=inv.basis*Vector3.DOWN;var behind:=inv.basis*back;var across:=along.cross(behind).normalized()
+		var box_lo:=Vector2(INF,INF);var box_hi:=Vector2(-INF,-INF);var pts:Array[Vector3]=[]
+		for local in obstacles[b].values():
+			var q:=Vector3(local.dot(across),local.dot(along),local.dot(behind));pts.append(q)
+			box_lo=box_lo.min(Vector2(q.x,q.y));box_hi=box_hi.max(Vector2(q.x,q.y))
+		if pts.size()<8:continue
+		var size:=(box_hi-box_lo).max(Vector2.ONE*0.01)
+		var rear:=PackedFloat32Array();rear.resize(SHELL_ALONG*SHELL_ACROSS);rear.fill(-INF)
+		for q in pts:
+			var cell:=(Vector2(q.x,q.y)-box_lo)/size*Vector2(SHELL_ACROSS-1,SHELL_ALONG-1)
+			for dx in 2:
+				for dy in 2:
+					var k:=mini(int(cell.y)+dy,SHELL_ALONG-1)*SHELL_ACROSS+mini(int(cell.x)+dx,SHELL_ACROSS-1)
+					rear[k]=maxf(rear[k],q.z)
+		shells.append({"bone":b,"across":across,"along":along,"behind":behind,"lo":box_lo,"size":size,"rear":rear})
+
+## Empurra para tras qualquer ponto que entrou no corpo na pose deste quadro.
+func _clear_body(p:Vector3,poses:Array)->Vector3:
+	var margin:=height*0.008
+	for i in shells.size():
+		var shell:Dictionary=shells[i];var q:Vector3=poses[i][0]*p
+		var cell:Vector2=(Vector2(q.dot(shell.across),q.dot(shell.along))-shell.lo)/shell.size
+		if cell.x<0.0 or cell.x>1.0 or cell.y<0.0 or cell.y>1.0:continue
+		var depth:=q.dot(shell.behind);cell*=Vector2(SHELL_ACROSS-1,SHELL_ALONG-1)
+		var x:=mini(int(cell.x),SHELL_ACROSS-2);var y:=mini(int(cell.y),SHELL_ALONG-2);var f:=cell-Vector2(x,y);var g:PackedFloat32Array=shell.rear
+		var a:=g[y*SHELL_ACROSS+x];var b:=g[y*SHELL_ACROSS+x+1];var c:=g[(y+1)*SHELL_ACROSS+x];var d:=g[(y+1)*SHELL_ACROSS+x+1]
+		if not is_finite(a+b+c+d):continue
+		var rear:=lerpf(lerpf(a,b,f.x),lerpf(c,d,f.x),f.y)+margin
+		if depth<rear and depth>rear-height*0.16:p+=poses[i][1]*(rear-depth)
+	return p
+
+## Canela que sobe para tras na corrida: o pano repousa sobre ela e cai dali.
+func _over_shins(p:Vector3,shins:Array,behind:Vector3,across:Vector3)->Vector3:
+	for shin in shins:
+		var a:Vector3=shin[0];var b:Vector3=shin[1];var r:float=shin[2]
+		if b.dot(behind)<a.dot(behind):continue
+		var span:=a.y-b.y;var f:=clampf((a.y-p.y)/span,0.0,1.0) if absf(span)>0.01 else 1.0
+		if p.y>maxf(a.y,b.y)+r:continue
+		var on:=a.lerp(b,f);var side:=absf((p-on).dot(across))/(r*1.5)
+		if side>=1.0:continue
+		var need:=on.dot(behind)+r*sqrt(1.0-side*side)
+		# Abaixo da canela o pano volta aos poucos para a vertical.
+		need-=maxf(0.0,minf(a.y,b.y)-r-p.y)*0.25
+		var gap:=need-p.dot(behind)
+		if gap>0.0:p+=behind*minf(gap,height*0.30)
+	return p
+
 func _pose_point(p:Vector3)->Vector3:
 	return rig.global_transform*(rig.get_bone_global_pose(chest)*(rig.get_bone_global_rest(chest).affine_inverse()*p))
 
@@ -373,7 +432,7 @@ func _rebuild(dt:float)->void:
 	var world:=rig.global_position
 	# Teleporte, renascimento ou primeira vez: recomeca assentada.
 	if not sim_ready or world.distance_to(last_world)>2.5 or dt<=0.0:
-		if not sim_ready:_build_capsules()
+		if not sim_ready:_build_capsules();_build_shells()
 		_reset_sim()
 	else:
 		var travel:=(world-last_world)/dt
@@ -413,6 +472,33 @@ func _rebuild(dt:float)->void:
 					p=p.lerp(cloth+normal*_fold(t,u),free)
 				points[i]=p
 			if not moved and points[i].distance_squared_to(drawn[i])>0.00000016:moved=true
+	# Ultima camada: a superficie desenhada inteira contra o corpo na pose atual.
+	var poses:Array=[]
+	for shell in shells:
+		var pose:Transform3D=chest_rest*rig.get_bone_global_pose(chest).affine_inverse()*rig.get_bone_global_pose(shell.bone)
+		poses.append([pose.affine_inverse(),(pose.basis*shell.behind).normalized()])
+	var shins:Array=[];var posed_chest:=chest_rest*rig.get_bone_global_pose(chest).affine_inverse()
+	var shift:=posed_chest.affine_inverse()
+	var heading:=back
+	for item in capsules:
+		if Shared.source_bone(rig.get_bone_name(item[0]),rig) not in ["LeftLowerLeg","RightLowerLeg"]:continue
+		shins.append([rig.get_bone_global_pose(item[0]).origin,rig.get_bone_global_pose(item[1]).origin,float(item[2])])
+	for pass_index in 2:
+		if length_ratio>=0.35:
+			for i in range(6*COLS,ROWS*COLS):points[i]=posed_chest*_over_shins(shift*points[i],shins,heading,heading.cross(Vector3.UP).normalized())
+		for i in range(2*COLS,ROWS*COLS):points[i]=_clear_body(points[i],poses)
+		if pass_index==0:
+			# Suaviza o degrau que o empurrao cria, antes da checagem final.
+			var soft:=points.duplicate()
+			for row in range(3,ROWS-1):
+				for column in COLS:
+					var i:=row*COLS+column
+					soft[i]=points[i].lerp((points[i-COLS]+points[i+COLS]+points[row*COLS+maxi(0,column-1)]+points[row*COLS+mini(COLS-1,column+1)])*0.25,0.5)
+			points=soft
+	if drawn.size()==points.size():
+		moved=false
+		for i in points.size():
+			if points[i].distance_squared_to(drawn[i])>0.00000016:moved=true;break
 	if not moved and mesh:return
 	drawn=points
 	var st:=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)

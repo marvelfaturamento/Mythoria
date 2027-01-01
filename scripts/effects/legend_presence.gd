@@ -24,7 +24,7 @@ func setup(asset:String,height:float,behind:Vector3,shoulders:Array)->void:
 			for p in shoulders:_fire(p+Vector3.UP*0.24*unit,Color("a64dff"),0.17);_fire(p+Vector3.UP*0.04*unit,Color("7dff5a"),0.10)
 			_souls(Color("b98cff"))
 		"guerreiro":
-			for p in shoulders:_fire(p+Vector3.UP*0.13*unit,Color("ff6a1e"),0.15)
+			for p in shoulders:_fire(p*Vector3(1.28,1,1)+Vector3.UP*0.25*unit,Color("ff6a1e"),0.17)
 			_motes(Color("ff8a3a"),34,Vector3(0.42,0.3,0.25),1.0,0.024)
 		"cacador":_wings(Color("6ff5dc"),Color("2f8f86"),0.52);_leaves(Color("58f0d8"),18)
 		"ladino":_mist(Color(0.42,0.24,0.72),Color("9dff4a"))

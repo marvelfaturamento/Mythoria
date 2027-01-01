@@ -105,20 +105,32 @@ class Sculpt:
         bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene; highs, lows = [], []; total = 0; made = []
         for mat, fn, lo, hi, share, res in self.parts:
             v, f = self._mesh(fn, lo, hi, res); made.append((mat, v, f, share)); a = v[f]; total += share * np.linalg.norm(np.cross(a[:, 1] - a[:, 0], a[:, 2] - a[:, 0]), axis=1).sum()
-        mats = {}
+        mats = {}; flat = getattr(self, "flat", False)
         for i, (mat, v, f, share) in enumerate(made):
             me = bpy.data.meshes.new("h%d" % i); me.from_pydata(v.tolist(), [], f.tolist())
             for q in me.polygons: q.use_smooth = True
             if mat not in mats: mats[mat] = paint(mat, True)
             me.materials.append(mats[mat]); ob = bpy.data.objects.new("h%d" % i, me); sc.collection.objects.link(ob); highs.append(ob)
-            low = ob.copy(); low.data = me.copy(); sc.collection.objects.link(low); a = v[f]; area = share * np.linalg.norm(np.cross(a[:, 1] - a[:, 0], a[:, 2] - a[:, 0]), axis=1).sum()
-            d = low.modifiers.new("d", "DECIMATE"); d.ratio = min(1, max(60, self.tris * area / total) / len(f)); bpy.context.view_layer.objects.active = low
+            if share == 0: continue  # gravura fina: so entra no relevo
+            low = ob.copy(); low.data = me.copy(); sc.collection.objects.link(low)
+            if flat:
+                bm = bmesh.new(); bm.from_mesh(low.data); bmesh.ops.delete(bm, geom=[w for w in bm.verts if w.co.z < -.006], context="VERTS"); bm.to_mesh(low.data); bm.free()
+            a = v[f]; area = share * np.linalg.norm(np.cross(a[:, 1] - a[:, 0], a[:, 2] - a[:, 0]), axis=1).sum()
+            d = low.modifiers.new("d", "DECIMATE"); d.ratio = min(1, max(60, self.tris * area / total) / max(1, len(low.data.polygons))); bpy.context.view_layer.objects.active = low
             bpy.ops.object.select_all(action="DESELECT"); low.select_set(True); bpy.ops.object.modifier_apply(modifier="d"); lows.append(low)
         def join(obs):
             bpy.ops.object.select_all(action="DESELECT")
             for o in obs: o.select_set(True)
             bpy.context.view_layer.objects.active = obs[0]; bpy.ops.object.join(); return obs[0]
         high = join(highs); low = join(lows); low.name = self.name; me = low.data
+        if flat:
+            # A peca sera curvada no corpo: nenhuma aresta pode ser longa demais.
+            bm = bmesh.new(); bm.from_mesh(me)
+            for _ in range(3):
+                long = [e for e in bm.edges if (e.verts[0].co - e.verts[1].co).length > .115]
+                if not long: break
+                bmesh.ops.subdivide_edges(bm, edges=long, cuts=1)
+            bmesh.ops.triangulate(bm, faces=bm.faces[:]); bm.to_mesh(me); bm.free()
         bpy.ops.object.select_all(action="DESELECT"); low.select_set(True); bpy.context.view_layer.objects.active = low
         bpy.ops.object.mode_set(mode="EDIT"); bpy.ops.mesh.select_all(action="SELECT"); bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=.004, area_weight=.2); bpy.ops.uv.pack_islands(margin=.004); bpy.ops.object.mode_set(mode="OBJECT")
         for q in me.polygons: q.use_smooth = True

@@ -75,6 +75,9 @@ static func weapon(asset:String)->Node3D:
 	if asset.begins_with("arco") or asset=="lend_cacador":node.position.z=-0.18
 	return root
 
+## Porte das lendarias: placas dominam a silhueta, as leves acompanham.
+const SHOULDER_BULK:={"lend_ombro_guerreiro":1.62,"lend_ombro_paladino":1.50,"lend_ombro_bruxo":1.45}
+
 ## Ajusta a ombreira ao ombro medido de cada corpo e a prende ao osso.
 static func shoulders(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Array,asset:String)->MeshInstance3D:
 	var source:=mesh_of(asset)
@@ -100,12 +103,15 @@ static func shoulders(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Arr
 		if not anchor.is_empty():
 			center=anchor.frame*anchor.bounds.get_center()
 			var size:Vector3=anchor.bounds.size
-			radius=Vector3(clampf(size.x*0.50,h*0.055,h*0.125),clampf(size.y*0.50,h*0.055,h*0.105),clampf(size.z*0.50,h*0.055,h*0.115))
+			# Racas largas (orc, minotauro) pedem peca maior que a media.
+			radius=Vector3(clampf(size.x*0.50,h*0.055,h*0.155),clampf(size.y*0.50,h*0.055,h*0.135),clampf(size.z*0.50,h*0.055,h*0.145))
 		var bind:=Stuffin.stable_bind(rig,actor.skin,Anchors.shoulder_bone(rig,side))
 		if bind<0:continue
 		# Assenta a peca sobre o musculo; as simples ficam mais justas.
-		var bulk:float=0.80 if asset.ends_with("_0") else (0.86 if asset.ends_with("_1") else (1.22 if asset=="lend_ombro_bruxo" else 1.06))
+		var bulk:float=0.80 if asset.ends_with("_0") else (0.90 if asset.ends_with("_1") else float(SHOULDER_BULK.get(asset,1.24 if asset.begins_with("lend_") else 1.10)))
 		center-=Vector3(out*radius.x*0.20,radius.y*0.16,0)
+		# O que passa do ombro cresce para fora e para cima, longe do pescoco.
+		center+=Vector3(out*radius.x*0.62,radius.y*0.42,0)*maxf(bulk-1.06,0.0)
 		radius*=bulk
 		var basis:=Basis(Vector3(out*radius.x,0,0),Vector3(0,radius.y,0),forward*radius.z).scaled_local(Vector3.ONE/0.30)
 		var xf:=inv*Transform3D(basis,center)
@@ -141,7 +147,7 @@ static func _at(rig:Skeleton3D,name:String,fallback:Vector3)->Vector3:
 
 ## Relevo pintado do traje: textura do peitoral ou da calca deste item.
 static func suit_texture(item:Dictionary,slot:String,kind:String)->Texture2D:
-	if not is_ours(item) or slot not in ["Peitoral","Calças"]:return null
+	if not is_ours(item) or slot not in ["Peitoral","Calças"] or layered(item):return null
 	var path:=DIR+str(item.get("model_asset","")).replace("traje_","peito_" if slot=="Peitoral" else "perna_")+"_"+kind+".png"
 	if not suits.has(path):suits[path]=load(path) if ResourceLoader.exists(path) else null
 	return suits[path]
@@ -187,6 +193,15 @@ static func cape_material(mat:StandardMaterial3D,item:Dictionary)->void:
 	if not ResourceLoader.exists(path):return
 	mat.detail_enabled=true;mat.detail_uv_layer=BaseMaterial3D.DETAIL_UV_2
 	mat.detail_blend_mode=BaseMaterial3D.BLEND_MODE_MIX;mat.detail_albedo=load(path)
+
+## Forro por baixo das chapas: tronco, mangas, calca e couro de luvas e botas.
+## Tons diferentes de proposito, para o conjunto nunca virar uma cor so.
+const LININGS:=[["3a2420","6b2c24","4a4038","33211b"],["6f5a3a","cbbd9c","57616b","7a5a38"],["1f2f58","3c5fa6","3a2f4d","3c2a24"],["2f4230","6a5a3c","4b3a29","5a3c26"],["221d2b","4b3c63","33303a","1f1a1c"],["3b4c77","ddd3bd","8f8168","7c5f3e"],["2a1a33","5a2a4a","2b2530","211a20"],["33421f","6b5a38","4a3825","5b4128"]]
+const PLAIN:=[["4a4038","6a6f76","4a3a2e","4a3226"],["3b3a38","70706a","51402f","452f24"],["46301f","5c4c36","3a2b21","2e211a"],["3a4658","8b8474","4a4450","4f3826"]]
+static func layered(item:Dictionary)->bool:return is_ours(item) and tier(int(item.get("rarity",1)))>0 and available("set_guerreiro")
+static func lining(item:Dictionary,style:String,part:int)->Color:
+	if tier(int(item.get("rarity",1)))>=2:return Color(LININGS[clampi(int(item.get("class",0)),0,7)][part])
+	return Color(PLAIN[maxi(0,["Placas","Malha","Couro","Tecido"].find(style))][part])
 
 static func dye(item:Dictionary)->Color:return Color(DYES[clampi(int(item.get("class",0)),0,7)][0])
 static func trim(item:Dictionary)->Color:return Color(DYES[clampi(int(item.get("class",0)),0,7)][1])
