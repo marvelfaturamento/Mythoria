@@ -15,7 +15,7 @@ A = np.array
 PALETTE.update({"obsidiana": ("#41404f", .7, .42, 0), "chifre": ("#4a3a30", .0, .55, 0), "osso_velho": ("#cbb58a", 0, .62, 0),
                 "lava": ("#ff6a1c", 0, .5, 1.0), "aco_forjado": ("#8c97a6", .9, .34, 0), "couro_rubro": ("#5a231c", 0, .8, 0),
                 "ouro_velho": ("#c8903a", .92, .36, 0), "marfim": ("#ece2cc", .05, .5, 0), "sol": ("#ffd56b", 0, .4, 1.0),
-                "nevoa": ("#9dff4a", 0, .4, 1.0), "aco_roxo": ("#6d5b96", .85, .34, 0), "gelo": ("#6fc6ff", 0, .25, 1.0), "azul_real": ("#27479a", .55, .42, 0), "casca": ("#6b5236", 0, .85, 0), "folhagem": ("#5f9a34", 0, .7, 0), "ventania": ("#4ff0d4", 0, .35, 1.0), "luar": ("#7dffae", 0, .3, 1.0), "abismo": ("#b45cff", 0, .35, 1.0), "couro_noite": ("#2e2630", 0, .8, 0), "pluma": ("#2f8f86", 0, .75, 0)})
+                "nevoa": ("#9dff4a", 0, .4, 1.0), "aco_roxo": ("#6d5b96", .85, .34, 0), "gelo": ("#6fc6ff", 0, .25, 1.0), "azul_real": ("#27479a", .55, .42, 0), "casca": ("#6b5236", 0, .85, 0), "folhagem": ("#5f9a34", 0, .7, 0), "ventania": ("#4ff0d4", 0, .35, 1.0), "luar": ("#7dffae", 0, .3, 1.0), "abismo": ("#b45cff", 0, .35, 1.0), "demonio": ("#6e2233", .05, .55, 0), "couro_noite": ("#2e2630", 0, .8, 0), "pluma": ("#2f8f86", 0, .75, 0)})
 
 
 def length(p): return np.sqrt((p ** 2).sum(-1))

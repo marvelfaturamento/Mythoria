@@ -104,7 +104,7 @@ static func shoulders(rig:Skeleton3D,actor:MeshInstance3D,holder:Node3D,data:Arr
 		var bind:=Stuffin.stable_bind(rig,actor.skin,Anchors.shoulder_bone(rig,side))
 		if bind<0:continue
 		# Assenta a peca sobre o musculo; as simples ficam mais justas.
-		var bulk:float=0.80 if asset.ends_with("_0") else (0.86 if asset.ends_with("_1") else 0.92)
+		var bulk:float=0.80 if asset.ends_with("_0") else (0.86 if asset.ends_with("_1") else (1.22 if asset=="lend_ombro_bruxo" else 1.06))
 		center-=Vector3(out*radius.x*0.20,radius.y*0.16,0)
 		radius*=bulk
 		var basis:=Basis(Vector3(out*radius.x,0,0),Vector3(0,radius.y,0),forward*radius.z).scaled_local(Vector3.ONE/0.30)

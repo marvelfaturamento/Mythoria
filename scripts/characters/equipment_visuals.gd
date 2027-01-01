@@ -118,6 +118,7 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 					explicit=Stuffin.fit(rig,actor,holder,data,slot,item,armor_type,race,mask(slot))
 			elif item.model_source==Gear.SOURCE and slot=="Ombreiras":
 				explicit=Gear.shoulders(rig,actor,holder,data,str(item.get("model_asset","")))
+				if explicit and item.has("legendary"):_presence(rig,explicit,data,str(item.model_asset))
 			elif item.model_source=="Seahill":
 				explicit=Sea.fit(rig,actor,holder,data,slot,item,armor_type,race,mask(slot))
 			if explicit:
@@ -745,6 +746,21 @@ static func grip_center(rig:Skeleton3D,side:String,data:Array,height:float)->Vec
 	var center:=sum/float(count) if count>0 else wrist+direction*height*0.045
 	# Keep the grasp close to the base of the fingers rather than the tips.
 	return wrist.lerp(center,0.68)
+
+## Efeito unico da classe, preso ao tronco; some junto com a ombreira.
+static func _presence(rig:Skeleton3D,piece:MeshInstance3D,data:Array,asset:String)->void:
+	var chest:=bone(rig,"UpperChest")
+	if chest<0:chest=bone(rig,"Chest")
+	if chest<0:return
+	var hold:=BoneAttachment3D.new();hold.name="Presence";hold.use_external_skeleton=true;piece.add_child(hold)
+	hold.external_skeleton=hold.get_path_to(rig);hold.bone_name=rig.get_bone_name(chest)
+	var rest:=rig.get_bone_global_rest(chest);var upright:=Node3D.new();hold.add_child(upright)
+	# Espaco alinhado ao mundo na pose original, centrado entre os ombros.
+	var left:=at(rig,"LeftUpperArm",rest.origin);var right:=at(rig,"RightUpperArm",rest.origin);var middle:=(left+right)*0.5
+	upright.transform=rest.affine_inverse()*Transform3D(Basis.IDENTITY,middle)
+	var behind:=Vector3.FORWARD if at(rig,"LeftToes",Vector3.BACK).z>=at(rig,"LeftFoot",Vector3.ZERO).z else Vector3.BACK
+	var fx:=preload("res://scripts/effects/legend_presence.gd").new();upright.add_child(fx)
+	fx.setup(asset,float(data[0].height),behind,[left-middle,right-middle])
 
 static func _fists(rig:Skeleton3D)->Dictionary:
 	for n in rig.find_children("*","MeshInstance3D",true,false):
