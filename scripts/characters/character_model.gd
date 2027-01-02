@@ -39,6 +39,9 @@ var current: StringName = &""
 var _names: Dictionary = {}
 var _scene: Node3D
 var uses_custom_art := false
+## Corpo montado pela arte aprovada (tools/characters/povos): ja nasce com as
+## articulacoes medidas no desenho e nao passa pelas correcoes dos outros rigs.
+var from_art := false
 var uses_marrow := false
 var uses_native_pack := false
 var female_profile := false
@@ -128,6 +131,8 @@ func setup(race_id: String, sex: String) -> bool:
 	original_shoulder_width = 0.0
 	skeleton = _scene.find_children("*", "Skeleton3D", true, false)[0]
 	model_mesh = skeleton.find_children("*", "MeshInstance3D", true, false)[0]
+	var coat := model_mesh.mesh.surface_get_material(0)
+	from_art = uses_custom_art and coat != null and coat.resource_name == "Pele"
 	var players := _scene.find_children("*", "AnimationPlayer", true, false)
 	if players.is_empty():
 		anim = AnimationPlayer.new()
@@ -160,7 +165,7 @@ func setup(race_id: String, sex: String) -> bool:
 	elif female_profile and uses_custom_art and race_id=="minotauro":
 		# Native female Minotauro GLB now has measured joint centers and binds.
 		shoulder_rig_corrected=true
-	elif female_profile and uses_custom_art: _correct_female_shoulder_rig()
+	elif female_profile and uses_custom_art and not from_art: _correct_female_shoulder_rig()
 	_measure_leg()
 	for side in ["Left","Right"]:
 		var suffix := ".L" if side == "Left" else ".R"

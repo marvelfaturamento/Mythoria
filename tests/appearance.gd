@@ -12,7 +12,8 @@ func run()->void:
 	Look.write(file,"orc_M",look);check(Look.read(file,"orc_M")==look,"a escolha volta igual do arquivo");check(Look.read(file,"humano_F")==Look.blank(),"cada corpo guarda a sua")
 	for who in [["humano","F"],["orc","M"],["velyriano","F"],["minotauro","F"],["corvo","M"],["kitsune","M"],["golem","M"]]:
 		var m:=Model.new();root.add_child(m);check(m.setup(who[0],who[1]),"carrega %s"%who[0]);var key:String=who[0]+"_"+who[1]
-		if who[0]=="golem":check(not Look.ready_for(m),"prototipo nao e personalizavel");Look.apply(m,look);check(m.look.is_empty(),"prototipo fica como estava");m.free();continue
+		if who[0]=="golem": # corpo da arte: muda pele, olhos e porte; o cabelo nao existe
+			check(Look.ready_for(m),"golem da arte e personalizavel");check(Look.hair_options(key)==["Original"] and not Look.can_dye(key),"golem nao tem penteados");Look.apply(m,look);check(m.look.cabelo==look.get("cabelo","Original"),"golem aceita a escolha");m.free();continue
 		check(Look.ready_for(m),"%s e personalizavel"%key);var original:Mesh=m.model_mesh.mesh;var width:=_arm(m);var fist:=m.model_mesh.find_blend_shape_by_name(&"Punho_D")>=0
 		var suit:={"Peitoral":{"name":"Teste","rarity":3,"class":0,"slot":"Peitoral"},"Capacete":{"name":"Teste","rarity":3,"class":0,"slot":"Capacete"}};Visuals.apply(m,suit,"Placas",who[0]);var pieces:=m.model_mesh.get_node("EquippedArmor").get_child_count();Visuals.apply(m,{},"Placas",who[0])
 		for style in Look.hair_options(key):

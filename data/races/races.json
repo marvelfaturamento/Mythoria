@@ -1,21 +1,22 @@
 {
-  "order": ["dragonide", "anao", "orc", "lupareo", "kitsune", "minotauro", "driade", "golem", "vampiro", "corvo", "felino", "atlante", "humano", "elfa_noturna", "velyriano"],
+  "order": ["dragonide", "anao", "orc", "lupareo", "kitsune", "minotauro", "driade", "golem", "vampiro", "corvo", "felino", "atlante", "humano", "elfa_noturna", "velyriano", "elfo_claro"],
   "races": {
-    "dragonide": {"name": "Dragonídeo", "summary": "Humanoide dracônico com chifres, escamas e cauda.", "height": 1.90, "digitigrade": true, "tail": true},
-    "anao": {"name": "Anão", "summary": "Baixo, resistente e musculoso.", "height": 1.40, "digitigrade": false, "tail": false},
-    "orc": {"name": "Orc", "summary": "Forte, robusto e guerreiro.", "height": 2.10, "digitigrade": false, "tail": false},
-    "lupareo": {"name": "Lupáreo", "summary": "Humanoide com características de lobo.", "height": 1.95, "digitigrade": true, "tail": true},
-    "kitsune": {"name": "Kitsune", "summary": "Humanoide com características de raposa.", "height": 1.75, "digitigrade": true, "tail": true},
-    "minotauro": {"name": "Minotauro", "summary": "Grande, forte e resistente.", "height": 2.20, "digitigrade": true, "tail": true, "portrait_F": "res://assets/characters/minotauro/portrait_F.png"},
-    "driade": {"name": "Dríade", "summary": "Humanoide conectado às árvores e à natureza.", "height": 1.90, "digitigrade": false, "tail": false},
-    "golem": {"name": "Golem", "summary": "Gigante humanoide de pedra.", "height": 2.35, "digitigrade": false, "tail": false},
-    "vampiro": {"name": "Vampiro", "summary": "Elegante, sombrio e sobrenatural.", "height": 1.88, "digitigrade": false, "tail": false},
-    "corvo": {"name": "Corvino", "summary": "Humanoide com características de corvo.", "height": 1.90, "digitigrade": true, "tail": false},
-    "felino": {"name": "Felino", "summary": "Ágil, com características de grandes felinos.", "height": 1.85, "digitigrade": true, "tail": true},
-    "atlante": {"name": "Atlante", "summary": "Raça aquática com nadadeiras.", "height": 1.88, "digitigrade": false, "tail": false},
-    "humano": {"name": "Humano", "summary": "Linhagem humana versátil, sem cauda.", "height": 1.80, "digitigrade": false, "tail": false},
-    "elfa_noturna": {"name": "Elfa noturna", "summary": "Linhagem élfica de pele violeta e afinidade com a noite.", "height": 1.80, "digitigrade": false, "tail": false},
-    "velyriano": {"name": "Velyriano", "summary": "Linhagem de pele azulada, chifres e cascos, ligada às antigas correntes de energia.", "height": 1.96, "digitigrade": true, "tail": false, "portrait": "res://assets/characters/velyriano/portrait.png"}
+    "dragonide": {"name": "Dragonídeo", "home": "Drakhar", "summary": "Humanoide dracônico com chifres, escamas e cauda.", "height": 1.90, "digitigrade": true, "tail": true, "portrait_M": "res://assets/characters/dragonide/retrato_M.webp", "portrait_F": "res://assets/characters/dragonide/retrato_F.webp"},
+    "anao": {"name": "Anão", "home": "Caldeirun", "summary": "Baixo, resistente e musculoso.", "height": 1.40, "digitigrade": false, "tail": false, "portrait_M": "res://assets/characters/anao/retrato_M.webp", "portrait_F": "res://assets/characters/anao/retrato_F.webp"},
+    "orc": {"name": "Orc", "home": "Kharovel", "summary": "Forte, robusto e guerreiro.", "height": 2.10, "digitigrade": false, "tail": false, "portrait_M": "res://assets/characters/orc/retrato_M.webp", "portrait_F": "res://assets/characters/orc/retrato_F.webp"},
+    "lupareo": {"name": "Lupáreo", "home": "Fenrakar", "summary": "Humanoide com características de lobo.", "height": 1.95, "digitigrade": true, "tail": true, "portrait_M": "res://assets/characters/lupareo/retrato_M.webp", "portrait_F": "res://assets/characters/lupareo/retrato_F.webp"},
+    "kitsune": {"name": "Kitsune", "home": "Veyrath", "summary": "Humanoide com características de raposa.", "height": 1.75, "digitigrade": true, "tail": true, "portrait_M": "res://assets/characters/kitsune/retrato_M.webp", "portrait_F": "res://assets/characters/kitsune/retrato_F.webp"},
+    "minotauro": {"name": "Minotauro", "home": "Gran'Thar", "summary": "Grande, forte e resistente.", "height": 2.20, "digitigrade": true, "tail": true, "portrait_F": "res://assets/characters/minotauro/retrato_F.webp", "portrait_M": "res://assets/characters/minotauro/retrato_M.webp"},
+    "driade": {"name": "Dríade", "home": "Folhaviva", "summary": "Humanoide conectado às árvores e à natureza.", "height": 1.90, "digitigrade": false, "tail": false, "portrait_M": "res://assets/characters/driade/retrato_M.webp", "portrait_F": "res://assets/characters/driade/retrato_F.webp"},
+    "golem": {"name": "Golem", "home": "Pedranascente", "summary": "Gigante humanoide de pedra.", "height": 2.35, "digitigrade": false, "tail": false, "portrait_M": "res://assets/characters/golem/retrato_M.webp", "portrait_F": "res://assets/characters/golem/retrato_F.webp"},
+    "vampiro": {"name": "Vampiro", "home": "Casas do Ocaso", "summary": "Elegante, sombrio e sobrenatural.", "height": 1.88, "digitigrade": false, "tail": false, "portrait_M": "res://assets/characters/vampiro/retrato_M.webp", "portrait_F": "res://assets/characters/vampiro/retrato_F.webp"},
+    "corvo": {"name": "Corvino", "home": "Torreiral de Auravel", "summary": "Humanoide com características de corvo.", "height": 1.90, "digitigrade": true, "tail": false, "portrait_M": "res://assets/characters/corvo/retrato_M.webp", "portrait_F": "res://assets/characters/corvo/retrato_F.webp"},
+    "felino": {"name": "Felino", "home": "Rasavento", "summary": "Ágil, com características de grandes felinos.", "height": 1.85, "digitigrade": true, "tail": true, "portrait_M": "res://assets/characters/felino/retrato_M.webp", "portrait_F": "res://assets/characters/felino/retrato_F.webp"},
+    "atlante": {"name": "Atlante", "home": "Nácaris", "summary": "Raça aquática com nadadeiras.", "height": 1.88, "digitigrade": false, "tail": false, "portrait_M": "res://assets/characters/atlante/retrato_M.webp", "portrait_F": "res://assets/characters/atlante/retrato_F.webp"},
+    "humano": {"name": "Humano", "home": "Salgueiral", "summary": "Linhagem humana versátil, sem cauda.", "height": 1.80, "digitigrade": false, "tail": false, "portrait_M": "res://assets/characters/humano/retrato_M.webp", "portrait_F": "res://assets/characters/humano/retrato_F.webp"},
+    "elfa_noturna": {"name": "Elfo noturno", "home": "Sylvaris", "summary": "Linhagem élfica de pele violeta e afinidade com a noite.", "height": 1.80, "digitigrade": false, "tail": false, "portrait_M": "res://assets/characters/elfa_noturna/retrato_M.webp", "portrait_F": "res://assets/characters/elfa_noturna/retrato_F.webp"},
+    "velyriano": {"name": "Velyriano", "home": "Aetherion", "summary": "Linhagem de pele azulada, chifres e cascos, ligada às antigas correntes de energia.", "height": 1.96, "digitigrade": true, "tail": false, "portrait": "res://assets/characters/velyriano/portrait.png", "portrait_M": "res://assets/characters/velyriano/retrato_M.webp", "portrait_F": "res://assets/characters/velyriano/retrato_F.webp"},
+    "elfo_claro": {"name": "Elfo claro", "home": "Sylvaris", "summary": "Povo de Sylvaris, ágil e ligado às lanternas e às raízes antigas.", "height": 1.84, "digitigrade": false, "tail": false, "portrait_M": "res://assets/characters/elfo_claro/retrato_M.webp", "portrait_F": "res://assets/characters/elfo_claro/retrato_F.webp"}
   }
 }
 

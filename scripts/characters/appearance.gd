@@ -17,8 +17,10 @@ const EYES:=[["Original",""],["Azul","3f8fe0"],["Verde","49a85a"],["Âmbar","e09
 const MARKS:=["Sem marca","Faixa de guerra","Garras","Runas"]
 const MARK_COLORS:=[["Vermelho","8d1a14"],["Branco","ddd6c6"],["Preto","15120f"],["Azul","1f5fae"],["Ouro","d9a63a"],["Verde","3fae5a"],["Violeta","8b45d6"]]
 const SKINS:={"humano":["e3b99c","d9a27c","b9794f","8a5433","5d3722"],"orc":["6f8a3a","4f7040","8a8f5a","7a6a50","9a4a36","57606a"],"velyriano":["8f9fd6","6f7fd0","a58fd0","7fb6c9","c48f9f","5a6488"],
-	"elfa_noturna":["b583c4","8f86d0","6f9bc0","c99ab0","7f6aa6","d3c2cf"],"corvo":["2a2c36","5a5f68","3b2f4a","4a3a30","a9a8a4","243a55"],"minotauro":["8a5634","5b3a26","3a2c26","b58a5f","8f8a84","b9ac98"],"kitsune":["d9772e","b6462c","c9bba8","7d7f8a","2f2b33","5f86b8"]}
-const FUR:=["corvo","minotauro","kitsune"]
+	"elfa_noturna":["b583c4","8f86d0","6f9bc0","c99ab0","7f6aa6","d3c2cf"],"corvo":["2a2c36","5a5f68","3b2f4a","4a3a30","a9a8a4","243a55"],"minotauro":["8a5634","5b3a26","3a2c26","b58a5f","8f8a84","b9ac98"],"kitsune":["d9772e","b6462c","c9bba8","7d7f8a","2f2b33","5f86b8"],
+	"anao":["e0b090","c98a66","a8704c","7d4e33","59382a","c9a79a"],"vampiro":["d8cfd0","c4b6bf","b9c0c9","a79a9c","8d7f8e","cdb8a6"],"atlante":["3f9c93","3a7fa8","5fae7a","6f8fc4","8a79b8","2f5f6e"],"elfo_claro":["ecc7a8","d9a27c","b9794f","8a5433","c9b2a0","a9866a"],
+	"golem":["8d8f92","6b5e52","9a7a5a","4a4f58","7a8a78","b9a98c"],"driade":["9a7a4c","6f5a3a","7a8a4a","b59a6a","5a4a42","8a6a5a"],"lupareo":["6f6a66","3a383a","9a8f82","7a5a40","c9c4bc","5a6474"],"felino":["c98f4a","8a5a30","d8c6a0","3a342f","b9a48a","8f8f96"],"dragonide":["b5562a","8a2a22","3a6a4a","3f5f8f","4a4450","c9a04a"]}
+const FUR:=["corvo","minotauro","kitsune","lupareo","felino","dragonide"]
 ## Quanto cada parte engrossa: [musculos, porte] em volta do proprio osso.
 const GROWTH:={"UpperArm":[0.38,0.16],"LowerArm":[0.28,0.10],"Shoulder":[0.16,0.06],"Neck":[0.18,0.07],"UpperLeg":[0.22,0.19],"LowerLeg":[0.17,0.08]}
 const TRUNK:={"UpperChest":[0.13,0.20,0.09,0.12],"Chest":[0.09,0.14,0.13,0.18],"Spine":[-0.02,0.01,0.21,0.26],"Hips":[0.01,0.02,0.14,0.14]}
@@ -37,10 +39,12 @@ static func ready_for(model:Node3D)->bool:
 	return model.model_mesh!=null and (model.uses_custom_art or model.uses_marrow or model.uses_fox) and not info(key_of(model.race_key,model.sex_key)).is_empty()
 
 static func hair_options(key:String)->Array:
+	if info(key).get("arte",false):return ["Original"] # cabelo esculpido junto com o corpo: muda so de cor
 	var race:=key.get_slice("_",0)
 	if race=="corvo":return ["Original","Moicano"]
 	if race=="kitsune":return ["Original","Moicano","Rabo alto"]
 	return Hair.STYLES
+static func can_dye(key:String)->bool:return hair_options(key).size()>1 or not info(key).get("hair",[]).is_empty()
 static func beard_options(key:String)->Array:return Hair.BEARDS if info(key).has("jaw") else []
 static func has_beard(key:String)->bool:return not beard_options(key).is_empty()
 static func skins(race:String)->Array:return SKINS.get(race,[])
@@ -364,6 +368,8 @@ static func tint(model:Node3D)->void:
 		dress(actor);return
 	if DisplayServer.get_name()=="headless" or not model.is_inside_tree():return
 	var key:=key_of(model.race_key,model.sex_key);var mesh:=actor.get_meta("malha_cortada" if cut else "malha_original",actor.mesh) as Mesh;var jobs:Array=[[mesh.surface_get_material(0),key]]
+	for i in mesh.get_surface_count(): # a cauda e uma superficie a parte e acompanha a cor da pelagem
+		var coat:=mesh.surface_get_material(i);if coat and coat.resource_name=="Cauda":jobs.append([coat,"cauda"])
 	if cut:jobs.append([mesh.surface_get_material(mesh.get_surface_count()-1),key+"_careca"])
 	var tones:=skins(model.race_key);var pick:=clampi(int(look.pele),0,tones.size());var paint:=clampi(int(look.marca),0,3);var ready:Array=[]
 	for job in jobs:

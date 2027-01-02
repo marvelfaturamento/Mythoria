@@ -42,3 +42,12 @@ substituído pela biblioteca de movimentação.
 O Minotauro masculino personalizado em `assets/characters/minotauro/minotauro_M_rigged.glb` usa a biblioteca Corvino, altura de 2,20 m e cadência 10% menor, sem reduzir a velocidade de deslocamento. Preserve os créditos do Marrow.
 Uma raça totalmente nova ainda precisa ser registrada em `data/races/races.json`
 e sua apresentação no menu deve ser validada.
+
+## Corpos feitos a partir da arte em T
+
+Os 24 corpos de `tools/characters/povos` nascem de quatro vistas (homem e mulher,
+frente e costas). `preparar.py` recorta e mede profundidade, `corpo.py` monta o
+volume e pinta, `rig.py` cria o esqueleto e a pose de descanso, `cauda.py` faz a
+cauda com seis ossos e `aparencia.py` gera olhos, mascaras e pinturas de guerra.
+As medidas de cada povo ficam em `povos.py`. O teste `tests/drawn_bodies.gd`
+confere todos (com `TUDO=1`, veste armadura em cada um).

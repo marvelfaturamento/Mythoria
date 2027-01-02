@@ -33,6 +33,8 @@ static func apply(model: Node3D, items: Dictionary, armor_type: String, race: St
 	var rig: Skeleton3D=model.skeleton
 	var actor: MeshInstance3D=model.model_mesh
 	if not is_instance_valid(rig) or not is_instance_valid(actor) or not actor.mesh or not actor.skin: return
+	# Os ajustes de "elfa_noturna" foram medidos no corpo feminino; o masculino usa as regras gerais.
+	if race=="elfa_noturna" and model.get("sex_key")=="M": race="elfo_noturno"
 	preload("res://scripts/characters/appearance.gd").helmet(model,items.has("Capacete"))
 	# Prototype's full suit was only used as character-creation preview.
 	for name in ["Regalia","Cota"]:

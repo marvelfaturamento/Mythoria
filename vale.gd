@@ -1441,17 +1441,18 @@ func creation():
 	centered(0,77,342,"ESCOLHA A LINHAGEM",15,"d7c2a0")
 	for i in RaceDB.order.size():
 		var id = RaceDB.order[i]
-		var x = 17+104*(i%3)
-		var y = 111+94*(i/3)
-		var b = btn(x,y,99,"",select.bind(i))
-		b.size.y = 87
+		var x = 15+79*(i%4)
+		var y = 108+121*(i/4)
+		var b = btn(x,y,75,"",select.bind(i))
+		b.size.y = 115
 		b.tooltip_text = RaceDB.get_race(id).summary
 		var pic = TextureRect.new()
 		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		pic.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		pic.position = Vector2(5,5)
-		pic.size = Vector2(89,56)
+		pic.size = Vector2(65,80)
+		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		var portrait_path: String = RaceDB.get_race(id).get("portrait", "")
 		if not portrait_path.is_empty():
 			if ResourceLoader.exists(portrait_path):
@@ -1463,10 +1464,7 @@ func creation():
 					pic.texture = ImageTexture.create_from_image(portrait)
 		b.add_child(pic)
 		thumbnails.append(pic)
-		if id in ["humano","elfa_noturna"]:
-			centered(x,y+30,99,RaceDB.get_race(id).name,15,GOLD)
-		else:
-			centered(x,y+61,99,RaceDB.get_race(id).name,13,"ffe4ba")
+		centered(x-4,y+89,83,RaceDB.get_race(id).name,12,"ffe4ba")
 		choices.append(b)
 	for i in 2:
 		var b = btn(20+154*i,596,148,TYPES[i],change_sex.bind(SEXES[i]))
@@ -1713,8 +1711,8 @@ func select(i):
 	if is_instance_valid(body_button): body_button.disabled = not custom and hero.body_shape_index < 0
 	for j in look_buttons.size():
 		if not is_instance_valid(look_buttons[j]): continue
-		look_buttons[j].disabled = not custom or (LOOK_TABS[j]=="Barba" and Appearance.beard_options(id+"_"+sex).is_empty())
-		look_buttons[j].tooltip_text = "" if not look_buttons[j].disabled else ("Este corpo não tem barba" if custom else "Disponível quando o modelo final desta raça chegar")
+		look_buttons[j].disabled = not custom or (LOOK_TABS[j]=="Barba" and Appearance.beard_options(id+"_"+sex).is_empty()) or (LOOK_TABS[j]=="Cabelo" and not Appearance.can_dye(id+"_"+sex))
+		look_buttons[j].tooltip_text = "" if not look_buttons[j].disabled else (("Este corpo não tem barba separada" if LOOK_TABS[j]=="Barba" else "Esta linhagem não tem cabelo") if custom else "Disponível quando o modelo final desta raça chegar")
 	race = i
 	GameState.selected_race = id
 	GameState.selected_sex = sex
@@ -1724,7 +1722,7 @@ func select(i):
 	hero.clip_finished.connect(finished_preview)
 	entry.disabled = false
 	entry.text = "ENTRAR NO VALE    ›"
-	stats.text = "Arraste para girar o personagem"
+	stats.text = "Terra natal: %s    ·    arraste para girar" % RaceDB.get_race(id).get("home","Vale")
 	var index = SEXES.find(sex)
 	title.text = RaceDB.get_race(id).name.to_upper()+"    ·    "+TYPES[index]
 	for j in choices.size():
