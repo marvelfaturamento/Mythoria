@@ -7,6 +7,7 @@ const Collision = preload("res://scripts/world_collision.gd")
 const Roads = preload("res://scripts/maps/region_roads.gd")
 const Masonry = preload("res://scripts/maps/city/masonry.gd")
 const StoneCity = preload("res://scripts/maps/city/stone_city.gd")
+const Coast = preload("res://scripts/maps/coast/coast_shape.gd")
 const CITY_A := Vector2(365,184)
 const CITY_B := Vector2(670,144)
 const CROSSING := Vector2(255,184)
@@ -30,7 +31,7 @@ func setup(game: Node3D, map) -> bool:
 	if data.get_region_locations()!=[Vector2i(0,0)]: return false
 	var edge:=PackedFloat32Array()
 	for z in range(256): edge.append(forest.height(255,z))
-	for region_x in [1,2]:
+	for region_x in [1,2,3]:
 		var region: Object=data.add_region_blank(Vector2i(region_x,0),false)
 		if not region: return false
 		var image:=Image.create(256,256,false,Image.FORMAT_RF)
@@ -51,15 +52,19 @@ func setup(game: Node3D, map) -> bool:
 		data.set_control_base_id(sample,0)
 		data.set_control_overlay_id(sample,0)
 		var rock:int=data.get_control(sample)
+		data.set_control_base_id(sample,2)
+		data.set_control_overlay_id(sample,2)
+		var sand:int=data.get_control(sample)
 		for z in range(256):
 			for x in range(256):
 				var h:=image.get_pixel(x,z).r
 				var slope:=maxf(absf(h-image.get_pixel(mini(x+1,255),z).r),absf(h-image.get_pixel(x,mini(z+1,255)).r))
-				control.encode_u32((z*256+x)*4,rock if slope>0.55 else grass)
+				var kind:=(0 if slope>0.55 else 1) if region_x<3 else Coast.ground(768.0+x,z,h,slope)
+				control.encode_u32((z*256+x)*4,[rock,grass,sand][kind])
 		region.set_height_map(image)
 		region.set_control_map(Image.create_from_data(256,256,false,Image.FORMAT_RF,control))
 	data.update_maps()
-	forest.max_x=762.0
+	forest.max_x=Coast.LIMIT
 	highway=PackedVector2Array(HIGHWAY)
 	var start:=Vector2(game.spawn_point.x,game.spawn_point.z)
 	# The original river splits the map. The stock bridge links both banks.
@@ -87,10 +92,12 @@ func setup(game: Node3D, map) -> bool:
 	_sign(Vector2(270,178),"Vila de Cedro  →")
 	_sign(Vector2(361,158),"Cidade de Pedra  ↑")
 	_sign(Vector2(425,175),"Passo das Montanhas  →")
+	_paint_route(PackedVector2Array(Coast.ROAD),3.0)
 	_sign(Vector2(598,139),"Fortaleza de Ferro  →")
+	_sign(Vector2(716,149),"Porto de Veyra  →")
 	if before.size()>1: _sign(before[mini(3,before.size()-1)]+Vector2(2,2),"Estrada do Leste  →")
 	_sign(Vector2(136,139),"Vila de Cedro  →")
-	print("MYTHORIA_WORLD: 3 connected regions; approach samples=",approach.size()," legs=",before.size(),"/",after.size())
+	print("MYTHORIA_WORLD: 4 connected regions; approach samples=",approach.size()," legs=",before.size(),"/",after.size())
 	return true
 
 func _height(x:float,z:float)->float:
@@ -110,7 +117,10 @@ func _height(x:float,z:float)->float:
 	var d:=_distance_to_route(p,PackedVector2Array(HIGHWAY))
 	var road_h:=20.0+2.0*smoothstep(400.0,620.0,x)
 	h=lerpf(h,road_h,1.0-smoothstep(4.0,17.0,d))
-	return h
+	if x<740.0: return h
+	# Litoral: a estrada desce em rampa suave ate o cais.
+	h=lerpf(h,road_h,(1.0-smoothstep(4.0,17.0,_distance_to_route(p,PackedVector2Array(Coast.ROAD))))*smoothstep(738.0,756.0,x)*(1.0-smoothstep(752.0,772.0,x)))
+	return Coast.height(x,z,h) if x>=764.0 else h
 
 func _distance_to_route(p:Vector2, route:PackedVector2Array)->float:
 	var d:=INF
@@ -164,7 +174,7 @@ func _paint_route(route:PackedVector2Array,radius:float):
 				for z in range(floori(p.y-radius),ceili(p.y+radius)+1):
 					var pos:=Vector2i(x,z)
 					if visited.has(pos) or Vector2(pos).distance_to(p)>radius: continue
-					if x<0 or x>767 or z<0 or z>255: continue
+					if x<0 or x>1023 or z<0 or z>255: continue
 					visited[pos]=true
 					_paint(pos,2,1,0.0 if Vector2(pos).distance_to(p)<radius-0.7 else 0.4)
 

@@ -8,7 +8,7 @@ func run():
  var w=game.world_expansion
  assert(w!=null)
  assert(w.towns.size()==2 and w.residents.size()>=8)
- assert(game.forest.terrain.get("data").get_region_locations().size()==3)
+ assert(game.forest.terrain.get("data").get_region_locations().size()==4)
  assert(w.approach.size()>25)
  assert(game.forest.clamp_position(Vector3(670,0,144)).x==670)
  var route=w.highway
@@ -25,7 +25,7 @@ func run():
    max_grade=maxf(max_grade,absf(h-last))
    last=h
  assert(max_grade<0.7,"Grade "+str(max_grade))
- assert(game.merchant_stations.size()==3 and game.forge_stations.size()==3)
+ assert(game.merchant_stations.size()==4 and game.forge_stations.size()==4)
  var d=game.forest.terrain.get("data")
  assert(d.get_control_base_id(Vector3(365,0,184))==2)
  assert(d.get_control_base_id(Vector3(320,0,150)) in [0,1])

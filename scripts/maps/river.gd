@@ -68,7 +68,7 @@ func setup(forest_root: Node3D, height_query: Callable) -> void:
 	_make_fish()
 
 func depth_at(p: Vector2) -> float:
-	if p.x<0 or p.y<0 or p.x>255 or p.y>255: return 0.0
+	if p.x<0 or p.y<0 or p.y>255 or (p.x>255 and p.x<790) or p.x>1022: return 0.0 # do outro lado comeca o mar
 	var h: float = floor_height.call(p.x,p.y)
 	return maxf(0.0,LEVEL-h) if is_finite(h) else 0.0
 

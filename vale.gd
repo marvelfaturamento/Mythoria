@@ -13,6 +13,8 @@ const Legendaries := preload("res://scripts/combat/legendaries.gd")
 const HomeBuilder := preload("res://scripts/maps/city/house.gd")
 const StoneCity := preload("res://scripts/maps/city/stone_city.gd")
 const Scenery := preload("res://scripts/maps/scenery.gd")
+const Port := preload("res://scripts/maps/coast/port.gd")
+const Ocean := preload("res://scripts/maps/coast/ocean.gd")
 const MagicFX := preload("res://scripts/effects/magic_fx.gd")
 const ItemCatalog := preload("res://scripts/characters/item_catalog.gd")
 const EquipmentPanel := preload("res://scripts/ui/equipment_panel.gd")
@@ -152,6 +154,8 @@ var swimming := false
 var underwater := false
 var scenery: Node3D
 var stone_city: Node3D
+var port: Node3D
+var sea_warning := 0.0
 var homes: Array = []
 var home_plots: Array = []
 var homes_check := 0.0
@@ -628,6 +632,7 @@ func build_scenery() -> void:
 		routes.append([PackedVector2Array([StoneCity.CENTER+Vector2(0,2),StoneCity.CENTER+Vector2(0,-3),StoneCity.CENTER+Vector2(0,-9)]),7.0])
 		for i in 5:
 			routes.append([PackedVector2Array([StoneCity.CENTER+Vector2(-10,-1.0+i*4.4),StoneCity.CENTER+Vector2(10,-1.0+i*4.4)]),4.8])
+		for route in Port.ROUTES: routes.append([PackedVector2Array(route[0]),route[1]])
 	scenery = Scenery.new()
 	scenery.setup(self,land_height,func(p: Vector2) -> float: return forest.river.depth_at(p) if forest and forest.river else 0.0,routes)
 	if world_expansion:
@@ -636,6 +641,11 @@ func build_scenery() -> void:
 		for h in StoneCity.HOUSES: scenery.block(StoneCity.CENTER+Vector2(h[0],h[1]),Vector2(12,10),h[2])
 		scenery.block(StoneCity.CENTER+Vector2(0,-25.5),Vector2(43,21))
 		scenery.block(StoneCity.CENTER+Vector2(0,8),Vector2(6,6))
+		Ocean.new().setup(self,land_height)
+		port = Port.new()
+		port.setup(self)
+		for h in Port.HOUSES: scenery.block(Vector2(h[0],h[1]),Vector2(12,10),h[2])
+		scenery.block(Port.HALL+Vector2(-1.5,1),Vector2(30,20))
 	for plot in home_plots: scenery.block(plot[0],Vector2(12,10),plot[1])
 
 func build_regional_encounters():
@@ -3451,6 +3461,7 @@ func _process(dt):
 	_tick_performance(dt)
 	if forest and forest.river: forest.river.tick(dt,hero.position)
 	if scenery: scenery.tick(dt,hero.global_position)
+	if port: port.tick(dt,hero.global_position)
 	_tick_homes(dt)
 	refresh_mining_deposits()
 	for resident in residents: Routine.tick(self,resident,minf(dt,0.05))
@@ -3622,6 +3633,14 @@ func move_hero(dt):
 	if velocity.length()<0.022: velocity=Vector3.ZERO
 	var p = hero.position+velocity*dt
 	if forest:
+		# Mar aberto: a corrente segura e devolve o nadador para a costa.
+		var open_sea: float = p.x-(Port.Shape.LIMIT-34.0)
+		if swimming and open_sea>0.0:
+			p.x -= dt*lerpf(0.6,3.4,clampf(open_sea/26.0,0.0,1.0))
+			if notice and sea_warning<=0.0:
+				sea_warning = 6.0
+				notice.text = "A corrente do mar aberto é forte demais. Volte para a costa."
+		sea_warning = maxf(0.0,sea_warning-dt)
 		p = forest.clamp_position(p)
 	else:
 		p.x = clampf(p.x,-90,90)
