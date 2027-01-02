@@ -22,9 +22,10 @@ static func mesh(id:String)->ArrayMesh:
 static func material(id:String)->ShaderMaterial:
 	if materials.has(id):return materials[id]
 	var m:=ShaderMaterial.new();m.shader=preload("res://scripts/bosses/painted_body.gdshader")
-	for map in ["frente","costas","mapa","recorte","baixo"]:
+	for map in ["frente","costas","mapa","mapa_costas","recorte","baixo"]:
 		var path:String=DIR+id+"/"+map+(".png" if map=="recorte" else ".webp")
 		if ResourceLoader.exists(path):m.set_shader_parameter(map,load(path))
+		elif map=="mapa_costas":m.set_shader_parameter(map,load(DIR+id+"/mapa.webp"))
 		elif map=="baixo":m.set_shader_parameter(map,load(DIR+id+"/frente.webp"))
 	materials[id]=m;return m
 
