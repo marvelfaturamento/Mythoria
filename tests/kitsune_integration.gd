@@ -28,12 +28,12 @@ func run() -> void:
 		m.play(clip,0.0)
 		m.anim.advance(0.2)
 		print("OK ", clip)
-	if not m.setup("kitsune", "F") or m.uses_custom_art:
-		push_error("Protótipo feminino não foi preservado")
+	if not m.setup("kitsune", "F") or not m.from_art:
+		push_error("Kitsune feminina sem o corpo feito da arte")
 		quit(1)
 		return
 	m.queue_free()
-	print("Kitsune masculino com biblioteca Corvino; feminino preservado.")
+	print("Kitsune masculino com biblioteca Corvino; feminina com corpo próprio.")
 	quit()
 
 # Measure actually skinned vertices, not the unanimated mesh AABB.

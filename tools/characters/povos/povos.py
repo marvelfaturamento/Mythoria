@@ -3,7 +3,7 @@ POVOS={
  'humano':{'geral':{'altura':1.80},'F':{'altura':1.74}},
  'elfo_claro':{'geral':{'altura':1.84},'F':{'altura':1.78}},
  'elfa_noturna':{'geral':{'altura':1.88},'F':{'altura':1.80}},
- 'velyriano':{'geral':{'giro':.1,'altura':1.96,'chifre':12,'pe':.035}},
+ 'velyriano':{'geral':{'giro':.1,'altura':1.96,'chifre':12,'pe':.045}},
  'vampiro':{'geral':{'altura':1.86},'F':{'altura':1.76}},
  'atlante':{'geral':{'altura':1.88},'F':{'altura':1.80}},
  'anao':{'geral':{'altura':1.40},'F':{'altura':1.34}},
@@ -32,3 +32,12 @@ POVOS['anao']['M']['barba']=1
 for n in('golem','felino','atlante','dragonide','corvo'): POVOS[n]['geral']['lado']=.30
 POVOS['felino']['geral']['borda']=.86
 for p in POVOS.values(): p.setdefault('F',{}).setdefault('pernas',1.0)
+
+# orelhas compridas apontam para tras (quanto a ponta recua) e maos emprestadas de quem foi desenhado com a palma aberta
+for k,v in {'elfa_noturna':.082,'elfo_claro':.045,'atlante':.045}.items(): POVOS[k]['geral']['orelha']=v
+POVOS['orc']['F']['orelha']=.045; POVOS['vampiro']['geral']['orelha']=.025
+for k in('elfa_noturna','velyriano'): POVOS[k].setdefault('M',{}).update(mao_de='elfo_claro_M',giro=1.4)
+POVOS['elfo_claro'].setdefault('M',{})['mao_de']='humano_M'
+POVOS['anao']['M']['punho']=.385
+for k in('anao','golem'): POVOS[k]['geral']['vira']=(.34,.66)
+POVOS['velyriano']['M'].update(pulso=212.,punho=.403)

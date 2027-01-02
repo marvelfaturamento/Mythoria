@@ -25,7 +25,7 @@ func run()->void:
 			assert(model.model_height>1.2 and model.model_height<2.7)
 			var triangles:=0
 			for s in model.model_mesh.mesh.get_surface_count():triangles+=model.model_mesh.mesh.surface_get_array_index_len(s)/3
-			assert(triangles<38000)
+			assert(triangles<46000)
 			if id in TAILS:
 				var tail:Node=model.skeleton.get_node_or_null("TailMotion");assert(tail and tail.tail_bones.size()==6,"%s %s sem cauda viva"%[id,sex])
 			for clip in [&"Idle",&"Walk",&"Run",&"Attack_Slap",&"Cast_Spell",&"Death"]:assert(model.has_clip(clip),"%s %s sem %s"%[id,sex,clip])

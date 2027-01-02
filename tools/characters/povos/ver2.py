@@ -7,4 +7,4 @@ def load(f,n,s):
     return P0[vi],L.astype('i8'),uv,tex
 if __name__=='__main__':
     n,s=sys.argv[1:3]; P,L,uv,tex=load(f'out/{n}_{s}_rigged.glb',n,s); h=P[:,2].max(); k=dict(S=620,scale=.66)
-    a=np.hstack([shot(P,L,uv,tex,g,**k) for g in(0,40,90,180,220)]+[shot(P,L,uv,tex,40,flat=True,**k)]); z=(h*.79,h); b=np.hstack([shot(P,L,uv,tex,g,S=614,zoom=z,flat=f) for g,f in((0,False),(45,False),(90,False),(45,True))]); cv2.imwrite(f'/tmp/w_{n}_{s}.png',np.vstack([a,cv2.resize(b,(a.shape[1],int(b.shape[0]*a.shape[1]/b.shape[1])))]))
+    a=np.hstack([shot(P,L,uv,tex,g,**k) for g in(0,40,90,180,220)]+[shot(P,L,uv,tex,40,flat=True,**k)]); z=(h*.79,h); hz=(h*.33,h*.53); b=np.hstack([shot(P,L,uv,tex,g,S=614,zoom=z,flat=f) for g,f in((0,False),(45,False),(90,False),(45,True))]+[np.vstack([shot(P[:]-[h*.20,0,0],L,uv,tex,g,S=307,zoom=hz,flat=f,scale=1) for g,f in((20,False),(90,True))])]); cv2.imwrite(f'/tmp/w_{n}_{s}.png',np.vstack([a,cv2.resize(b,(a.shape[1],int(b.shape[0]*a.shape[1]/b.shape[1])))]))
